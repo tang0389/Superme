@@ -1,0 +1,102 @@
+import { computeAccessibleName } from 'dom-accessibility-api'
+import { screen, within } from '@testing-library/react'
+import type { UserEvent } from '@testing-library/user-event'
+import { expect, vi } from 'vitest'
+
+export const pages = ['资源库', 'Library', 'Memory', '接入', '设置'] as const
+export type PageName = (typeof pages)[number]
+
+export function entry(name: PageName): HTMLElement {
+  const candidates = ['link', 'button', 'tab'].flatMap((role) =>
+    screen.queryAllByRole(role, { name, exact: true }),
+  )
+  expect(candidates, `one accessible navigation entry for ${name}`).toHaveLength(1)
+  return candidates[0]
+}
+
+export async function navigate(user: UserEvent, name: PageName) {
+  await user.click(entry(name))
+  expect(screen.getAllByText('示例数据', { exact: true }).length).toBeGreaterThan(0)
+}
+
+export function accessibleName(element: Element): string {
+  return computeAccessibleName(element)
+}
+
+export function healthResponse(body: unknown, status = 200): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  } as Response
+}
+
+export function mockHealth(body: unknown = { status: 'ok', instance_id: 'p1a-test-instance' }) {
+  const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(healthResponse(body))
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
+
+export function expectOnlyReadOnlyHealthRequests(fetchMock: ReturnType<typeof mockHealth>) {
+  expect(fetchMock).toHaveBeenCalled()
+  for (const [input, init] of fetchMock.mock.calls) {
+    const request = typeof input === 'object' && 'url' in input ? input : undefined
+    const rawUrl = request?.url ?? String(input)
+    const url = new URL(rawUrl, window.location.href)
+    expect(url.origin).toBe(window.location.origin)
+    expect(url.pathname + url.search).toBe('/backend/health')
+    expect((init?.method ?? request?.method ?? 'GET').toUpperCase()).toBe('GET')
+    expect(init?.body ?? null).toBeNull()
+  }
+}
+
+export function storageSnapshot(storage: Storage): Record<string, string | null> {
+  return Object.fromEntries(
+    Array.from({ length: storage.length }, (_, index) => storage.key(index)!)
+      .sort()
+      .map((key) => [key, storage.getItem(key)]),
+  )
+}
+
+export function formScope() {
+  const dialogs = [...screen.queryAllByRole('dialog'), ...screen.queryAllByRole('alertdialog')]
+  return within(dialogs.at(-1) ?? screen.queryByRole('main') ?? document.body)
+}
+
+export function expectNonEmptyValidation(
+  field: HTMLInputElement | HTMLTextAreaElement,
+  submit: HTMLElement,
+) {
+  const visibleError = screen.queryAllByText(/不能为空|不可为空|请输入|必填|至少.*(?:字符|内容)|非空/)
+    .some((element) => element.textContent?.trim())
+  const disabled = submit.hasAttribute('disabled') || submit.getAttribute('aria-disabled') === 'true'
+  expect(disabled || !field.checkValidity() || field.getAttribute('aria-invalid') === 'true' || visibleError)
+    .toBe(true)
+}
+
+// Discovery uses public accessibility roles, not sample names or CSS/React structure.
+// A report distinguishes an unsupported accessible list convention from a product bug.
+export function contentEntries(): HTMLElement[] {
+  const root = screen.queryByRole('main') ?? document.body
+  const scope = within(root)
+  const options = scope.queryAllByRole('option')
+  if (options.length) return options
+  const listButtons = scope.queryAllByRole('listitem').flatMap((item) =>
+    within(item).queryAllByRole('button'),
+  )
+  const controls = listButtons.length ? listButtons : scope.queryAllByRole('button')
+  return controls.filter((control) => {
+    const name = accessibleName(control).trim()
+    return name && !pages.includes(name as PageName) &&
+      !/^(添加|保存|固定|取消固定|删除|取消|关闭|连接|重试|重新|重置|全部|已固定|跟随系统|浅色|深色|安装|启用)/.test(name)
+  })
+}
+
+export function readablePreview(): HTMLElement {
+  const regions = screen.queryAllByRole('region', { name: /预览|阅读/ })
+  const articles = screen.queryAllByRole('article')
+  const candidates = regions.length ? regions : articles
+  expect(candidates.length, 'a readable preview exposed as an article or named reading/preview region')
+    .toBeGreaterThan(0)
+  return candidates.at(-1)!
+}
