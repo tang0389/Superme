@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
-import os
 from pathlib import Path
 import re
 import shutil
@@ -52,6 +51,8 @@ def environment(scope: str) -> dict[str, str]:
         "NPM_CONFIG_AUDIT": "false",
         "NPM_CONFIG_FUND": "false",
         "NPM_CONFIG_IGNORE_SCRIPTS": "true",
+        "NPM_CONFIG_FETCH_RETRIES": "0",
+        "NPM_CONFIG_FETCH_TIMEOUT": "15000",
         "SUBERGAR_FRONTEND_CACHE_DIR": str(directory(ROOT / ".cache/frontend" / scope)),
     })
     return env
