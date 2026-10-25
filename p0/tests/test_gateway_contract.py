@@ -109,7 +109,7 @@ async def test_controlled_upstream_is_discoverable_and_callable(gateway):
         upstream = [tool for tool in tools if tool.name not in {"p0_identity", "p0_echo", "p0_increment"}]
         assert upstream, "P0 requires at least one controlled upstream FastMCP fixture"
         tool = upstream[0]
-        args = schema_probe(tool.inputSchema)
+        args = schema_probe(tool.input_schema)
         result = await client.call_tool(tool.name, args)
         assert not getattr(result, "is_error", False)
 
