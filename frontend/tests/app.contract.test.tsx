@@ -74,7 +74,7 @@ describe('P1a frozen user behavior contract', () => {
     render(<App />)
     const switches = screen.getAllByRole('switch', { name: /^启用 / })
     const resourceName = accessibleName(switches[0]).replace(/^启用\s+/, '')
-    const search = screen.getByRole('textbox', { name: '搜索资源' })
+    const search = screen.getByLabelText('搜索资源')
     await user.type(search, resourceName)
     expect(screen.getByRole('switch', { name: `启用 ${resourceName}` })).toBeVisible()
     for (const control of screen.getAllByRole('switch')) {

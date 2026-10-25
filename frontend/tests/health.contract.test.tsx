@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../src/App'
@@ -101,7 +101,6 @@ describe('P1a real health boundary represented by deterministic fetch fixtures',
 
   it('bounds a hanging health request to at most five seconds without blocking the example switches', async () => {
     vi.useFakeTimers()
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     fetchMock.mockImplementation((input, init) => new Promise<Response>((_resolve, reject) => {
       const signal = init?.signal ?? (typeof input === 'object' && 'signal' in input ? input.signal : undefined)
       const abort = () => reject(new DOMException('The operation was aborted.', 'AbortError'))
@@ -111,7 +110,9 @@ describe('P1a real health boundary represented by deterministic fetch fixtures',
     render(<App />)
     const control = screen.getAllByRole('switch', { name: /^启用 / })[0]
     const initial = control.getAttribute('aria-checked')
-    await user.click(control)
+    // RTL's async user-event wrapper waits on a zero-delay timer that detects
+    // Jest but not Vitest. Keep this clock-specific fixture free of that wait.
+    fireEvent.click(control)
     expect(control).toHaveAttribute('aria-checked', String(initial !== 'true'))
     await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
     expect(screen.getByText('后台不可用', { exact: true })).toBeVisible()
