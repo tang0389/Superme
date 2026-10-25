@@ -1,0 +1,10 @@
+/.cache/
+/.local/
+/.worktrees/
+/.venv/
+/p0/.venv/
+**/__pycache__/
+**/.pytest_cache/
+*.pyc
+.DS_Store
+

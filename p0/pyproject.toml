@@ -1,0 +1,23 @@
+[project]
+name = "subergar-p0"
+version = "0.0.0"
+description = "Workspace-contained feasibility probes for Subergar P0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi",
+    "fastmcp",
+    "httpx",
+    "mem0ai",
+    "qdrant-client",
+    "uvicorn",
+    "pytest",
+    "pytest-asyncio",
+    "jsonschema",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+
