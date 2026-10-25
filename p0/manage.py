@@ -37,11 +37,7 @@ def environment(scope: str) -> dict[str, str]:
         "MEM0_DIR": ROOT / ".local/p0/mem0" / scope,
     }
     for key, path in paths.items():
-        path = path.resolve()
-        if not path.is_relative_to(ROOT):
-            raise ValueError(f"{key} resolves outside the Subergar workspace")
-        path.mkdir(parents=True, exist_ok=True)
-        env[key] = str(path)
+        env[key] = str(managed_directory(path))
     env["MEM0_TELEMETRY"] = "false"
     env["ANONYMIZED_TELEMETRY"] = "false"
     env["HF_HUB_DISABLE_TELEMETRY"] = "1"
@@ -58,6 +54,13 @@ def inside_root(path: str) -> Path:
     resolved = Path(path).resolve()
     if not resolved.is_relative_to(ROOT):
         raise ValueError("working directory must stay inside the Subergar workspace")
+    return resolved
+
+
+def managed_directory(path: Path) -> Path:
+    """Reject existing symlink escapes before creating runner-owned storage."""
+    resolved = inside_root(str(path))
+    resolved.mkdir(parents=True, exist_ok=True)
     return resolved
 
 
@@ -94,12 +97,12 @@ def main() -> int:
         if command[0] == "python":
             command = [str(python), *command[1:]]
         elif command[0] == "pytest":
-            temp = ROOT / ".local/p0/pytest" / args.scope
-            temp.mkdir(parents=True, exist_ok=True)
+            temp = managed_directory(ROOT / ".local/p0/pytest" / args.scope)
+            cache = managed_directory(ROOT / ".cache/pytest" / args.scope)
             command = [
                 str(python), "-m", "pytest", "-p", "pytest_asyncio.plugin",
                 "--basetemp", str(temp),
-                "-o", f"cache_dir={ROOT / '.cache/pytest' / args.scope}",
+                "-o", f"cache_dir={cache}",
                 *command[1:],
             ]
     else:
