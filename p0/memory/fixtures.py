@@ -55,4 +55,3 @@ class OfflineEmbedding(EmbeddingBase):
                 values[index] += 1.0
         norm = math.sqrt(sum(value * value for value in values))
         return [value / norm for value in values]
-

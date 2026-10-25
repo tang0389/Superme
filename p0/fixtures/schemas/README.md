@@ -9,4 +9,3 @@ Downloaded without modification from the canonical Agent Plugins 1.0.0 URLs for 
 
 The specification and its licensing information are maintained at https://agent-plugins.org/specification.
 Schema validation proves package structure only; it is not evidence of installation in a real application.
-
