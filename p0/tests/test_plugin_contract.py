@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 from urllib.parse import urlparse
 
-import pytest
+from jsonschema import Draft202012Validator
 import yaml
 
 from conftest import REPOSITORY
@@ -45,7 +45,8 @@ def test_single_plugin_has_manifest_mcp_and_valid_skill_structure():
         assert isinstance(description, str) and 1 <= len(description) <= 1024
         assert re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", skill.parent.name)
         assert len(skill.parent.name) <= 64
-    endpoints = [urlparse(value) for value in strings(mcp) if value.startswith(("http://", "https://"))]
+    servers = mcp.get("mcpServers", {})
+    endpoints = [urlparse(server["url"]) for server in servers.values() if "url" in server]
     assert endpoints, "MCP must reference the local gateway address"
     for endpoint in endpoints:
         assert endpoint.hostname in {"localhost", "127.0.0.1", "::1"}
@@ -53,7 +54,9 @@ def test_single_plugin_has_manifest_mcp_and_valid_skill_structure():
 
 
 def test_manifest_references_stay_in_one_package_and_resolve():
-    referenced_mcp = False
+    # Agent Plugins discovers conventional mcp.json directly; its canonical
+    # plugin schema has no property for an explicit MCP manifest reference.
+    assert (PLUGIN / "mcp.json").is_file()
     for manifest_path in PLUGIN.rglob("*.json"):
         payload = json.loads(manifest_path.read_text())
         for value in strings(payload):
@@ -65,8 +68,14 @@ def test_manifest_references_stay_in_one_package_and_resolve():
             reference = (PLUGIN / value).resolve()
             assert reference.is_relative_to(PLUGIN.resolve()), f"Package escape: {manifest_path}: {value}"
             assert reference.exists(), f"Missing package reference: {manifest_path}: {value}"
-            referenced_mcp |= reference == (PLUGIN / "mcp.json").resolve()
-    assert referenced_mcp, "The package manifest must reference its included mcp.json"
+
+
+def test_manifests_match_canonical_schema_snapshots():
+    schemas = REPOSITORY / "p0" / "fixtures" / "schemas"
+    for name in ("plugin", "mcp"):
+        schema = json.loads((schemas / f"{name}.schema.json").read_text())
+        Draft202012Validator.check_schema(schema)
+        Draft202012Validator(schema).validate(json.loads((PLUGIN / f"{name}.json").read_text()))
 
 
 def test_package_contains_no_private_paths_keys_or_bundled_environment():
