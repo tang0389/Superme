@@ -8,7 +8,7 @@ export type PageName = (typeof pages)[number]
 
 export function entry(name: PageName): HTMLElement {
   const candidates = ['link', 'button', 'tab'].flatMap((role) =>
-    screen.queryAllByRole(role, { name, exact: true }),
+    screen.queryAllByRole(role, { name }),
   )
   expect(candidates, `one accessible navigation entry for ${name}`).toHaveLength(1)
   return candidates[0]

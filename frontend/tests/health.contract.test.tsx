@@ -24,11 +24,11 @@ describe('P1a real health boundary represented by deterministic fetch fixtures',
     expect(document.body.textContent).not.toContain('instance_id')
     expect(document.body.textContent).not.toContain('"status"')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '连接诊断', exact: true }))
+    await user.click(screen.getByRole('button', { name: '连接诊断' }))
     expect(await screen.findByText(/p1a-test-instance/)).toBeVisible()
     await user.click(screen.getByRole('button', { name: /关闭/ }))
     expect(document.body.textContent).not.toContain('p1a-test-instance')
-    await user.click(screen.getByRole('button', { name: '连接诊断', exact: true }))
+    await user.click(screen.getByRole('button', { name: '连接诊断' }))
     await user.keyboard('{Escape}')
     expect(document.body.textContent).not.toContain('p1a-test-instance')
   })
@@ -61,7 +61,7 @@ describe('P1a real health boundary represented by deterministic fetch fixtures',
       ok: true,
       status: 200,
       json: async () => { throw new SyntaxError('P1a invalid JSON fixture') },
-    } as Response)
+    } as unknown as Response)
     render(<App />)
     expect(await screen.findByText('后台不可用', { exact: true })).toBeVisible()
     expect(screen.getByRole('button', { name: /重试/ })).toBeEnabled()
@@ -79,8 +79,8 @@ describe('P1a real health boundary represented by deterministic fetch fixtures',
     await user.click(control)
     expect(control).toHaveAttribute('aria-checked', String(initial !== 'true'))
     await navigate(user, 'Library')
-    await user.click(screen.getByRole('button', { name: '添加资料', exact: true }))
-    expect(screen.getByRole('textbox', { name: '资料标题', exact: true })).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: '添加资料' }))
+    expect(screen.getByRole('textbox', { name: '资料标题' })).toBeEnabled()
   })
 
   it('retries an unavailable backend on request and replaces the status with the actual successful result', async () => {
@@ -95,7 +95,7 @@ describe('P1a real health boundary represented by deterministic fetch fixtures',
     expect(await screen.findByText('后台已连接', { exact: true })).toBeVisible()
     expect(screen.queryByText('后台不可用', { exact: true })).not.toBeInTheDocument()
     expect(document.body.textContent).not.toContain('p1a-retried-instance')
-    await user.click(screen.getByRole('button', { name: '连接诊断', exact: true }))
+    await user.click(screen.getByRole('button', { name: '连接诊断' }))
     expect(await screen.findByText(/p1a-retried-instance/)).toBeVisible()
   })
 

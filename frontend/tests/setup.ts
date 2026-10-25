@@ -31,10 +31,10 @@ if (!window.PointerEvent) {
 }
 
 for (const [name, implementation] of Object.entries({
-  scrollIntoView: () => {},
-  hasPointerCapture: () => false,
-  setPointerCapture: () => {},
-  releasePointerCapture: () => {},
+  scrollIntoView: (): void => {},
+  hasPointerCapture: (): boolean => false,
+  setPointerCapture: (): void => {},
+  releasePointerCapture: (): void => {},
 })) {
   if (!(name in HTMLElement.prototype)) {
     Object.defineProperty(HTMLElement.prototype, name, {
