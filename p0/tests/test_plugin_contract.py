@@ -7,6 +7,7 @@ import re
 from urllib.parse import urlparse
 
 import pytest
+import yaml
 
 from conftest import REPOSITORY
 
@@ -37,12 +38,13 @@ def test_single_plugin_has_manifest_mcp_and_valid_skill_structure():
         assert source.startswith("---\n")
         parts = source.split("---", 2)
         assert len(parts) == 3 and parts[2].strip()
-        frontmatter = parts[1]
-        name = re.search(r"^name:\s*['\"]?([^\n'\"]+)['\"]?\s*$", frontmatter, re.MULTILINE)
-        description = re.search(r"^description:\s*\S.+$", frontmatter, re.MULTILINE)
-        assert name and name.group(1).strip() == skill.parent.name
+        frontmatter = yaml.safe_load(parts[1])
+        assert isinstance(frontmatter, dict)
+        assert frontmatter.get("name") == skill.parent.name
+        description = frontmatter.get("description")
+        assert isinstance(description, str) and 1 <= len(description) <= 1024
         assert re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", skill.parent.name)
-        assert len(skill.parent.name) <= 64 and description
+        assert len(skill.parent.name) <= 64
     endpoints = [urlparse(value) for value in strings(mcp) if value.startswith(("http://", "https://"))]
     assert endpoints, "MCP must reference the local gateway address"
     for endpoint in endpoints:
@@ -76,7 +78,13 @@ def test_package_contains_no_private_paths_keys_or_bundled_environment():
         if not path.is_file():
             continue
         assert path.suffix.lower() not in {".so", ".dylib", ".exe", ".pyc"}
-        content = path.read_text()
+        raw = path.read_bytes()
+        assert raw[:4] not in {b"\x7fELF", b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xca\xfe\xba\xbe"}
+        assert not raw.startswith(b"MZ"), f"Bundled executable: {path}"
+        try:
+            content = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            continue  # Agent Skills can include ordinary image/document assets.
         assert "/Users/" not in content and "/home/" not in content
         assert not re.search(r"\bsk-[A-Za-z0-9_-]{16,}", content)
         if path.suffix == ".json":
