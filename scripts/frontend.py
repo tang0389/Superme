@@ -67,7 +67,7 @@ def main() -> int:
     parser.add_argument("arguments", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     cwd = inside(args.cwd)
-    if not (cwd / "package.json").is_file():
+    if not inside(cwd / "package.json").is_file():
         parser.error("cwd must be the workspace frontend directory")
     env = environment(args.scope)
     shared_modules = inside(ROOT / "frontend/node_modules")
@@ -88,6 +88,7 @@ def main() -> int:
         if cwd != ROOT / "frontend":
             parser.error("only the supervisor frontend may install dependencies")
         inside(cwd / "node_modules")
+        inside(cwd / "package-lock.json")
         if args.action == "lock":
             command = [npm, "install", "--package-lock-only", "--offline", "--ignore-scripts", "--no-audit", "--no-fund"]
         else:
@@ -95,6 +96,11 @@ def main() -> int:
     elif args.action == "cache-clean":
         command = [npm, "cache", "clean", "--force"]
     else:
+        if args.action == "build":
+            output = cwd / "dist"
+            inside(output)
+            if output.is_symlink() or (output.is_dir() and any(item.is_symlink() for item in output.rglob("*"))):
+                parser.error("build output must not contain symbolic links")
         command = [npm, "run", args.action]
         if args.arguments:
             command.extend(["--", *args.arguments])
