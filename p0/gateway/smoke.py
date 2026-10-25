@@ -5,12 +5,50 @@ import asyncio
 import json
 import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 import httpx2
 
 from .app import create_app, workspace_directory
+
+
+def check_path_rejections(state_dir: Path) -> None:
+    """Keep rejected targets inside this project even if validation regresses."""
+    # Each target is outside only the narrowed test root, never the real project.
+    # Run synchronously after app shutdown; the environment change is process-local.
+    with TemporaryDirectory(prefix="path-boundary-", dir=state_dir) as temporary:
+        boundary_dir = Path(temporary)
+        narrowed_root = boundary_dir / "allowed"
+        sibling = boundary_dir / "sibling"
+        narrowed_root.mkdir()
+        sibling.mkdir()
+        link = narrowed_root / "escape-link"
+        original_root = os.environ["SUBERGAR_WORKSPACE_ROOT"]
+        try:
+            os.environ["SUBERGAR_WORKSPACE_ROOT"] = str(narrowed_root)
+            for outside in [
+                sibling / "rejected-direct",
+                narrowed_root / ".." / "sibling" / "rejected-traversal",
+            ]:
+                try:
+                    create_app(outside)
+                except ValueError:
+                    pass
+                else:
+                    raise AssertionError("Outside test state_dir was accepted")
+            link.symlink_to(sibling, target_is_directory=True)
+            try:
+                create_app(link / "rejected-symlink")
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("Test symlink escape was accepted")
+        finally:
+            os.environ["SUBERGAR_WORKSPACE_ROOT"] = original_root
+            if link.is_symlink():
+                link.unlink()
 
 
 async def run_smoke() -> dict:
@@ -111,27 +149,7 @@ async def run_smoke() -> dict:
     assert (app.state.gateway.starts, app.state.gateway.stops) == (1, 1)
     assert (app.state.upstream_fixture.starts, app.state.upstream_fixture.stops) == (1, 1)
 
-    root = Path(os.environ["SUBERGAR_WORKSPACE_ROOT"]).resolve()
-    for outside in [root.parent / "outside-p0-gateway-rejected", Path("/")]:
-        try:
-            create_app(outside)
-        except ValueError:
-            pass
-        else:
-            raise AssertionError("Outside state_dir was accepted")
-    link = state_dir / "escape-link"
-    if link.is_symlink():
-        link.unlink()
-    link.symlink_to(root.parent, target_is_directory=True)
-    try:
-        try:
-            create_app(link / "outside-p0-gateway-rejected")
-        except ValueError:
-            pass
-        else:
-            raise AssertionError("Symlink escape was accepted")
-    finally:
-        link.unlink()
+    check_path_rejections(state_dir)
 
     return {
         "evidence": "real FastMCP clients over ASGI-backed stateless Streamable HTTP; no sockets",
