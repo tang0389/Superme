@@ -102,8 +102,8 @@ describe('P1a real health boundary represented by deterministic fetch fixtures',
   it('bounds a hanging health request to at most five seconds without blocking the example switches', async () => {
     vi.useFakeTimers()
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
-    fetchMock.mockImplementation((_input, init) => new Promise<Response>((_resolve, reject) => {
-      const signal = init?.signal
+    fetchMock.mockImplementation((input, init) => new Promise<Response>((_resolve, reject) => {
+      const signal = init?.signal ?? (typeof input === 'object' && 'signal' in input ? input.signal : undefined)
       const abort = () => reject(new DOMException('The operation was aborted.', 'AbortError'))
       if (signal?.aborted) abort()
       else signal?.addEventListener('abort', abort, { once: true })
