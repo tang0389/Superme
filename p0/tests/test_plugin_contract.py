@@ -68,6 +68,7 @@ def test_manifest_references_stay_in_one_package_and_resolve():
 
 
 def test_package_contains_no_private_paths_keys_or_bundled_environment():
+    assert PLUGIN.is_dir(), "The single plugin package must exist"
     forbidden_directories = {".venv", "venv", "node_modules", "site-packages", "__pycache__"}
     for path in PLUGIN.rglob("*"):
         assert path.resolve().is_relative_to(PLUGIN.resolve()), f"Symlink leaves package: {path}"
