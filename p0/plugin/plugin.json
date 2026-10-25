@@ -1,0 +1,6 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "subergar-p0",
+  "version": "0.0.0",
+  "description": "Local Subergar P0 gateway probe and shared connectivity skill."
+}
