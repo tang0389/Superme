@@ -1,0 +1,20 @@
+{
+  "name": "subergar-p0-local",
+  "owner": {
+    "name": "Subergar P0"
+  },
+  "description": "Local preparation catalog for the Subergar P0 plugin.",
+  "plugins": [
+    {
+      "name": "subergar-p0",
+      "source": "./p0/plugin",
+      "description": "Local Subergar P0 gateway probe and shared connectivity skill.",
+      "version": "0.0.0",
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}
