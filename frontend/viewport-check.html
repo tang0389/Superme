@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Subergar responsive check</title>
+  <style>
+    body { margin: 20px; font: 14px system-ui; background: #e8e8ee; color: #25252b; }
+    header { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+    button { padding: 7px 12px; cursor: pointer; }
+    output { display: block; margin-bottom: 12px; }
+    iframe { display: block; border: 1px solid #aaa; background: white; }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>Development-only layout check</strong>
+    <button data-width="1100" data-height="760">1100 × 760</button>
+    <button data-width="760" data-height="900">760 × 900</button>
+    <button id="inspect">Check layout</button>
+  </header>
+  <output aria-live="polite">Loading</output>
+  <iframe title="Subergar responsive preview" src="/" width="1100" height="760"></iframe>
+  <script type="module">
+    const frame = document.querySelector('iframe')
+    const output = document.querySelector('output')
+    function inspect() {
+      const child = frame.contentWindow
+      const doc = frame.contentDocument
+      if (!doc?.body) return
+      const actualWidth = child.innerWidth
+      const actualHeight = child.innerHeight
+      const scrollWidth = Math.max(doc.documentElement.scrollWidth, doc.body.scrollWidth)
+      output.textContent = `Viewport ${actualWidth} × ${actualHeight}; content width ${scrollWidth}; horizontal overflow: ${scrollWidth > actualWidth ? 'yes' : 'no'}`
+    }
+    document.querySelectorAll('[data-width]').forEach(button => {
+      button.addEventListener('click', () => {
+        frame.width = button.dataset.width
+        frame.height = button.dataset.height
+        requestAnimationFrame(inspect)
+      })
+    })
+    document.querySelector('#inspect').addEventListener('click', inspect)
+    frame.addEventListener('load', inspect)
+  </script>
+</body>
+</html>
