@@ -37,6 +37,9 @@ def environment(scope: str) -> dict[str, str]:
         "MEM0_DIR": ROOT / ".local/p0/mem0" / scope,
     }
     for key, path in paths.items():
+        path = path.resolve()
+        if not path.is_relative_to(ROOT):
+            raise ValueError(f"{key} resolves outside the Subergar workspace")
         path.mkdir(parents=True, exist_ok=True)
         env[key] = str(path)
     env["MEM0_TELEMETRY"] = "false"
@@ -71,12 +74,14 @@ def main() -> int:
     cwd = inside_root(args.cwd)
     uv = shutil.which("uv")
     if args.action == "env":
-        visible = {
-            key: value
-            for key, value in env.items()
-            if key.startswith(("SUBERGAR_", "UV_", "XDG_"))
-            or key in {"TMPDIR", "PYTHONPYCACHEPREFIX", "MEM0_DIR"}
+        visible_names = {
+            "SUBERGAR_WORKSPACE_ROOT", "SUBERGAR_P0_STATE_DIR",
+            "UV_CACHE_DIR", "UV_PYTHON_CACHE_DIR", "UV_PYTHON_INSTALL_DIR",
+            "UV_PYTHON_BIN_DIR", "UV_TOOL_DIR", "UV_TOOL_BIN_DIR",
+            "UV_PROJECT_ENVIRONMENT", "XDG_CACHE_HOME", "XDG_DATA_HOME",
+            "XDG_CONFIG_HOME", "TMPDIR", "PYTHONPYCACHEPREFIX", "MEM0_DIR",
         }
+        visible = {key: env[key] for key in sorted(visible_names)}
         print(json.dumps(visible, indent=2))
         return 0
     if args.action == "run":
