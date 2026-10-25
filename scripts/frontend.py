@@ -62,7 +62,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scope", default="supervisor")
     parser.add_argument("--cwd", type=Path, default=ROOT / "frontend")
-    parser.add_argument("action", choices=["install", "link", "dev", "build", "typecheck", "test", "cache-clean"])
+    parser.add_argument("action", choices=["install", "lock", "link", "dev", "build", "typecheck", "test", "cache-clean"])
     parser.add_argument("arguments", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     cwd = inside(args.cwd)
@@ -83,11 +83,14 @@ def main() -> int:
     npm = shutil.which("npm")
     if not npm:
         parser.error("npm is required")
-    if args.action == "install":
+    if args.action in {"install", "lock"}:
         if cwd != ROOT / "frontend":
             parser.error("only the supervisor frontend may install dependencies")
         inside(cwd / "node_modules")
-        command = [npm, "ci" if (cwd / "package-lock.json").exists() else "install", "--ignore-scripts", "--no-audit", "--no-fund"]
+        if args.action == "lock":
+            command = [npm, "install", "--package-lock-only", "--offline", "--ignore-scripts", "--no-audit", "--no-fund"]
+        else:
+            command = [npm, "ci" if (cwd / "package-lock.json").exists() else "install", "--ignore-scripts", "--no-audit", "--no-fund"]
     elif args.action == "cache-clean":
         command = [npm, "cache", "clean", "--force"]
     else:
