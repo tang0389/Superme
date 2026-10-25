@@ -53,6 +53,7 @@ def environment(scope: str) -> dict[str, str]:
         "NPM_CONFIG_IGNORE_SCRIPTS": "true",
         "NPM_CONFIG_FETCH_RETRIES": "0",
         "NPM_CONFIG_FETCH_TIMEOUT": "15000",
+        "NODE_COMPILE_CACHE": str(directory(ROOT / ".cache/node" / scope)),
         "SUBERGAR_FRONTEND_CACHE_DIR": str(directory(ROOT / ".cache/frontend" / scope)),
     })
     return env
