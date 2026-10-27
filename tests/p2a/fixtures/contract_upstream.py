@@ -26,7 +26,10 @@ def respond(identity,result=None,error=None):
     sys.stdout.flush()
 
 
-emit('start')
+emit('start',paths={key:os.getenv(key) for key in (
+    'TMPDIR','TMP','TEMP','XDG_CACHE_HOME','XDG_CONFIG_HOME','XDG_DATA_HOME','PYTHONPYCACHEPREFIX')},
+    secrets={key:bool(os.getenv(key)) for key in (
+    'OPENAI_API_KEY','ANTHROPIC_API_KEY','AWS_SECRET_ACCESS_KEY','P2A_CACHE_TEST_TOKEN')})
 if payload.get('spawn_helper'):
     helper=subprocess.Popen([sys.executable,str(Path(__file__).with_name('helper.py')),str(events)],
         stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
