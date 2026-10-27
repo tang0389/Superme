@@ -8,23 +8,10 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import time
 from uuid import uuid4
 
-
-def boot_phase(event):
-    if __name__ == '__main__':
-        # Fixture-owned output target, already supplied for normal lifecycle
-        # events. Only a fixed phase, PID and clock are added before SDK import.
-        with Path(sys.argv[1]).open('a', encoding='utf-8') as stream:
-            stream.write(json.dumps({'event': event, 'pid': os.getpid(),
-                                     'monotonic_ns': time.monotonic_ns()}) + '\n')
-
-
-boot_phase('bootstrap')
 from fastmcp import FastMCP
 from mcp.types import CallToolResult, ImageContent, ResourceLink, TextContent
-boot_phase('dependencies_imported')
 
 
 def build(events: Path, control: Path):
@@ -32,8 +19,7 @@ def build(events: Path, control: Path):
     instance = str(uuid4())
     def emit(event, **values):
         with events.open('a', encoding='utf-8') as stream:
-            stream.write(json.dumps({'event':event,'pid':os.getpid(),'instance':instance,
-                                     'monotonic_ns':time.monotonic_ns(),**values})+'\n')
+            stream.write(json.dumps({'event':event,'pid':os.getpid(),'instance':instance,**values})+'\n')
     @asynccontextmanager
     async def lifespan(_):
         emit('start', secrets={name:bool(os.getenv(name)) for name in

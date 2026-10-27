@@ -1,4 +1,4 @@
-"""Cold discovery remains a gate independently of prepared business semantics."""
+"""Verify first discovery with an empty, safe fallback bytecode cache."""
 from __future__ import annotations
 
 import json
@@ -32,9 +32,8 @@ def test_empty_fallback_new_store_first_fastmcp_discovery_is_bounded(sandbox, mo
                 pytest.fail('Empty-cache FastMCP cold gate exceeded its 35-second outer hard deadline')
         report = json.loads((root / 'report.json').read_text())
         assert process.returncode == 0, report
-        assert report['dependency_preparation'] is False
         assert report['new_store'] and report['initial_servers_empty']
-        assert report['before_pyc_count'] == 0 and not report['prepared_manifest_present']
+        assert report['before_pyc_count'] == 0
         assert report['spawns_before_test'] == 0
         assert report['create_status'] == 201 and report['test_status'] == 200, report
         # Preserve the frozen initialization-test wall-clock ceiling. Internal

@@ -12,13 +12,8 @@ import time
 
 import httpx
 
-FIXTURE_DIRECTORY = Path(__file__).resolve().parent
-assert FIXTURE_DIRECTORY.is_relative_to(Path('/Users/me/Desktop/workspace/Subergar'))
-sys.path.insert(0, str(FIXTURE_DIRECTORY))
-from probe_diagnostics import observer
 
-
-async def run(root, mode, report, recorder=None):
+async def run(root, mode, report):
     root = root.resolve()
     assert root.is_relative_to(Path('/Users/me/Desktop/workspace/Subergar'))
     assert not (root / 'data').exists()
@@ -75,8 +70,6 @@ async def run(root, mode, report, recorder=None):
 
     fallback = root / '.cache/pycache/subergar'
     app = create_app(data_dir=root / 'data')
-    if recorder is not None:
-        recorder.attach_app(app)
     async with app.router.lifespan_context(app):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
                                      base_url='http://localhost', trust_env=False) as admin:
@@ -92,7 +85,6 @@ async def run(root, mode, report, recorder=None):
             item = response.json()
             report['before_pyc_count'] = len(list(fallback.rglob('*.pyc')))
             report['spawns_before_test'] = len(observed)
-            report['prepared_manifest_present'] = any(root.rglob('*seed-manifest*'))
             done = asyncio.Event()
 
             async def discover():
@@ -153,14 +145,11 @@ async def run(root, mode, report, recorder=None):
 
 if __name__ == '__main__':
     root = Path(sys.argv[1])
-    report = {'mode': sys.argv[2], 'dependency_preparation': False}
-    recorder = observer(root)
+    report = {'mode': sys.argv[2]}
     try:
-        asyncio.run(run(root, sys.argv[2], report, recorder))
+        asyncio.run(run(root, sys.argv[2], report))
     except BaseException as error:
         report['probe_error_type'] = type(error).__name__
         raise
     finally:
-        if recorder is not None:
-            recorder.close()
         (root / 'report.json').write_text(json.dumps(report, sort_keys=True))

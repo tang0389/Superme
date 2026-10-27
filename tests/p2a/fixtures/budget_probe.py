@@ -13,14 +13,11 @@ import time
 import httpx
 from fastmcp import Client
 
-FIXTURE_DIRECTORY = Path(__file__).resolve().parent
-assert FIXTURE_DIRECTORY.is_relative_to(Path('/Users/me/Desktop/workspace/Subergar'))
-sys.path.insert(0, str(FIXTURE_DIRECTORY))
+sys.path.insert(0,str(Path(__file__).parent))
 from fd_probe import descriptors,stable_snapshot,threads
-from probe_diagnostics import observer
 
 
-async def run(root,protocol='legacy',recorder=None):
+async def run(root,protocol='legacy'):
     from subergar.app import create_app
     root=root.resolve()
     assert root.is_relative_to(Path('/Users/me/Desktop/workspace/Subergar'))
@@ -38,8 +35,6 @@ async def run(root,protocol='legacy',recorder=None):
     subprocess.Popen=ObservedPopen
     report={'protocol':protocol}
     app=create_app(data_dir=root/'data')
-    if recorder is not None:
-        recorder.attach_app(app)
     async with app.router.lifespan_context(app):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
                                      base_url='http://localhost',trust_env=False) as admin:
@@ -114,10 +109,5 @@ async def run(root,protocol='legacy',recorder=None):
 
 if __name__=='__main__':
     root=Path(sys.argv[1])
-    recorder=observer(root)
-    try:
-        report=asyncio.run(run(root,sys.argv[2] if len(sys.argv)>2 else 'legacy',recorder))
-        (root/'report.json').write_text(json.dumps(report,sort_keys=True),encoding='utf-8')
-    finally:
-        if recorder is not None:
-            recorder.close()
+    report=asyncio.run(run(root,sys.argv[2] if len(sys.argv)>2 else 'legacy'))
+    (root/'report.json').write_text(json.dumps(report,sort_keys=True),encoding='utf-8')

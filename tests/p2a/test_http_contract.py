@@ -137,7 +137,6 @@ def test_all_mutation_payloads_reject_unknown_fields_and_empty_patch(client,upst
     assert get(client,item)==item
 
 
-@pytest.mark.prepared_dependencies
 def test_version_conflict_unknown_duplicate_selection_and_managed_resource_guard(client,upstream):
     item=discover(client,upstream)
     for names in [['unknown'],['echo','echo']]:
@@ -154,7 +153,6 @@ def test_version_conflict_unknown_duplicate_selection_and_managed_resource_guard
     assert get(client,item)==item
 
 
-@pytest.mark.prepared_dependencies
 def test_name_description_edits_preserve_test_but_config_edit_clears_atomically(client,upstream):
     item=discover(client,upstream)
     item=write(client,item,'tools',{'selected_tools':['echo']})
@@ -194,7 +192,6 @@ def test_management_origin_host_protection_precedes_persistence(client,upstream,
     assert client.get(BASE).json()=={'items':[]}
 
 
-@pytest.mark.prepared_dependencies
 def test_restart_preserves_config_selection_switch_without_any_execution(app_factory,data_dir,upstream):
     with TestClient(app_factory(data_dir),base_url='http://localhost') as active:
         item=discover(active,upstream)
