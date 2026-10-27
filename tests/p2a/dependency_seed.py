@@ -11,6 +11,7 @@ import hashlib
 import importlib.metadata
 import importlib.util
 import json
+import marshal
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -262,30 +263,34 @@ def _layout(source: Path, prefix: Path) -> str:
         raise SeedError("Bytecode does not have the current public cache layout") from exc
 
 
-def _bytecode(data: bytes, source: Path) -> None:
-    if len(data) < 16 or data[:4] != importlib.util.MAGIC_NUMBER:
-        raise SeedError("Bytecode does not match the current interpreter")
-    flags = int.from_bytes(data[4:8], "little")
+def _compiled_bytecode(source: Path) -> bytes:
+    """Compile trusted allowed source without importing or executing its code.
+
+    Parent pyc bodies are untrusted inputs even when their headers name an allowed
+    source. Always emit a checked-hash pyc whose complete body comes from that source.
+    """
     original = _read(source)
-    if flags == 0:
-        with _directory(source.parent) as parent:
-            info = os.stat(source.name, dir_fd=parent, follow_symlinks=False)
-        valid = (int.from_bytes(data[8:12], "little") == int(info.st_mtime) & 0xFFFFFFFF
-                 and int.from_bytes(data[12:16], "little") == len(original) & 0xFFFFFFFF)
-    elif flags in (1, 3):
-        valid = data[8:16] == importlib.util.source_hash(original)
-    else:
-        valid = False
-    if not valid:
-        raise SeedError("Bytecode is stale or has an unsupported header")
+    try:
+        code = compile(original, str(source), "exec", dont_inherit=True,
+                       optimize=sys.flags.optimize)
+    except (SyntaxError, ValueError, OverflowError) as exc:
+        raise SeedError("An allowed source could not be compiled") from exc
+    return (importlib.util.MAGIC_NUMBER + (3).to_bytes(4, "little")
+            + importlib.util.source_hash(original) + marshal.dumps(code))
+
+
+def _bytecode(data: bytes, source: Path) -> None:
+    if data != _compiled_bytecode(source):
+        raise SeedError("Bytecode is not fully bound to the allowed source")
 
 
 def build_seed(project_root: Path, output_root: Path) -> Seed:
     """Snapshot only current managed stdlib and lock-matched installed dependency pyc.
 
     The caller supplies the main checkout (whose uv.lock is authoritative), and a
-    unique output directory outside every case runtime. Importing locked FastMCP
-    classes and jsonschema here only makes their installed-module caches available.
+    unique output directory outside every case runtime. Existing parent cache paths
+    select eligible sources; their code bodies are replaced by freshly compiled
+    allowed source. No dependency module is imported or its attributes accessed.
     """
     project = _absolute(project_root)
     with _directory(project):
@@ -293,11 +298,6 @@ def build_seed(project_root: Path, output_root: Path) -> Seed:
     lock_hash, stdlib, libraries, sources = _catalog(project)
     prefix = _cache_prefix(project)
     output = _target(output_root, project, (*stdlib, *libraries, prefix))
-    for module in ("fastmcp/__init__.py", "jsonschema/__init__.py"):
-        if not any(base / module in sources for base in libraries):
-            raise SeedError("Required preparation imports are not locked installed dependencies")
-    from fastmcp import Client, FastMCP  # noqa: F401 -- dependency import only
-    import jsonschema.validators  # noqa: F401 -- dependency import only
 
     entries = []
     payloads = []
@@ -317,8 +317,10 @@ def build_seed(project_root: Path, output_root: Path) -> Seed:
             relative = _layout(source, prefix)
             if candidate != prefix / relative:
                 continue  # A different optimization/cache tag is not the current layout.
-            data = _read(candidate)
-            _bytecode(data, source)
+            original_cache = _read(candidate)
+            if len(original_cache) < 16 or original_cache[:4] != importlib.util.MAGIC_NUMBER:
+                raise SeedError("The candidate cache is not current Python bytecode")
+            data = _compiled_bytecode(source)
             kind, distribution = classification
             entries.append({"path": relative, "source": str(source), "source_kind": kind,
                             "distribution": distribution, "sha256": _digest(data), "size": len(data)})
