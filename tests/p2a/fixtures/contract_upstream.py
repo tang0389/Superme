@@ -81,6 +81,17 @@ try:
             result=payload.get('result',{})
             respond(identity,{'content':[{'type':'text','text':json.dumps(result)}],
                               'structuredContent':result,'isError':False})
+            tail=payload.get('stdout_tail_bytes',0)
+            assert type(tail) is int and 0<=tail<=4*1024*1024
+            if tail:
+                emit('tail_start',bytes=tail)
+                # Finite output after the complete valid result. No newline
+                # makes this unfinished protocol tail exercise pipe backpressure.
+                remaining=tail
+                while remaining:
+                    written=os.write(1,b'x'*min(65536,remaining))
+                    remaining-=written
+                emit('tail_done',bytes=tail)
         elif method=='ping':
             respond(identity,{})
         else:
