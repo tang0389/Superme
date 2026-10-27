@@ -10,9 +10,9 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     proxy: {
-      '^/backend/health$': {
-        target: 'http://127.0.0.1:8765',
-        rewrite: () => '/health',
+      '^/backend/(?:health$|ready$|api/v1(?:/|$))': {
+        target: 'http://127.0.0.1:8766',
+        rewrite: (url: string) => url.replace(/^\/backend/, ''),
       },
     },
   },
