@@ -32,11 +32,24 @@ try:
         if 'id' not in request:
             continue
         method=request.get('method')
-        if method=='initialize':
+        if method=='server/discover' and control.get('protocol','legacy')=='modern':
+            # Public types and the pinned MCP 2.3.0 modern negotiation shape.
+            from mcp.types import DiscoverResult
+            from mcp.client.session import LATEST_MODERN_VERSION,SERVER_INFO_META_KEY
+            time.sleep(control['init_delay'])
+            result=DiscoverResult(supported_versions=[LATEST_MODERN_VERSION],capabilities={'tools':{}},
+                meta={SERVER_INFO_META_KEY:{'name':'Owned budget fixture','version':'1.0'}})
+            answer(request['id'],result.model_dump(by_alias=True,exclude_none=True))
+            emit('initialized',protocol='modern')
+            if control['pause_after_initialize']:
+                emit('stdin_paused',protocol='modern')
+                time.sleep(60)
+                break
+        elif method=='initialize':
             time.sleep(control['init_delay'])
             answer(request['id'],{'protocolVersion':request['params']['protocolVersion'],
                 'capabilities':{'tools':{}},'serverInfo':{'name':'Owned budget fixture','version':'1.0'}})
-            emit('initialized')
+            emit('initialized',protocol='legacy')
             if control['pause_after_initialize']:
                 emit('stdin_paused')
                 # A finite own-process hold; the gateway must enforce the much

@@ -17,13 +17,13 @@ sys.path.insert(0,str(Path(__file__).parent))
 from fd_probe import descriptors,stable_snapshot,threads
 
 
-async def run(root):
+async def run(root,protocol='legacy'):
     from subergar.app import create_app
     root=root.resolve()
     assert root.is_relative_to(Path('/Users/me/Desktop/workspace/Subergar'))
     control=root/'control.json'
     events=root/'events.jsonl'
-    control.write_text(json.dumps({'init_delay':0,'pause_after_initialize':False}))
+    control.write_text(json.dumps({'init_delay':0,'pause_after_initialize':False,'protocol':protocol}))
     observed=[]
     real_popen=subprocess.Popen
     class ObservedPopen(real_popen):
@@ -33,7 +33,7 @@ async def run(root):
             with events.open('a') as stream:
                 stream.write(json.dumps({'event':'observed_spawn','pid':self.pid})+'\n')
     subprocess.Popen=ObservedPopen
-    report={}
+    report={'protocol':protocol}
     app=create_app(data_dir=root/'data')
     async with app.router.lifespan_context(app):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
@@ -51,7 +51,7 @@ async def run(root):
                 item=response.json()
             assert item['tested'] and item['enabled']
             name=item['tools'][0]['gateway_name']
-            control.write_text(json.dumps({'init_delay':4.5,'pause_after_initialize':True}))
+            control.write_text(json.dumps({'init_delay':4.5,'pause_after_initialize':True,'protocol':protocol}))
             async with Client(app.state.mcp) as gateway:
                 assert [tool.name for tool in await gateway.list_tools()]==[name]
                 was_enabled=gc.isenabled()
@@ -109,5 +109,5 @@ async def run(root):
 
 if __name__=='__main__':
     root=Path(sys.argv[1])
-    report=asyncio.run(run(root))
+    report=asyncio.run(run(root,sys.argv[2] if len(sys.argv)>2 else 'legacy'))
     (root/'report.json').write_text(json.dumps(report,sort_keys=True),encoding='utf-8')
