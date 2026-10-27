@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import threading
 from uuid import uuid4
 
 import yaml
@@ -139,6 +140,9 @@ class SkillManager:
 
     def __init__(self, runtime):
         self.runtime = runtime
+        # Commit plus directory swap is short; serializing it keeps two overlapping
+        # reimports (or a reimport and a delete) from interleaving their renames.
+        self._swap = threading.Lock()
 
     @property
     def store(self):
@@ -222,25 +226,27 @@ class SkillManager:
         name, header, _ = read_header(source)
         if name != skill["skill_name"]:
             raise invalid()
-        staging = self._directory(resource_id, ".new")
+        # Every attempt stages into its own directory, so a losing attempt only ever removes its own files.
+        attempt = uuid4().hex
+        staging, previous = self._directory(resource_id, ".new-" + attempt), self._directory(resource_id, ".old-" + attempt)
         name, header, count, total = self._stage(source, staging)
         changes = {"frontmatter": header, "file_count": count, "byte_count": total, "imported_at": _now()}
         try:
-            with self.store.transaction(write=True) as connection:
-                row = connection.execute(update(resources).where(resources.c.id == resource_id, resources.c.version == expected_version)
-                                         .values(description=header["description"][:500], version=resources.c.version + 1,
-                                                 updated_at=_now()).returning(*resources.c)).mappings().first()
-                if row is None:
-                    raise conflict()
-                connection.execute(update(skills).where(skills.c.resource_id == resource_id).values(**changes))
+            with self._swap:
+                with self.store.transaction(write=True) as connection:
+                    row = connection.execute(update(resources).where(resources.c.id == resource_id, resources.c.version == expected_version)
+                                             .values(description=header["description"][:500], version=resources.c.version + 1,
+                                                     updated_at=_now()).returning(*resources.c)).mappings().first()
+                    if row is None:
+                        raise conflict()
+                    connection.execute(update(skills).where(skills.c.resource_id == resource_id).values(**changes))
+                current = self._directory(resource_id)
+                if current.exists():
+                    os.rename(current, previous)
+                os.rename(staging, current)
         except BaseException:
             shutil.rmtree(staging, ignore_errors=True)
             raise
-        current, previous = self._directory(resource_id), self._directory(resource_id, ".old")
-        shutil.rmtree(previous, ignore_errors=True)
-        if current.exists():
-            os.rename(current, previous)
-        os.rename(staging, current)
         shutil.rmtree(previous, ignore_errors=True)
         return skill_dto(dict(row), dict(skill, **changes))
 
@@ -266,7 +272,9 @@ class SkillManager:
             if resource["version"] != expected_version:
                 raise conflict()
             connection.execute(delete(resources).where(resources.c.id == resource_id))
-        shutil.rmtree(self._directory(resource_id), ignore_errors=True)
+        with self._swap:
+            for path in self._directory(resource_id).parent.glob(resource_id + "*"):
+                shutil.rmtree(path, ignore_errors=True)
 
     def content(self, resource_id: str) -> dict:
         skill = self.get(resource_id)

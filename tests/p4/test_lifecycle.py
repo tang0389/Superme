@@ -1,6 +1,7 @@
 """Frozen lifecycle acceptance: enable/disable CAS, reimport, delete, content, restart, generic projection, strict payloads."""
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import os
 import shutil
 import socket
@@ -53,6 +54,16 @@ def test_reimport_failures_keep_copy_row_and_content_intact(client, data_dir, sk
             error(client.post(f"{BASE}/{item['id']}/reimport", json={'expected_version': 1}), 422, code, forbidden=(str(skills.root),))
             assert get(client, item) == item and tree(copy_of(data_dir, item)) == before and content(client, item) == original
             assert [p.name for p in (data_dir / 'skills' / item['id']).iterdir()] == ['demo-skill']
+
+def test_overlapping_reimports_leave_one_complete_copy(client, data_dir, skills):
+    item = imported(client, data_dir, skills.demo)
+    for index in range(400):
+        (skills.demo / 'references' / f'part-{index}.md').write_bytes(b'x' * 4096)
+    with ThreadPoolExecutor(2) as pool:
+        responses = list(pool.map(lambda _: client.post(f"{BASE}/{item['id']}/reimport", json={'expected_version': 1}), range(2)))
+    assert sorted(r.status_code for r in responses) == [200, 409], [r.text for r in responses]
+    assert tree(copy_of(data_dir, item)) == tree(skills.demo) and content(client, item) == (skills.demo / 'SKILL.md').read_text()
+    assert [p.name for p in (data_dir / 'skills').iterdir()] == [item['id']] and get(client, item)['file_count'] == len(tree(skills.demo))
 
 def test_delete_removes_row_and_directory_but_never_the_source(client, data_dir, skills):
     item = imported(client, data_dir, skills.demo)
