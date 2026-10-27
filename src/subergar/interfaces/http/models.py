@@ -131,3 +131,9 @@ class APIPatch(MCPVersion):
 
 class APITest(MCPVersion):
     endpoint: Annotated[str, Field(min_length=1, max_length=64)]
+
+
+class SkillCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    path: Annotated[str, Field(min_length=1, max_length=4096)]

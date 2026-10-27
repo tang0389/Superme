@@ -17,7 +17,7 @@ from .errors import HubError
 from .paths import RuntimePaths
 
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 metadata = MetaData()
 resources = Table(
     "resources", metadata,
@@ -74,6 +74,17 @@ api_connections = Table(
     CheckConstraint("auth_type IN ('none', 'bearer', 'header')", name="api_auth_type"),
 )
 
+skills = Table(
+    "skills", metadata,
+    Column("resource_id", String(36), ForeignKey("resources.id", ondelete="CASCADE"), primary_key=True),
+    Column("skill_name", String(64), nullable=False, unique=True),
+    Column("source_path", Text, nullable=False),
+    Column("frontmatter", JSON, nullable=False),
+    Column("file_count", Integer, nullable=False),
+    Column("byte_count", Integer, nullable=False),
+    Column("imported_at", String(32), nullable=False),
+)
+
 
 def gateway_names(connection: Connection, exclude_resource_id: str | None = None) -> set[str]:
     """Every gateway tool name currently held by MCP tools and API endpoints."""
@@ -101,7 +112,11 @@ def _migration_3(connection: Connection) -> None:
     api_connections.create(connection, checkfirst=False)
 
 
-MIGRATIONS = ((1, _migration_1), (2, _migration_2), (3, _migration_3))
+def _migration_4(connection: Connection) -> None:
+    skills.create(connection, checkfirst=False)
+
+
+MIGRATIONS = ((1, _migration_1), (2, _migration_2), (3, _migration_3), (4, _migration_4))
 
 
 class SQLiteStore:
@@ -148,7 +163,7 @@ class SQLiteStore:
                         current = version
                 # Detect a version marker without its expected table/columns.
                 connection.execute(resources.select().limit(0))
-                for table in (mcp_servers, credentials, api_connections):
+                for table in (mcp_servers, credentials, api_connections, skills):
                     connection.execute(table.select().limit(0))
             return current
         except HubError as exc:

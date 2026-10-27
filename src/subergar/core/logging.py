@@ -28,6 +28,8 @@ _ROUTES = {
     "/api/v1/credentials", "/api/v1/credentials/{id}",
     "/api/v1/api/connections", "/api/v1/api/connections/{id}",
     "/api/v1/api/connections/{id}/test", "/api/v1/api/connections/{id}/enabled",
+    "/api/v1/skills", "/api/v1/skills/{id}", "/api/v1/skills/{id}/content",
+    "/api/v1/skills/{id}/reimport", "/api/v1/skills/{id}/enabled",
 }
 _LEVELS = {"DEBUG": 10, "INFO": 20, "WARNING": 30, "ERROR": 40, "CRITICAL": 50}
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,79}\Z")

@@ -11,7 +11,8 @@ from starlette.concurrency import run_in_threadpool
 from subergar.core.errors import HubError
 
 from .models import (APICreate, APIPatch, APITest, CredentialCreate, CredentialPatch, MCPCreate, MCPEnabled,
-                     MCPImport, MCPPatch, MCPTools, MCPVersion, QueryVersion, ResourceCreate, ResourcePatch)
+                     MCPImport, MCPPatch, MCPTools, MCPVersion, QueryVersion, ResourceCreate, ResourcePatch,
+                     SkillCreate)
 
 
 router = APIRouter()
@@ -212,4 +213,45 @@ async def enable_api_connection(request: Request, id: str, payload: MCPEnabled):
 @router.delete("/api/v1/api/connections/{id}", status_code=204)
 async def delete_api_connection(request: Request, id: str, expected_version: Annotated[QueryVersion, Query()]):
     await run_in_threadpool(ready_gateway(request).delete, id, expected_version)
+    return Response(status_code=204)
+
+
+def ready_skills(request: Request):
+    ready_runtime(request)
+    return request.app.state.skills
+
+
+@router.get("/api/v1/skills")
+async def list_skills(request: Request):
+    return {"items": await run_in_threadpool(ready_skills(request).list)}
+
+
+@router.post("/api/v1/skills", status_code=201)
+async def import_skill(request: Request, payload: SkillCreate):
+    return await run_in_threadpool(ready_skills(request).create, payload.path)
+
+
+@router.get("/api/v1/skills/{id}")
+async def get_skill(request: Request, id: str):
+    return await run_in_threadpool(ready_skills(request).get, id)
+
+
+@router.get("/api/v1/skills/{id}/content")
+async def skill_content(request: Request, id: str):
+    return await run_in_threadpool(ready_skills(request).content, id)
+
+
+@router.post("/api/v1/skills/{id}/reimport")
+async def reimport_skill(request: Request, id: str, payload: MCPVersion):
+    return await run_in_threadpool(ready_skills(request).reimport, id, payload.expected_version)
+
+
+@router.put("/api/v1/skills/{id}/enabled")
+async def enable_skill(request: Request, id: str, payload: MCPEnabled):
+    return await run_in_threadpool(ready_skills(request).set_enabled, id, payload.expected_version, payload.enabled)
+
+
+@router.delete("/api/v1/skills/{id}", status_code=204)
+async def delete_skill(request: Request, id: str, expected_version: Annotated[QueryVersion, Query()]):
+    await run_in_threadpool(ready_skills(request).delete, id, expected_version)
     return Response(status_code=204)

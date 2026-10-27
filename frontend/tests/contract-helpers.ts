@@ -22,10 +22,10 @@ export async function navigate(user: UserEvent, name: PageName) {
 export function expectPageSources(name: PageName) {
   const main = within(screen.getByRole('main'))
   if (name === '资源库') {
-    for (const category of ['Skills', 'Tools']) {
-      expect(within(main.getByRole('region', { name: category })).getByText('示例', { exact: true })).toBeVisible()
+    expect(within(main.getByRole('region', { name: 'Tools' })).getByText('示例', { exact: true })).toBeVisible()
+    for (const category of ['API', 'Skills']) {
+      expect(within(main.getByRole('region', { name: category })).queryByText('示例', { exact: true })).not.toBeInTheDocument()
     }
-    expect(within(main.getByRole('region', { name: 'API' })).queryByText('示例', { exact: true })).not.toBeInTheDocument()
     expect(main.getByText(/MCP.*本地后台/)).toBeVisible()
   } else if (name === '资料库') {
     expect(main.getByText('示例资料库', { exact: true })).toBeVisible()
@@ -61,7 +61,7 @@ export function mockHealth(body: unknown = { status: 'ok', instance_id: 'p1a-tes
       mcpRequests.push([input, init])
       return Promise.resolve(healthResponse({ items: [] }))
     }
-    if (url.pathname === '/backend/api/v1/api/connections' || url.pathname === '/backend/api/v1/credentials') {
+    if (['/backend/api/v1/api/connections', '/backend/api/v1/credentials', '/backend/api/v1/skills'].includes(url.pathname)) {
       apiRequests.push([input, init])
       return Promise.resolve(healthResponse({ items: [] }))
     }
@@ -93,7 +93,7 @@ export function expectOnlyReadOnlyHealthRequests(fetchMock: ReturnType<typeof mo
     const request = typeof input === 'object' && 'url' in input ? input : undefined
     const url = new URL(request?.url ?? String(input), window.location.href)
     expect(url.origin).toBe(window.location.origin)
-    expect(['/backend/api/v1/api/connections', '/backend/api/v1/credentials']).toContain(url.pathname + url.search)
+    expect(['/backend/api/v1/api/connections', '/backend/api/v1/credentials', '/backend/api/v1/skills']).toContain(url.pathname + url.search)
     expect((init?.method ?? request?.method ?? 'GET').toUpperCase()).toBe('GET')
     expect(init?.body ?? null).toBeNull()
   }

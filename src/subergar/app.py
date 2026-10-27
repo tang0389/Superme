@@ -17,6 +17,7 @@ from subergar.core.credentials import CredentialStore
 from subergar.core.errors import HubError
 from subergar.core.runtime import HubRuntime
 from subergar.core.mcp_manager import MCPManager
+from subergar.core.skills import SkillManager
 from subergar.interfaces.http.boundary import ManagementBoundaryMiddleware, error_response
 from subergar.interfaces.http.routes import router
 from subergar.interfaces.mcp import GatewayProvider
@@ -59,6 +60,7 @@ def create_app(data_dir: Path, *, keyring=None, transport=None) -> FastAPI:
     app.state.mcp_manager = manager
     app.state.api_gateway = gateway
     app.state.credentials = credentials
+    app.state.skills = SkillManager(runtime)
     app.state.mcp = mcp
     app.include_router(router)
     # Preserve the FastMCP ASGI middleware and the exact /mcp path, while

@@ -35,7 +35,7 @@ describe('P1a frozen user behavior contract', () => {
     for (const name of pages) expect(entry(name)).toBeVisible()
     expectPageSources('资源库')
     expect(within(screen.getByRole('region', { name: 'MCP' })).queryAllByRole('switch')).toHaveLength(0)
-    for (const category of ['Skills', 'Tools']) {
+    for (const category of ['Tools']) {
       const group = screen.getByRole('region', { name: category })
       const switches = within(group).getAllByRole('switch')
       expect(switches.length).toBeGreaterThanOrEqual(2)

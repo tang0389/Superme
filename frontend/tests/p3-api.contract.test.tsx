@@ -190,7 +190,7 @@ describe('P3 frozen API gateway and credential user flow with strict HTTP/DTO fi
     await user.click(api().getByRole('button', { name: /重试/ }))
     await waitFor(() => expect(api().queryByRole('alert')).not.toBeInTheDocument())
     expect(api().getByText('还没有 API 连接', { exact: true })).toBeVisible()
-    expect(screen.getByText(/MCP 与 API 保存到本地后台/)).toBeVisible()
+    expect(screen.getByText(/MCP、API 与 Skills 保存到本地后台/)).toBeVisible()
     expect(fixture.mutations()).toHaveLength(0)
   })
 })
