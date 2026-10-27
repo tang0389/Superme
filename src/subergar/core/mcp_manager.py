@@ -31,7 +31,7 @@ from .registry import _id, _now, _version
 from .store import mcp_servers, resources
 
 TEST_TIMEOUT = 8.0
-CALL_TIMEOUT = 11.0
+CALL_TIMEOUT = 10.0
 MAX_TOOLS = 256
 MAX_WAITING = 32
 
@@ -170,6 +170,8 @@ class MCPManager:
         self._slots = asyncio.Semaphore(4)
         self._pending = 0
         self._tasks: set[asyncio.Task] = set()
+        self._relays: dict[asyncio.Task, OwnedProcessGroup] = {}
+        self._aborters = {}
         self._closing = False
         # Upstream logs contain arbitrary server text and URLs. The business
         # logger records only fixed errors; keep dependency diagnostics private.
@@ -311,6 +313,7 @@ class MCPManager:
         errlog = None
         stderr_path = None
         owned_group = None
+        operation = asyncio.current_task()
         manager = self
 
         class BoundedSession(ClientSession):
@@ -348,6 +351,14 @@ class MCPManager:
                 errlog = os.fdopen(fd, "w")
                 stderr_path.unlink()
                 owned_group = OwnedProcessGroup(self.runtime.paths, Path(env["TMPDIR"]))
+                self._relays[operation] = owned_group
+                async def abort():
+                    try:
+                        await owned_group.disconnect_bridge()
+                    finally:
+                        if transport is not None:
+                            await transport.close()
+                self._aborters[operation] = abort
                 await owned_group.start(command, config["args"], env, config["cwd"], errlog)
                 command, args = owned_group.command()
                 transport = StdioTransport(command=command, args=args, cwd=config["cwd"],
@@ -358,7 +369,11 @@ class MCPManager:
             client = Client(transport, name="subergar-upstream", timeout=5, init_timeout=6,
                             auth=None, cache=False, log_handler=_ignore_log, progress_handler=_ignore_log)
             async with client:
-                yield client
+                try:
+                    yield client
+                finally:
+                    if owned_group is not None:
+                        await _finish_cleanup(asyncio.create_task(owned_group.disconnect_bridge()))
         finally:
             # A native cancellation may leave Client's shielded stopper running.
             # Complete that cleanup before releasing capacity or closing files.
@@ -377,6 +392,9 @@ class MCPManager:
             try:
                 await _finish_cleanup(cleanup_task)
             finally:
+                if self._relays.get(operation) is owned_group:
+                    self._relays.pop(operation, None)
+                    self._aborters.pop(operation, None)
                 if errlog is not None:
                     errlog.close()
                 if stderr_path is not None:
@@ -410,7 +428,12 @@ class MCPManager:
                 return await asyncio.wait_for(asyncio.shield(task), timeout)
             except (TimeoutError, asyncio.CancelledError):
                 task.cancel()
-                await _finish_cleanup(asyncio.gather(task, return_exceptions=True))
+                try:
+                    abort = self._aborters.get(task)
+                    if abort is not None:
+                        await _finish_cleanup(asyncio.create_task(abort()))
+                finally:
+                    await _finish_cleanup(asyncio.gather(task, return_exceptions=True))
                 raise
         finally:
             self._pending -= 1
@@ -512,5 +535,8 @@ class MCPManager:
         tasks = list(self._tasks)
         for task in tasks:
             task.cancel()
+        aborters = [self._aborters[task] for task in tasks if task in self._aborters]
+        if aborters:
+            await asyncio.gather(*(abort() for abort in aborters), return_exceptions=True)
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)

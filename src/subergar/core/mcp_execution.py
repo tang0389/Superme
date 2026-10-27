@@ -78,6 +78,19 @@ class ManagedHttpTransport(_SessionTransport, StreamableHttpTransport):
     pass
 
 
+class OwnedReaderProtocol(asyncio.StreamReaderProtocol):
+    def __init__(self, reader):
+        super().__init__(reader)
+        self.closed = asyncio.get_running_loop().create_future()
+
+    def connection_lost(self, exc):
+        try:
+            super().connection_lost(exc)
+        finally:
+            if not self.closed.done():
+                self.closed.set_result(None)
+
+
 class OwnedProcessGroup:
     def __init__(self, paths, directory: Path):
         from uuid import uuid4
@@ -89,6 +102,9 @@ class OwnedProcessGroup:
         self.parent_fd = None
         self.directory_fd = None
         self.identities = []
+        self.stdout_reader = None
+        self.stdout_transport = None
+        self.stdout_protocol = None
         self.forbidden_groups = {os.getpid(), os.getpgrp()}
         try:
             self.forbidden_groups.add(os.getpgid(os.getppid()))
@@ -119,20 +135,34 @@ class OwnedProcessGroup:
     async def start(self, command, args, environment, cwd, errors):
         # The only source of a signal target is this actual OS creation result.
         # Neither FIFO names, upstream output nor writable records select a PID.
-        creation = asyncio.create_task(asyncio.create_subprocess_exec(
-            command, *args, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-            stderr=errors, env=environment, cwd=cwd, start_new_session=True,
-        ))
+        read_fd, write_fd = os.pipe()
+        source = os.fdopen(read_fd, "rb", buffering=0)
         try:
-            self.process = await asyncio.shield(creation)
-        except asyncio.CancelledError:
-            while not creation.done():
-                try:
-                    await asyncio.shield(creation)
-                except asyncio.CancelledError:
-                    pass
-            self.process = creation.result()
-            raise
+            self.stdout_reader = asyncio.StreamReader()
+            self.stdout_protocol = OwnedReaderProtocol(self.stdout_reader)
+            try:
+                self.stdout_transport, _ = await asyncio.get_running_loop().connect_read_pipe(
+                    lambda: self.stdout_protocol, source,
+                )
+            except BaseException:
+                source.close()
+                raise
+            creation = asyncio.create_task(asyncio.create_subprocess_exec(
+                command, *args, stdin=asyncio.subprocess.PIPE, stdout=write_fd,
+                stderr=errors, env=environment, cwd=cwd, start_new_session=True,
+            ))
+            try:
+                self.process = await asyncio.shield(creation)
+            except asyncio.CancelledError:
+                while not creation.done():
+                    try:
+                        await asyncio.shield(creation)
+                    except asyncio.CancelledError:
+                        pass
+                self.process = creation.result()
+                raise
+        finally:
+            os.close(write_fd)
         pumps = [asyncio.create_task(self._from_bridge()), asyncio.create_task(self._to_bridge())]
         self.tasks = [*pumps, asyncio.create_task(self._monitor(pumps))]
 
@@ -143,6 +173,17 @@ class OwnedProcessGroup:
             for task in pumps:
                 task.cancel()
             await asyncio.gather(*pumps, return_exceptions=True)
+
+    async def disconnect_bridge(self):
+        # Break both FIFO directions before awaiting SDK cancellation shields.
+        # A bridge blocked writing a large request then gets EPIPE, while a
+        # bridge waiting for upstream output gets EOF. No protocol is decoded.
+        for task in self.tasks:
+            task.cancel()
+        if self.tasks:
+            await asyncio.gather(*self.tasks, return_exceptions=True)
+        for name in ("stdin.fifo", "stdout.fifo"):
+            self._close_descriptor(name)
 
     def command(self) -> tuple[str, list[str]]:
         return sys.executable, [str(Path(__file__).with_name("_stdio_bridge.py")), str(self.paths.root),
@@ -175,7 +216,7 @@ class OwnedProcessGroup:
     async def _to_bridge(self):
         descriptor = self.descriptors["stdout.fifo"]
         try:
-            while data := await self.process.stdout.read(65536):
+            while data := await self.stdout_reader.read(65536):
                 pending = memoryview(data)
                 while pending:
                     try:
@@ -224,6 +265,7 @@ class OwnedProcessGroup:
 
     async def close(self):
         try:
+            await self.disconnect_bridge()
             if self.process is None:
                 return
             pgid = self.process.pid
@@ -256,10 +298,7 @@ class OwnedProcessGroup:
         except (OSError, ValueError, KeyError, TypeError):
             raise HubError("upstream_cleanup_failed", "MCP process cleanup failed.", 502) from None
         finally:
-            for task in self.tasks:
-                task.cancel()
-            if self.tasks:
-                await asyncio.gather(*self.tasks, return_exceptions=True)
+            await self.disconnect_bridge()
             try:
                 if self.process is not None:
                     if self.process.returncode is None:
@@ -267,12 +306,27 @@ class OwnedProcessGroup:
                             self.process.kill()
                         except ProcessLookupError:
                             pass
+                    # A paused StreamReader and a set returncode do not prove
+                    # that the OS pipes closed. Own and close both transports.
+                    writer = self.process.stdin.transport
+                    if not writer.is_closing() or writer.get_write_buffer_size():
+                        writer.abort()
+                    try:
+                        await asyncio.wait_for(self.process.stdin.wait_closed(), timeout=0.2)
+                    except (BrokenPipeError, ConnectionResetError):
+                        pass
                     try:
                         await asyncio.wait_for(self.process.wait(), timeout=0.2)
                     except TimeoutError:
                         raise HubError("upstream_cleanup_failed", "MCP process cleanup failed.", 502) from None
             finally:
-                self._close_files()
+                try:
+                    if self.stdout_transport is not None:
+                        self.stdout_transport.close()
+                        await asyncio.wait_for(asyncio.shield(self.stdout_protocol.closed), timeout=0.2)
+                        self.stdout_transport = None
+                finally:
+                    self._close_files()
 
 
 async def schema_job(paths, environment: dict[str, str], payload: dict) -> None:
