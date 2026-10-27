@@ -53,7 +53,10 @@ def main() -> int:
     args = parser.parse_args()
     cwd = inside(args.cwd)
     env = environment(args.scope, cwd)
-    python = inside(ROOT / ".local/p0/venv/bin/python")
+    python = ROOT / ".local/p0/venv/bin/python"
+    # Validate the symlink target but execute the venv path: resolving the path
+    # for execution would select the base interpreter and lose its site-packages.
+    inside(python)
     if not python.is_file():
         parser.error("the supervisor-managed Python environment is missing")
     if args.action == "env":
