@@ -78,7 +78,7 @@ describe('P1a real health boundary represented by deterministic fetch fixtures',
     const initial = control.getAttribute('aria-checked')
     await user.click(control)
     expect(control).toHaveAttribute('aria-checked', String(initial !== 'true'))
-    await navigate(user, 'Library')
+    await navigate(user, '资料库')
     await user.click(screen.getByRole('button', { name: '添加资料' }))
     expect(screen.getByRole('textbox', { name: '资料标题' })).toBeEnabled()
   })

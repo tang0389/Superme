@@ -34,7 +34,8 @@ describe('P1a frozen user behavior contract', () => {
     render(<App />)
     for (const name of pages) expect(entry(name)).toBeVisible()
     expect(screen.getAllByText('示例数据', { exact: true }).length).toBeGreaterThan(0)
-    for (const category of ['MCP', 'Skills', 'API', 'Tools']) {
+    expect(within(screen.getByRole('region', { name: 'MCP' })).queryAllByRole('switch')).toHaveLength(0)
+    for (const category of ['Skills', 'API', 'Tools']) {
       const group = screen.getByRole('region', { name: category })
       const switches = within(group).getAllByRole('switch')
       expect(switches.length).toBeGreaterThanOrEqual(2)
@@ -43,10 +44,10 @@ describe('P1a frozen user behavior contract', () => {
     expect(screen.queryByRole('link', { name: /^(概览|活动)$/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^(概览|活动)$/ })).not.toBeInTheDocument()
 
-    entry('Library').focus()
+    entry('资料库').focus()
     await user.keyboard('{Enter}')
     expect(screen.getByRole('button', { name: '添加资料' })).toBeVisible()
-    for (const name of ['Memory', '接入', '设置', '资源库'] as const) await navigate(user, name)
+    for (const name of ['记忆', '接入', '设置', '资源库'] as const) await navigate(user, name)
     for (const button of screen.getAllByRole('button')) expect(button).not.toHaveAccessibleName('')
   })
 
@@ -59,7 +60,7 @@ describe('P1a frozen user behavior contract', () => {
     expect(['true', 'false']).toContain(initial)
     await user.click(control)
     expect(screen.getByRole('switch', { name })).toHaveAttribute('aria-checked', String(initial !== 'true'))
-    await navigate(user, 'Library')
+    await navigate(user, '资料库')
     await navigate(user, '资源库')
     expect(screen.getByRole('switch', { name })).toHaveAttribute('aria-checked', String(initial !== 'true'))
     expectNoSamplePersistence()
@@ -110,7 +111,7 @@ describe('P1a frozen user behavior contract', () => {
   it('selects a Library example and exposes a readable preview', async () => {
     const user = userEvent.setup()
     render(<App />)
-    await navigate(user, 'Library')
+    await navigate(user, '资料库')
     const examples = contentEntries()
     expect(examples.length).toBeGreaterThan(0)
     await user.click(examples[0])
@@ -122,7 +123,7 @@ describe('P1a frozen user behavior contract', () => {
   it('rejects an empty Library title, adds a memory-only example, previews it, and resets it', async () => {
     const user = userEvent.setup()
     render(<App />)
-    await navigate(user, 'Library')
+    await navigate(user, '资料库')
     await user.click(screen.getByRole('button', { name: '添加资料' }))
     const scope = formScope()
     const title = scope.getByRole('textbox', { name: '资料标题' }) as HTMLInputElement
@@ -146,14 +147,14 @@ describe('P1a frozen user behavior contract', () => {
     expectNoSamplePersistence()
     await navigate(user, '设置')
     await user.click(screen.getByRole('button', { name: '重置示例数据' }))
-    await navigate(user, 'Library')
+    await navigate(user, '资料库')
     expect(screen.queryByText('P1a 独立资料条目 6ed847a2', { exact: true })).not.toBeInTheDocument()
   })
 
   it('validates Memory text, saves explicitly, and resets edited text', async () => {
     const user = userEvent.setup()
     render(<App />)
-    await navigate(user, 'Memory')
+    await navigate(user, '记忆')
     const examples = contentEntries()
     expect(examples.length).toBeGreaterThan(0)
     await user.click(examples[0])
@@ -172,13 +173,13 @@ describe('P1a frozen user behavior contract', () => {
     await user.type(body, 'P1a 独立保存的非空记忆正文 6ed847a2。')
     await user.click(save)
     expectNoSamplePersistence()
-    await navigate(user, 'Library')
-    await navigate(user, 'Memory')
+    await navigate(user, '资料库')
+    await navigate(user, '记忆')
     body = screen.getByRole('textbox', { name: '记忆正文' }) as HTMLTextAreaElement
     expect(body).toHaveValue('P1a 独立保存的非空记忆正文 6ed847a2。')
     await navigate(user, '设置')
     await user.click(screen.getByRole('button', { name: '重置示例数据' }))
-    await navigate(user, 'Memory')
+    await navigate(user, '记忆')
     expect(screen.getByRole('textbox', { name: '记忆正文' })).toHaveValue(original)
   })
 
@@ -187,7 +188,7 @@ describe('P1a frozen user behavior contract', () => {
     // Native confirm is a browser boundary. DOM confirmations are exercised directly.
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     render(<App />)
-    await navigate(user, 'Memory')
+    await navigate(user, '记忆')
     const examples = contentEntries()
     expect(examples.length).toBeGreaterThan(0)
     await user.click(examples[0])

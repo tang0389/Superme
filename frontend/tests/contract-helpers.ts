@@ -3,7 +3,7 @@ import { screen, within } from '@testing-library/react'
 import type { UserEvent } from '@testing-library/user-event'
 import { expect, vi } from 'vitest'
 
-export const pages = ['资源库', 'Library', 'Memory', '接入', '设置'] as const
+export const pages = ['资源库', '资料库', '记忆', '接入', '设置'] as const
 export type PageName = (typeof pages)[number]
 
 export function entry(name: PageName): HTMLElement {
@@ -33,8 +33,17 @@ export function healthResponse(body: unknown, status = 200): Response {
 
 export function mockHealth(body: unknown = { status: 'ok', instance_id: 'p1a-test-instance' }) {
   const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(healthResponse(body))
-  vi.stubGlobal('fetch', fetchMock)
-  return fetchMock
+  const mcpRequests: Array<[RequestInfo | URL, RequestInit | undefined]> = []
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = typeof input === 'object' && 'url' in input ? input : undefined
+    const url = new URL(request?.url ?? String(input), window.location.href)
+    if (url.pathname === '/backend/api/v1/mcp/servers') {
+      mcpRequests.push([input, init])
+      return Promise.resolve(healthResponse({ items: [] }))
+    }
+    return fetchMock(input, init)
+  })
+  return Object.assign(fetchMock, { mcpRequests })
 }
 
 export function expectOnlyReadOnlyHealthRequests(fetchMock: ReturnType<typeof mockHealth>) {
@@ -45,6 +54,14 @@ export function expectOnlyReadOnlyHealthRequests(fetchMock: ReturnType<typeof mo
     const url = new URL(rawUrl, window.location.href)
     expect(url.origin).toBe(window.location.origin)
     expect(url.pathname + url.search).toBe('/backend/health')
+    expect((init?.method ?? request?.method ?? 'GET').toUpperCase()).toBe('GET')
+    expect(init?.body ?? null).toBeNull()
+  }
+  for (const [input, init] of fetchMock.mcpRequests) {
+    const request = typeof input === 'object' && 'url' in input ? input : undefined
+    const url = new URL(request?.url ?? String(input), window.location.href)
+    expect(url.origin).toBe(window.location.origin)
+    expect(url.pathname + url.search).toBe('/backend/api/v1/mcp/servers')
     expect((init?.method ?? request?.method ?? 'GET').toUpperCase()).toBe('GET')
     expect(init?.body ?? null).toBeNull()
   }

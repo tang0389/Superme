@@ -1,0 +1,43 @@
+[
+  {
+    "type": "tool",
+    "name": "P1b 原工具",
+    "description": "preserve v1 tool",
+    "enabled": true,
+    "capabilities": [],
+    "credential_ref": null,
+    "id": "35798cf5-cf6a-446f-b116-4abd609297e9",
+    "version": 1,
+    "status": "unconfigured",
+    "created_at": "2026-10-27T03:48:04.936869Z",
+    "updated_at": "2026-10-27T03:48:04.936869Z"
+  },
+  {
+    "type": "api",
+    "name": "P1b 原模型",
+    "description": "",
+    "enabled": false,
+    "capabilities": [
+      "embed"
+    ],
+    "credential_ref": "fixture.reference",
+    "id": "a34d6f4f-392c-4c1e-acb6-7b0f3084778d",
+    "version": 1,
+    "status": "unconfigured",
+    "created_at": "2026-10-27T03:48:04.945040Z",
+    "updated_at": "2026-10-27T03:48:04.945040Z"
+  },
+  {
+    "type": "mcp",
+    "name": "P1b 未配置 MCP",
+    "description": "",
+    "enabled": false,
+    "capabilities": [],
+    "credential_ref": null,
+    "id": "3cfe84e2-d871-4f9e-b55a-2f18a3e2e3ac",
+    "version": 1,
+    "status": "unconfigured",
+    "created_at": "2026-10-27T03:48:04.952647Z",
+    "updated_at": "2026-10-27T03:48:04.952647Z"
+  }
+]
