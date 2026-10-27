@@ -1,6 +1,6 @@
 [project]
 name = "subergar"
-version = "0.4.0"
+version = "0.5.0"
 description = "A local shared capability hub for personal agents"
 requires-python = ">=3.12,<3.13"
 dependencies = [
@@ -8,6 +8,7 @@ dependencies = [
     "fastmcp==4.1.3",
     "mcp==2.3.0",
     "jsonschema==4.26.0",
+    "keyring==25.7.0",
     "referencing==0.37.0",
     "pydantic==2.14.1",
     "PyYAML==6.0.3",
@@ -27,4 +28,4 @@ package = false
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-testpaths = ["tests/p1b", "tests/p2a"]
+testpaths = ["tests/p1b", "tests/p2a", "tests/p3"]

@@ -32,8 +32,6 @@ export function initialResources(): Resource[] {
   return [
     { id: 'skill-writing', name: 'Writing Assistant', kind: 'Skills', enabled: true, icon: 'pen', summary: '写作与校对', detail: '写作技能的示例条目。此处不会向任何客户端安装、发布或加载技能。' },
     { id: 'skill-research', name: 'Research Notes', kind: 'Skills', enabled: true, icon: 'book', summary: '研究笔记', detail: '研究整理技能的示例条目。启用选择只保留在内存中，刷新后恢复。' },
-    { id: 'api-generate', name: 'Model Gateway', kind: 'API', enabled: true, icon: 'sparkles', summary: '文本生成', detail: '模型生成路由的示例配置。未配置供应商凭据，不会调用真实模型或消耗额度。' },
-    { id: 'api-embedding', name: 'Embedding', kind: 'API', enabled: false, icon: 'layers', summary: '语义向量', detail: '向量能力的示例配置。此预览不会生成向量、建立索引或访问模型服务。' },
     { id: 'tool-markdown', name: 'Markdown Formatter', kind: 'Tools', enabled: true, icon: 'code', summary: '文本格式化', detail: '文本处理工具的示例条目。开关不会执行脚本或启动进程。' },
     { id: 'tool-citation', name: 'Citation Helper', kind: 'Tools', enabled: false, icon: 'search', summary: '引用整理', detail: '引用整理工具的示例条目。此预览不会读取本机资料或调用外部 API。' },
   ]

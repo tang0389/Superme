@@ -17,7 +17,7 @@ from .paths import RuntimePaths
 
 MAX_BYTES = 1024 * 1024
 BACKUP_COUNT = 3
-_EVENTS = {"runtime_started", "runtime_stopped", "startup_failed", "http_request", "http_error"}
+_EVENTS = {"runtime_started", "runtime_stopped", "startup_failed", "http_request", "http_error", "api_call"}
 _METHODS = {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "CONNECT"}
 _ROUTES = {
     "/health", "/ready", "/api/v1/settings", "/api/v1/resources",
@@ -25,9 +25,13 @@ _ROUTES = {
     "/api/v1/mcp/servers", "/api/v1/mcp/servers/{id}", "/api/v1/mcp/import",
     "/api/v1/mcp/servers/{id}/test", "/api/v1/mcp/servers/{id}/tools",
     "/api/v1/mcp/servers/{id}/enabled", "/mcp",
+    "/api/v1/credentials", "/api/v1/credentials/{id}",
+    "/api/v1/api/connections", "/api/v1/api/connections/{id}",
+    "/api/v1/api/connections/{id}/test", "/api/v1/api/connections/{id}/enabled",
 }
 _LEVELS = {"DEBUG": 10, "INFO": 20, "WARNING": 30, "ERROR": 40, "CRITICAL": 50}
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,79}\Z")
+_TOOL_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
 
 
 def _safe_fields(fields: dict) -> dict:
@@ -53,6 +57,15 @@ def _safe_fields(fields: dict) -> dict:
     error_type = fields.get("error_type")
     if isinstance(error_type, str) and _IDENTIFIER.fullmatch(error_type):
         result["error_type"] = error_type
+    resource_id = fields.get("resource_id")
+    if isinstance(resource_id, str):
+        try:
+            result["resource_id"] = str(UUID(resource_id))
+        except ValueError:
+            pass
+    tool = fields.get("tool")
+    if isinstance(tool, str) and _TOOL_NAME.fullmatch(tool):
+        result["tool"] = tool
     stack = fields.get("stack")
     if isinstance(stack, list):
         frames = []

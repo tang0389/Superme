@@ -7,10 +7,13 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastmcp import FastMCP
+import keyring as keyring_backends
 from fastapi.exceptions import RequestValidationError
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 
+from subergar.core.api_gateway import APIGateway
+from subergar.core.credentials import CredentialStore
 from subergar.core.errors import HubError
 from subergar.core.runtime import HubRuntime
 from subergar.core.mcp_manager import MCPManager
@@ -19,12 +22,18 @@ from subergar.interfaces.http.routes import router
 from subergar.interfaces.mcp import GatewayProvider
 
 
-def create_app(data_dir: Path) -> FastAPI:
-    """Construct the runtime without taking its instance lock or starting stores."""
+def create_app(data_dir: Path, *, keyring=None, transport=None) -> FastAPI:
+    """Construct the runtime without taking its instance lock or starting stores.
+
+    keyring: a keyring backend instance; the default follows PYTHON_KEYRING_BACKEND.
+    transport: an httpx2 transport for API requests; the default is the real network.
+    """
 
     runtime = HubRuntime(data_dir)
     manager = MCPManager(runtime)
-    mcp = FastMCP("Subergar", providers=[GatewayProvider(manager)], mask_error_details=True,
+    credentials = CredentialStore(runtime, keyring if keyring is not None else keyring_backends.get_keyring())
+    gateway = APIGateway(runtime, credentials, transport)
+    mcp = FastMCP("Subergar", providers=[GatewayProvider(manager, gateway)], mask_error_details=True,
                   strict_input_validation=False, dereference_schemas=False, tasks=False)
     mcp_http = mcp.http_app(path="/mcp", transport="streamable-http", stateless_http=True)
 
@@ -34,9 +43,11 @@ def create_app(data_dir: Path) -> FastAPI:
         try:
             await run_in_threadpool(runtime.start)
             manager.open()
+            gateway.open()
             async with mcp_http.lifespan(app):
                 yield
         finally:
+            await gateway.close()
             await manager.close()
             await run_in_threadpool(runtime.close)
 
@@ -46,6 +57,8 @@ def create_app(data_dir: Path) -> FastAPI:
     )
     app.state.runtime = runtime
     app.state.mcp_manager = manager
+    app.state.api_gateway = gateway
+    app.state.credentials = credentials
     app.state.mcp = mcp
     app.include_router(router)
     # Preserve the FastMCP ASGI middleware and the exact /mcp path, while

@@ -24,7 +24,7 @@ from sqlalchemy import delete, select, update
 from .errors import HubError, validation_error
 from .mcp_config import import_document, metadata_fields, text, validate_config
 from .registry import _id, _now, _version
-from .store import mcp_servers, resources
+from .store import gateway_names, mcp_servers, resources
 
 TEST_TIMEOUT = 30.0
 CALL_TIMEOUT = 60.0
@@ -308,7 +308,8 @@ class MCPManager:
             return server_dto(row, server)
 
     def _taken_names(self, resource_id: str) -> set[str]:
-        return {tool["gateway_name"] for server in self.list() if server["id"] != resource_id for tool in server["tools"]}
+        with self.store.transaction() as connection:
+            return gateway_names(connection, resource_id)
 
     def exposed_tools(self) -> list[tuple[dict, dict]]:
         return [(server, tool) for server in self.list() if server["enabled"] and server["tested"]

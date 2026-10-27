@@ -59,7 +59,7 @@ def test_runner_rejects_invalid_cwd_before_child_execution(sandbox):
     assert not marker.exists()
 
 
-def test_startup_does_not_import_p0_mem0_qdrant_or_keyring(children, data_dir):
+def test_startup_does_not_import_p0_mem0_or_qdrant(children, data_dir):
     script = r'''
 import json
 from pathlib import Path
@@ -69,7 +69,7 @@ app = create_app(Path(sys.argv[1]))
 try:
     app.state.runtime.start()
     forbidden = sorted(name for name in sys.modules if name.split('.')[0] in
-                       {'p0', 'mem0', 'qdrant_client', 'keyring'})
+                       {'p0', 'mem0', 'qdrant_client'})  # keyring is a P3 dependency
     print(json.dumps({'forbidden_imports': forbidden}), flush=True)
 finally:
     app.state.runtime.close()

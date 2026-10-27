@@ -90,3 +90,44 @@ class MCPTools(MCPVersion):
 
 class MCPEnabled(MCPVersion):
     enabled: bool
+
+
+Secret = Annotated[str, Field(min_length=1, max_length=8192)]
+
+
+class CredentialCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    name: ResourceName
+    secret: Secret
+
+
+class CredentialPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    name: ResourceName | None = None
+    secret: Secret | None = None
+
+
+class APICreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    name: ResourceName
+    description: Description = ""
+    base_url: str
+    auth: dict[str, Any]
+    headers: dict[str, Any] = Field(default_factory=dict)
+    endpoints: list[Any] = Field(default_factory=list)
+
+
+class APIPatch(MCPVersion):
+    name: ResourceName | None = None
+    description: Description | None = None
+    base_url: str | None = None
+    auth: dict[str, Any] | None = None
+    headers: dict[str, Any] | None = None
+    endpoints: list[Any] | None = None
+
+
+class APITest(MCPVersion):
+    endpoint: Annotated[str, Field(min_length=1, max_length=64)]

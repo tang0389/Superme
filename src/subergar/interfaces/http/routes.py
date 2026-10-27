@@ -10,8 +10,8 @@ from starlette.concurrency import run_in_threadpool
 
 from subergar.core.errors import HubError
 
-from .models import (MCPCreate, MCPEnabled, MCPImport, MCPPatch, MCPTools, MCPVersion,
-                     QueryVersion, ResourceCreate, ResourcePatch)
+from .models import (APICreate, APIPatch, APITest, CredentialCreate, CredentialPatch, MCPCreate, MCPEnabled,
+                     MCPImport, MCPPatch, MCPTools, MCPVersion, QueryVersion, ResourceCreate, ResourcePatch)
 
 
 router = APIRouter()
@@ -143,4 +143,73 @@ async def enable_mcp_server(request: Request, id: str, payload: MCPEnabled):
 @router.delete("/api/v1/mcp/servers/{id}", status_code=204)
 async def delete_mcp_server(request: Request, id: str, expected_version: Annotated[QueryVersion, Query()]):
     await run_in_threadpool(ready_manager(request).delete, id, expected_version)
+    return Response(status_code=204)
+
+
+def ready_credentials(request: Request):
+    ready_runtime(request)
+    return request.app.state.credentials
+
+
+def ready_gateway(request: Request):
+    ready_runtime(request)
+    return request.app.state.api_gateway
+
+
+@router.get("/api/v1/credentials")
+async def list_credentials(request: Request):
+    return {"items": await run_in_threadpool(ready_credentials(request).list)}
+
+
+@router.post("/api/v1/credentials", status_code=201)
+async def create_credential(request: Request, payload: CredentialCreate):
+    return await run_in_threadpool(ready_credentials(request).create, payload.name, payload.secret)
+
+
+@router.put("/api/v1/credentials/{id}")
+async def update_credential(request: Request, id: str, payload: CredentialPatch):
+    changes = payload.model_dump(exclude_unset=True)
+    return await run_in_threadpool(ready_credentials(request).update, id, **changes)
+
+
+@router.delete("/api/v1/credentials/{id}", status_code=204)
+async def delete_credential(request: Request, id: str):
+    await run_in_threadpool(ready_credentials(request).delete, id)
+    return Response(status_code=204)
+
+
+@router.get("/api/v1/api/connections")
+async def list_api_connections(request: Request):
+    return {"items": await run_in_threadpool(ready_gateway(request).list)}
+
+
+@router.post("/api/v1/api/connections", status_code=201)
+async def create_api_connection(request: Request, payload: APICreate):
+    return await run_in_threadpool(ready_gateway(request).create, payload.model_dump())
+
+
+@router.get("/api/v1/api/connections/{id}")
+async def get_api_connection(request: Request, id: str):
+    return await run_in_threadpool(ready_gateway(request).get, id)
+
+
+@router.patch("/api/v1/api/connections/{id}")
+async def patch_api_connection(request: Request, id: str, payload: APIPatch):
+    changes = payload.model_dump(exclude_unset=True, exclude={"expected_version"})
+    return await run_in_threadpool(ready_gateway(request).patch, id, payload.expected_version, changes)
+
+
+@router.post("/api/v1/api/connections/{id}/test")
+async def test_api_connection(request: Request, id: str, payload: APITest):
+    return await ready_gateway(request).test(id, payload.expected_version, payload.endpoint)
+
+
+@router.put("/api/v1/api/connections/{id}/enabled")
+async def enable_api_connection(request: Request, id: str, payload: MCPEnabled):
+    return await run_in_threadpool(ready_gateway(request).set_enabled, id, payload.expected_version, payload.enabled)
+
+
+@router.delete("/api/v1/api/connections/{id}", status_code=204)
+async def delete_api_connection(request: Request, id: str, expected_version: Annotated[QueryVersion, Query()]):
+    await run_in_threadpool(ready_gateway(request).delete, id, expected_version)
     return Response(status_code=204)

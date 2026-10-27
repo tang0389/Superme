@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from sqlalchemy import delete, select, update
 
 from .errors import HubError, validation_error
-from .store import SQLiteStore, mcp_servers, resources
+from .store import SQLiteStore, api_connections, mcp_servers, resources
 
 
 class ResourceCreate(BaseModel):
@@ -86,11 +86,16 @@ class ResourceRegistry:
         if server is not None:
             from .mcp_manager import server_dto
             return server_dto(resource, dict(server))
+        api = connection.execute(select(api_connections).where(api_connections.c.resource_id == resource["id"])).mappings().first()
+        if api is not None:
+            from .api_gateway import connection_dto
+            return connection_dto(resource, dict(api))
         return resource
 
     def _guard_managed(self, connection, resource_id):
-        if connection.execute(select(mcp_servers.c.resource_id).where(mcp_servers.c.resource_id == resource_id)).first():
-            raise HubError("managed_resource", "Use the dedicated MCP server API for this resource.", 409)
+        for table in (mcp_servers, api_connections):
+            if connection.execute(select(table.c.resource_id).where(table.c.resource_id == resource_id)).first():
+                raise HubError("managed_resource", "Use the dedicated MCP or API management interface for this resource.", 409)
 
     def list(self) -> list[dict]:
         with self.store.transaction() as connection:

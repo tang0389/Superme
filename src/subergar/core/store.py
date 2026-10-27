@@ -7,7 +7,7 @@ from typing import Iterator
 
 from sqlalchemy import (
     JSON, Boolean, CheckConstraint, Column, ForeignKey, Integer, MetaData, String, Table,
-    Text, create_engine, event,
+    Text, create_engine, event, select,
 )
 from sqlalchemy.engine import Connection, URL
 from sqlalchemy.exc import SQLAlchemyError
@@ -17,7 +17,7 @@ from .errors import HubError
 from .paths import RuntimePaths
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 metadata = MetaData()
 resources = Table(
     "resources", metadata,
@@ -50,6 +50,42 @@ mcp_servers = Table(
     Column("tools", JSON, nullable=False),
 )
 
+credentials = Table(
+    "credentials", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("name", String(80), nullable=False),
+    Column("created_at", String(32), nullable=False),
+    Column("updated_at", String(32), nullable=False),
+    CheckConstraint("length(name) BETWEEN 1 AND 80", name="credential_name_length"),
+)
+
+api_connections = Table(
+    "api_connections", metadata,
+    Column("resource_id", String(36), ForeignKey("resources.id", ondelete="CASCADE"), primary_key=True),
+    Column("base_url", Text, nullable=False),
+    Column("auth_type", String(8), nullable=False),
+    Column("auth_header", String(128), nullable=True),
+    Column("credential_id", String(36), ForeignKey("credentials.id", ondelete="RESTRICT"), nullable=True),
+    Column("headers", JSON, nullable=False),
+    Column("endpoints", JSON, nullable=False),
+    Column("tested", Boolean, nullable=False, default=False),
+    Column("last_test_at", String(32), nullable=True),
+    Column("last_error", JSON, nullable=True),
+    CheckConstraint("auth_type IN ('none', 'bearer', 'header')", name="api_auth_type"),
+)
+
+
+def gateway_names(connection: Connection, exclude_resource_id: str | None = None) -> set[str]:
+    """Every gateway tool name currently held by MCP tools and API endpoints."""
+    names: set[str] = set()
+    for table, column in ((mcp_servers, mcp_servers.c.tools), (api_connections, api_connections.c.endpoints)):
+        query = select(table.c.resource_id, column)
+        if exclude_resource_id is not None:
+            query = query.where(table.c.resource_id != exclude_resource_id)
+        for _, items in connection.execute(query):
+            names.update(item["gateway_name"] for item in items)
+    return names
+
 
 def _migration_1(connection: Connection) -> None:
     # No checkfirst: an unversioned pre-existing table is not a verified schema.
@@ -60,7 +96,12 @@ def _migration_2(connection: Connection) -> None:
     mcp_servers.create(connection, checkfirst=False)
 
 
-MIGRATIONS = ((1, _migration_1), (2, _migration_2))
+def _migration_3(connection: Connection) -> None:
+    credentials.create(connection, checkfirst=False)
+    api_connections.create(connection, checkfirst=False)
+
+
+MIGRATIONS = ((1, _migration_1), (2, _migration_2), (3, _migration_3))
 
 
 class SQLiteStore:
@@ -107,7 +148,8 @@ class SQLiteStore:
                         current = version
                 # Detect a version marker without its expected table/columns.
                 connection.execute(resources.select().limit(0))
-                connection.execute(mcp_servers.select().limit(0))
+                for table in (mcp_servers, credentials, api_connections):
+                    connection.execute(table.select().limit(0))
             return current
         except HubError as exc:
             if exc.code == "store_error":

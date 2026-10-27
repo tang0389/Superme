@@ -22,9 +22,10 @@ export async function navigate(user: UserEvent, name: PageName) {
 export function expectPageSources(name: PageName) {
   const main = within(screen.getByRole('main'))
   if (name === '资源库') {
-    for (const category of ['Skills', 'API', 'Tools']) {
+    for (const category of ['Skills', 'Tools']) {
       expect(within(main.getByRole('region', { name: category })).getByText('示例', { exact: true })).toBeVisible()
     }
+    expect(within(main.getByRole('region', { name: 'API' })).queryByText('示例', { exact: true })).not.toBeInTheDocument()
     expect(main.getByText(/MCP.*本地后台/)).toBeVisible()
   } else if (name === '资料库') {
     expect(main.getByText('示例资料库', { exact: true })).toBeVisible()
@@ -52,6 +53,7 @@ export function healthResponse(body: unknown, status = 200): Response {
 export function mockHealth(body: unknown = { status: 'ok', instance_id: 'p1a-test-instance' }) {
   const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(healthResponse(body))
   const mcpRequests: Array<[RequestInfo | URL, RequestInit | undefined]> = []
+  const apiRequests: Array<[RequestInfo | URL, RequestInit | undefined]> = []
   vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
     const request = typeof input === 'object' && 'url' in input ? input : undefined
     const url = new URL(request?.url ?? String(input), window.location.href)
@@ -59,9 +61,13 @@ export function mockHealth(body: unknown = { status: 'ok', instance_id: 'p1a-tes
       mcpRequests.push([input, init])
       return Promise.resolve(healthResponse({ items: [] }))
     }
+    if (url.pathname === '/backend/api/v1/api/connections' || url.pathname === '/backend/api/v1/credentials') {
+      apiRequests.push([input, init])
+      return Promise.resolve(healthResponse({ items: [] }))
+    }
     return fetchMock(input, init)
   })
-  return Object.assign(fetchMock, { mcpRequests })
+  return Object.assign(fetchMock, { mcpRequests, apiRequests })
 }
 
 export function expectOnlyReadOnlyHealthRequests(fetchMock: ReturnType<typeof mockHealth>) {
@@ -80,6 +86,14 @@ export function expectOnlyReadOnlyHealthRequests(fetchMock: ReturnType<typeof mo
     const url = new URL(request?.url ?? String(input), window.location.href)
     expect(url.origin).toBe(window.location.origin)
     expect(url.pathname + url.search).toBe('/backend/api/v1/mcp/servers')
+    expect((init?.method ?? request?.method ?? 'GET').toUpperCase()).toBe('GET')
+    expect(init?.body ?? null).toBeNull()
+  }
+  for (const [input, init] of fetchMock.apiRequests) {
+    const request = typeof input === 'object' && 'url' in input ? input : undefined
+    const url = new URL(request?.url ?? String(input), window.location.href)
+    expect(url.origin).toBe(window.location.origin)
+    expect(['/backend/api/v1/api/connections', '/backend/api/v1/credentials']).toContain(url.pathname + url.search)
     expect((init?.method ?? request?.method ?? 'GET').toUpperCase()).toBe('GET')
     expect(init?.body ?? null).toBeNull()
   }

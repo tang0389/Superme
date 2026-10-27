@@ -67,7 +67,6 @@ export function MCPForm({ initial, onSaved, onCancel }: { initial?: MCPServer; o
     finally { setRefreshing(false) }
   }
   return <form className="dialog-form mcp-form" onSubmit={submit} noValidate>
-    {!initial && <><label htmlFor="mcp-resource-type">资源类型</label><select id="mcp-resource-type" defaultValue="MCP"><option>MCP</option><option disabled>Skills · 后续支持</option><option disabled>API · 后续支持</option><option disabled>Tools · 后续支持</option></select></>}
     <label htmlFor="mcp-name">服务名称</label><input id="mcp-name" aria-invalid={validation?.field === 'name'} aria-describedby={validation?.field === 'name' ? 'mcp-form-error' : undefined} value={fields.name} onChange={event => change('name', event.target.value)} maxLength={80} autoComplete="off" />
     <label htmlFor="mcp-description">服务描述 <span className="optional">可选</span></label><input id="mcp-description" value={fields.description} onChange={event => change('description', event.target.value)} autoComplete="off" />
     <label htmlFor="mcp-transport">连接方式</label><select id="mcp-transport" value={fields.transport} onChange={event => change('transport', event.target.value as Fields['transport'])}><option value="stdio">stdio</option><option value="streamable-http">streamable-http</option></select>

@@ -62,25 +62,30 @@ def validate_config(value, root: Path) -> dict:
     if transport == "streamable-http":
         if set(value) != {"transport", "url"}:
             raise validation_error()
-        url = text(value["url"], 2048)
-        try:
-            parsed = urlsplit(url)
-            if (parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username is not None
-                    or parsed.password is not None or parsed.query or parsed.fragment or "?" in url or "#" in url
-                    or any(character.isspace() or ord(character) < 32 for character in url)):
-                raise validation_error()
-            if parsed.port is not None and not 1 <= parsed.port <= 65535:
-                raise validation_error()
-            try:
-                loopback = ipaddress.ip_address(parsed.hostname).is_loopback
-            except ValueError:
-                loopback = parsed.hostname.lower() == "localhost"
-            if parsed.scheme != "https" and not loopback:
-                raise validation_error()
-        except (ValueError, UnicodeError):
-            raise validation_error() from None
-        return {"transport": transport, "url": url}
+        return {"transport": transport, "url": validate_url(value["url"])}
     raise validation_error()
+
+
+def validate_url(value) -> str:
+    """http/https without userinfo, query or fragment; plain http only on loopback."""
+    url = text(value, 2048)
+    try:
+        parsed = urlsplit(url)
+        if (parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username is not None
+                or parsed.password is not None or parsed.query or parsed.fragment or "?" in url or "#" in url
+                or any(character.isspace() or ord(character) < 32 for character in url)):
+            raise validation_error()
+        if parsed.port is not None and not 1 <= parsed.port <= 65535:
+            raise validation_error()
+        try:
+            loopback = ipaddress.ip_address(parsed.hostname).is_loopback
+        except ValueError:
+            loopback = parsed.hostname.lower() == "localhost"
+        if parsed.scheme != "https" and not loopback:
+            raise validation_error()
+    except (ValueError, UnicodeError):
+        raise validation_error() from None
+    return url
 
 
 def import_document(document, root: Path) -> list[tuple[dict, dict]]:
