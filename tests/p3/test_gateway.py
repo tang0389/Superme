@@ -106,6 +106,17 @@ async def test_redirect_and_oversize_responses_fail_closed(client, provider, mon
     assert result.is_error and 'x'*64 not in result.content[0].text and PROVIDER_URL not in result.content[0].text
     assert [entry['path'] for entry in provider.requests[1:]] == [path, path] and get(client, item) == item
 
+async def test_json_bodies_above_one_mebibyte_are_delivered_as_text(client, provider):
+    item = ready(client, provider, [endpoint('echo','/echo',sample={})])
+    async with Client(client.app.state.mcp) as gateway:
+        small = await gateway.call_tool(gateway_name(item,'echo'), {'pad':'x'*1000})
+        assert isinstance(small.structured_content['body'], dict) and small.structured_content['body']['body'].startswith('{"pad"')
+        large = await gateway.call_tool(gateway_name(item,'echo'), {'pad':'x'*1_100_000})
+        assert isinstance(large.structured_content['body'], str) and large.content[0].text == large.structured_content['body']
+        assert len(json.loads(large.structured_content['body'])['body']) > 1_100_000
+    direct = await client.app.state.api_gateway.call(item['id'], 'echo', {'pad':'x'*1_100_000})
+    assert direct['status'] == 200 and isinstance(direct['body'], str)
+
 async def test_call_timeout_is_bounded_and_leaves_backend_healthy(client, provider, monkeypatch):
     # Product default is 60s (CORE_SCOPE §4); the bound assertions use a short budget.
     from subergar.core import api_gateway, errors

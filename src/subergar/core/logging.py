@@ -63,9 +63,9 @@ def _safe_fields(fields: dict) -> dict:
             result["resource_id"] = str(UUID(resource_id))
         except ValueError:
             pass
-    tool = fields.get("tool")
-    if isinstance(tool, str) and _TOOL_NAME.fullmatch(tool):
-        result["tool"] = tool
+    endpoint = fields.get("endpoint")
+    if isinstance(endpoint, str) and _TOOL_NAME.fullmatch(endpoint):
+        result["endpoint"] = endpoint
     stack = fields.get("stack")
     if isinstance(stack, list):
         frames = []

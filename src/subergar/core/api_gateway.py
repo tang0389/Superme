@@ -20,6 +20,7 @@ TEST_TIMEOUT = 30.0
 CALL_TIMEOUT = 60.0
 MAX_REQUEST_BYTES = 4 * 1024 * 1024
 MAX_RESPONSE_BYTES = 16 * 1024 * 1024
+MAX_STRUCTURED_BYTES = 1024 * 1024
 _API_COLUMNS = ("base_url", "auth_type", "auth_header", "credential_id", "headers", "endpoints",
                 "tested", "last_test_at", "last_error")
 _CONFIG_COLUMNS = ("base_url", "auth_type", "auth_header", "credential_id", "headers")
@@ -294,10 +295,11 @@ class APIGateway:
         except LookupError:
             text = raw.decode("utf-8", errors="replace")
         body: object = text
-        if "json" in response.headers.get("content-type", "").lower():
+        # A parsed body becomes the MCP structured result, which the SDK serializes on the
+        # loop (about 170 ms/MiB for small-object graphs); larger JSON is delivered as text.
+        if len(raw) <= MAX_STRUCTURED_BYTES and "json" in response.headers.get("content-type", "").lower():
             try:
-                # Parsing a multi-megabyte body is the only CPU-bound step; keep it off the loop.
-                body = json.loads(text) if len(raw) < 262144 else await asyncio.to_thread(json.loads, text)
+                body = json.loads(text)
             except ValueError:
                 body = text
         return response.status_code, text, body
@@ -318,7 +320,7 @@ class APIGateway:
             error_type = type(exc).__name__
             raise _upstream_error(exc) from None
         finally:
-            fields = {"resource_id": dto["id"], "tool": endpoint["gateway_name"],
+            fields = {"resource_id": dto["id"], "endpoint": endpoint["gateway_name"],
                       "duration_ms": round((time.perf_counter() - started) * 1000, 3)}
             if status is not None:
                 fields["status_code"] = status
