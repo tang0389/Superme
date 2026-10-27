@@ -14,16 +14,19 @@ import sys
 from uuid import uuid4
 
 from fastmcp import Client
-from fastmcp.client.transports import StdioTransport, StreamableHttpTransport
 import httpx2
-from jsonschema.validators import validator_for
+from mcp import ClientSession
 from mcp.shared.exceptions import MCPError
 from mcp_types import REQUEST_TIMEOUT
-from referencing import Registry
 from sqlalchemy import delete, select, update
 
 from .errors import HubError, validation_error
 from .mcp_config import import_document, metadata_fields, text, validate_config
+from .mcp_execution import (
+    ManagedHttpTransport as StreamableHttpTransport,
+    ManagedStdioTransport as StdioTransport,
+    OwnedProcessGroup, python_command, schema_job, unsupported_launcher,
+)
 from .registry import _id, _now, _version
 from .store import mcp_servers, resources
 
@@ -31,7 +34,6 @@ TEST_TIMEOUT = 6.0
 CALL_TIMEOUT = 9.0
 MAX_TOOLS = 256
 MAX_WAITING = 32
-INSTALLER_COMMANDS = frozenset({"npx", "npm", "pnpm", "pnpx", "yarn", "bunx", "uv", "uvx", "pip", "pip3"})
 
 
 def conflict() -> HubError:
@@ -73,7 +75,7 @@ def check_schema(schema: dict) -> None:
             for item in value:
                 walk(item)
     walk(schema)
-    validator_for(schema).check_schema(schema)
+    # Full JSON Schema checks run in the terminating worker, not this loop.
 
 
 def discovered_tools(resource_id: str, discovered: list, previous: list[dict]) -> list[dict]:
@@ -313,15 +315,34 @@ class MCPManager:
         }
 
     @asynccontextmanager
-    async def _session(self, server: dict):
+    async def _session(self, server: dict, output_schema=None):
         config = validate_config(server["config"], self.runtime.paths.root)
         errlog = None
         stderr_path = None
+        owned_group = None
+        manager = self
+
+        class BoundedSession(ClientSession):
+            async def validate_tool_result(self, name, result):
+                # Replace the SDK's synchronous jsonschema validation through
+                # its public session-class extension point. Validate against
+                # the tested schema that was admitted for this operation.
+                if output_schema is None:
+                    return
+                if result.structured_content is None and "structured_content" not in result.model_fields_set:
+                    raise HubError("upstream_invalid_output", "MCP tool output does not match its schema.", 502)
+                try:
+                    await manager._validate_schema_value(server["id"], output_schema, result.structured_content)
+                except HubError as exc:
+                    if exc.code == "schema_timeout":
+                        raise HubError("upstream_timeout", "MCP operation timed out.", 504) from None
+                    raise HubError("upstream_invalid_output", "MCP tool output does not match its schema.", 502) from None
+
         if config["transport"] == "stdio":
             command = config["command"]
-            if Path(command).name.lower() in INSTALLER_COMMANDS:
+            if unsupported_launcher(command, config["args"]):
                 raise HubError("unsupported_launcher", "Use an installed MCP command or a project script.", 502)
-            if command in {"python", "python3", sys.executable}:
+            if python_command(command):
                 command = sys.executable
             else:
                 command = shutil.which(command)
@@ -334,10 +355,13 @@ class MCPManager:
             # The SDK needs a real descriptor, not a retained raw stderr log.
             # Unlink immediately so abrupt backend termination leaves no text.
             stderr_path.unlink()
-            transport = StdioTransport(command=command, args=config["args"], cwd=config["cwd"],
-                                       env=env, keep_alive=False, log_file=errlog)
+            owned_group = OwnedProcessGroup(self.runtime.paths, Path(env["TMPDIR"]))
+            command, args = owned_group.command(command, config["args"])
+            transport = StdioTransport(command=command, args=args, cwd=config["cwd"],
+                                       env=env, keep_alive=False, log_file=errlog, session_class=BoundedSession)
         else:
-            transport = StreamableHttpTransport(url=config["url"], auth=None, httpx_client_factory=_http_client)
+            transport = StreamableHttpTransport(url=config["url"], auth=None, httpx_client_factory=_http_client,
+                                               session_class=BoundedSession)
         client = Client(transport, name="subergar-upstream", timeout=5, init_timeout=3,
                         auth=None, cache=False, log_handler=_ignore_log, progress_handler=_ignore_log)
         try:
@@ -350,7 +374,11 @@ class MCPManager:
                 try:
                     await client.close()
                 finally:
-                    await transport.close()
+                    try:
+                        await transport.close()
+                    finally:
+                        if owned_group is not None:
+                            await owned_group.close()
             cleanup_task = asyncio.create_task(cleanup())
             try:
                 await _finish_cleanup(cleanup_task)
@@ -359,6 +387,10 @@ class MCPManager:
                     errlog.close()
                 if stderr_path is not None:
                     stderr_path.unlink(missing_ok=True)
+
+    async def _validate_schema_value(self, resource_id: str, schema: dict, value):
+        await schema_job(self.runtime.paths, self._environment(resource_id),
+                         {"operation": "validate", "schema": schema, "value": value})
 
     async def _run(self, snapshot, function, timeout):
         if self._closing:
@@ -415,7 +447,17 @@ class MCPManager:
         async def discover(current):
             async with self._session(current) as client:
                 found = await client.list_tools()
-                return discovered_tools(current["id"], found, current["tools"])
+                tools = discovered_tools(current["id"], found, current["tools"])
+                schemas = [tool[key] for tool in tools for key in ("input_schema", "output_schema")
+                           if tool[key] is not None]
+                try:
+                    await schema_job(self.runtime.paths, self._environment(current["id"]),
+                                     {"operation": "check", "schemas": schemas})
+                except HubError as exc:
+                    if exc.code == "schema_timeout":
+                        raise HubError("upstream_timeout", "MCP operation timed out.", 504) from None
+                    raise HubError("upstream_invalid_schema", "MCP tools have an invalid schema.", 502) from None
+                return tools
         try:
             tools = await self._run(snapshot, discover, TEST_TIMEOUT)
         except HubError as exc:
@@ -447,13 +489,22 @@ class MCPManager:
 
     async def call(self, resource_id: str, raw_name: str, identity: tuple, arguments: dict):
         snapshot, tool = self._authorized(resource_id, raw_name, identity)
-        try:
-            validator_for(tool["input_schema"])(tool["input_schema"], registry=Registry()).validate(arguments)
-        except Exception:
-            raise HubError("invalid_tool_arguments", "Tool arguments do not match the input schema.", 422) from None
+        def recheck():
+            latest, _ = self._authorized(resource_id, raw_name, identity)
+            if latest["version"] != snapshot["version"]:
+                raise conflict()
         async def invoke(current):
-            self._authorized(resource_id, raw_name, identity)
-            async with self._session(current) as client:
+            try:
+                await self._validate_schema_value(resource_id, tool["input_schema"], arguments)
+            except HubError as exc:
+                if exc.code == "schema_timeout":
+                    raise HubError("upstream_timeout", "MCP operation timed out.", 504) from None
+                raise HubError("invalid_tool_arguments", "Tool arguments do not match the input schema.", 422) from None
+            recheck()
+            async with self._session(current, output_schema=tool["output_schema"]) as client:
+                # Connecting/initializing may await for seconds. Revocation or
+                # configuration changes during that wait must stop tools/call.
+                recheck()
                 return await client.call_tool_mcp(raw_name, arguments, timeout=5)
         try:
             return await self._run(snapshot, invoke, CALL_TIMEOUT)
