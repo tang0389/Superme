@@ -68,7 +68,7 @@ async def test_http_auth_redirect_failures_do_not_send_credentials_or_launch_oau
         if status==307:
             return RedirectResponse('/must-not-follow',status_code=307)
         return JSONResponse({'upstream':'UPSTREAM_SECRET_SENTINEL'},status_code=status,
-                            headers={'WWW-Authenticate':'Bearer resource_metadata="http://127.0.0.1/oauth"'})
+                            headers={'WWW-Authenticate':f'Bearer resource_metadata="{str(request.base_url).rstrip("/")}/oauth"'})
     @app.api_route('/must-not-follow',methods=['GET','POST'])
     async def redirected(request:Request):
         calls.append((request.url.path,dict(request.headers)))
