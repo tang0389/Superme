@@ -27,7 +27,9 @@ class ResourceCreate(BaseModel):
     @field_validator("name", mode="before")
     @classmethod
     def trim_name(cls, value):
-        if not isinstance(value, str):
+        # SQLite length() stops at NUL. Reject it before trimming so every
+        # position has the same validation result and no value is rewritten.
+        if not isinstance(value, str) or "\x00" in value:
             raise ValueError("Invalid name")
         return value.strip()
 
