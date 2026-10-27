@@ -6,7 +6,10 @@ import argparse
 import asyncio
 import os
 from pathlib import Path
+import signal
 import sys
+import threading
+from types import FrameType
 
 import uvicorn
 
@@ -25,40 +28,74 @@ def _port(value: str) -> int:
     return port
 
 
+class _ShutdownSignals:
+    """Keep graceful CLI termination active until the runtime has closed."""
+
+    def __init__(self):
+        self.requested = False
+        self.server: uvicorn.Server | None = None
+        self._previous = {}
+
+    def _request(self, signum: int, frame: FrameType | None) -> None:
+        self.requested = True
+        if self.server is not None:
+            self.server.should_exit = True
+
+    def __enter__(self):
+        if threading.current_thread() is threading.main_thread():
+            for signum in (signal.SIGINT, signal.SIGTERM):
+                self._previous[signum] = signal.signal(signum, self._request)
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        for signum, previous in self._previous.items():
+            signal.signal(signum, previous)
+
+
 async def _serve(app, port_override: int | None) -> None:
     app.state.listen_port_override = port_override
-    # Configuration is loaded under the runtime's lock before selecting the
-    # listener. The explicit context also releases the lock on bind failure.
-    async with app.router.lifespan_context(app):
-        settings = app.state.runtime.settings
-        config = uvicorn.Config(
-            app,
-            host=settings.host,
-            port=settings.port if port_override is None else port_override,
-            workers=1,
-            reload=False,
-            lifespan="off",
-            proxy_headers=False,
-            access_log=False,
-            server_header=False,
-            log_level=settings.log_level.lower(),
-            # Runtime JSONL diagnostics are the sole request/error sink. Default
-            # Uvicorn logs can contain raw targets or exception messages.
-            log_config={
-                "version": 1,
-                "disable_existing_loggers": False,
-                "handlers": {"discard": {"class": "logging.NullHandler"}},
-                "loggers": {
-                    name: {"handlers": ["discard"], "propagate": False}
-                    for name in ("uvicorn", "uvicorn.error", "uvicorn.access")
+    # Uvicorn 0.54 replays captured signals before serve() returns. The outer
+    # signal scope receives that replay and stays active through runtime.close;
+    # otherwise default SIGTERM termination skips the lifespan cleanup below.
+    with _ShutdownSignals() as shutdown:
+        # Configuration is loaded under the runtime's lock before selecting the
+        # listener. The explicit context also releases the lock on bind failure.
+        async with app.router.lifespan_context(app):
+            settings = app.state.runtime.settings
+            config = uvicorn.Config(
+                app,
+                host=settings.host,
+                port=settings.port if port_override is None else port_override,
+                workers=1,
+                reload=False,
+                lifespan="off",
+                proxy_headers=False,
+                access_log=False,
+                server_header=False,
+                log_level=settings.log_level.lower(),
+                # Runtime JSONL diagnostics are the sole request/error sink.
+                # Default logs can contain raw targets or exception messages.
+                log_config={
+                    "version": 1,
+                    "disable_existing_loggers": False,
+                    "handlers": {"discard": {"class": "logging.NullHandler"}},
+                    "loggers": {
+                        name: {"handlers": ["discard"], "propagate": False}
+                        for name in ("uvicorn", "uvicorn.error", "uvicorn.access")
+                    },
                 },
-            },
-        )
-        try:
-            await uvicorn.Server(config).serve()
-        except (Exception, SystemExit) as exc:
-            await safe_log(app.state.runtime, "startup_failed", **diagnostic_fields(exc))
-            raise
+            )
+            server = uvicorn.Server(config)
+            shutdown.server = server
+            # A signal received while start() ran in the thread pool must close
+            # the runtime without proceeding to bind a new listener.
+            if shutdown.requested:
+                return
+            try:
+                await server.serve()
+            except (Exception, SystemExit) as exc:
+                await safe_log(app.state.runtime, "startup_failed", **diagnostic_fields(exc))
+                raise
 
 
 def main(argv: list[str] | None = None) -> int:
