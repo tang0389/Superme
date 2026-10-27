@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../src/App'
 import {
   accessibleName, contentEntries, entry, expectNonEmptyValidation,
-  expectOnlyReadOnlyHealthRequests, formScope, mockHealth, navigate, pages,
+  expectOnlyReadOnlyHealthRequests, expectPageSources, formScope, mockHealth, navigate, pages,
   readablePreview, storageSnapshot,
 } from './contract-helpers'
 
@@ -33,7 +33,7 @@ describe('P1a frozen user behavior contract', () => {
     const user = userEvent.setup()
     render(<App />)
     for (const name of pages) expect(entry(name)).toBeVisible()
-    expect(screen.getAllByText('示例数据', { exact: true }).length).toBeGreaterThan(0)
+    expectPageSources('资源库')
     expect(within(screen.getByRole('region', { name: 'MCP' })).queryAllByRole('switch')).toHaveLength(0)
     for (const category of ['Skills', 'API', 'Tools']) {
       const group = screen.getByRole('region', { name: category })

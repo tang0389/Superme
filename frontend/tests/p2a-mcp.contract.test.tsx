@@ -2,7 +2,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import App from '../src/App'
-import { entry, formScope, navigate } from './contract-helpers'
+import { entry, expectPageSources, formScope, navigate } from './contract-helpers'
 import { discovery, dto, expectNoContractViolations, mockMcp, root } from './p2a-mcp-fixture'
 
 beforeEach(() => window.history.replaceState({}, '', '/'))
@@ -98,7 +98,7 @@ describe('P2a frozen real MCP user flow with strict HTTP/DTO fixtures', () => {
     expect(screen.getByRole('textbox', { name: '资料标题' })).toBeEnabled()
     await user.keyboard('{Escape}')
     await navigate(user, '记忆')
-    expect(screen.getAllByText('示例数据', { exact: true }).length).toBeGreaterThan(0)
+    expectPageSources('记忆')
     expect(api.mutations()).toHaveLength(0)
   })
 

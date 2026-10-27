@@ -16,7 +16,25 @@ export function entry(name: PageName): HTMLElement {
 
 export async function navigate(user: UserEvent, name: PageName) {
   await user.click(entry(name))
-  expect(screen.getAllByText('示例数据', { exact: true }).length).toBeGreaterThan(0)
+  expectPageSources(name)
+}
+
+export function expectPageSources(name: PageName) {
+  const main = within(screen.getByRole('main'))
+  if (name === '资源库') {
+    for (const category of ['Skills', 'API', 'Tools']) {
+      expect(within(main.getByRole('region', { name: category })).getByText('示例', { exact: true })).toBeVisible()
+    }
+    expect(main.getByText(/MCP.*本地后台/)).toBeVisible()
+  } else if (name === '资料库') {
+    expect(main.getByText('示例资料库', { exact: true })).toBeVisible()
+  } else if (name === '记忆') {
+    expect(main.getByText('示例记忆', { exact: true })).toBeVisible()
+  } else if (name === '接入') {
+    expect(main.getAllByText('待验证', { exact: true }).length).toBeGreaterThan(0)
+  } else {
+    expect(main.getByText(/真实 MCP 配置不受影响/)).toBeVisible()
+  }
 }
 
 export function accessibleName(element: Element): string {
