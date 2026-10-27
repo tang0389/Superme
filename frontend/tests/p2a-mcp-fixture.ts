@@ -35,7 +35,27 @@ export function failure(status: number, code: string, message: string) {
   return reply({ error: { code, message, request_id: '27acaefd-d350-40c5-9539-260b4ac08eda' } }, status)
 }
 export type Recorded = { method: string; path: string; body: Record<string, unknown> | null }
+let contractViolations: unknown[] = []
+export function expectNoContractViolations() {
+  expect(contractViolations, 'The UI must only send frozen contract requests').toEqual([])
+}
+function validConfig(config: Record<string, unknown>) {
+  if (config.transport === 'stdio') {
+    expect(Object.keys(config).every((key) => ['transport', 'command', 'args', 'cwd'].includes(key))).toBe(true)
+    expect(typeof config.command).toBe('string')
+    expect((config.command as string).trim().length).toBeGreaterThan(0)
+    if ('args' in config) {
+      expect(Array.isArray(config.args)).toBe(true)
+      expect((config.args as unknown[]).every((value) => typeof value === 'string')).toBe(true)
+    }
+  } else {
+    expect(config.transport).toBe('streamable-http')
+    expect(Object.keys(config).sort()).toEqual(['transport', 'url'])
+    expect(typeof config.url).toBe('string')
+  }
+}
 export function mockMcp(initial: Server[] = []) {
+  contractViolations = []
   const state = {
     items: structuredClone(initial), calls: [] as Recorded[],
     listFailure: false, offline: false, saveFailure: false, testFailure: false,
@@ -45,7 +65,7 @@ export function mockMcp(initial: Server[] = []) {
     state.items = state.items.map((item) => item.id === next.id ? next : item)
     return reply(next)
   }
-  const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+  const handle: typeof fetch = async (input, init) => {
     const request = typeof input === 'object' && 'url' in input ? input : undefined
     const url = new URL(request?.url ?? String(input), window.location.href)
     expect(url.origin).toBe(window.location.origin)
@@ -65,6 +85,7 @@ export function mockMcp(initial: Server[] = []) {
     if (path === root && method === 'POST') {
       expect(Object.keys(body ?? {}).sort()).toEqual(expect.arrayContaining(['config', 'name']))
       expect(Object.keys(body ?? {}).every((key) => ['name', 'description', 'config'].includes(key))).toBe(true)
+      validConfig(body!.config as Record<string, unknown>)
       if (state.saveFailure) return failure(422, 'validation_error', '服务配置无效')
       const item = dto({ id: `2e4ad9f5-64a0-40df-88b5-${String(state.items.length + 1).padStart(12, '0')}`,
         name: body!.name as string, description: body!.description as string ?? '', config: body!.config as Config })
@@ -79,7 +100,7 @@ export function mockMcp(initial: Server[] = []) {
       }
       const items = Object.entries(document.mcpServers).map(([name, config], index) => dto({
         id: `2e4ad9f5-64a0-40df-88b5-${String(state.items.length + index + 1).padStart(12, '0')}`, name,
-        config: 'command' in config ? { transport: 'stdio', command: config.command as string, args: config.args as string[] } :
+        config: 'command' in config ? { transport: 'stdio', command: config.command as string, args: config.args as string[] ?? [] } :
           { transport: 'streamable-http', url: config.url as string } }))
       state.items.push(...items)
       return reply({ items }, 201)
@@ -129,6 +150,7 @@ export function mockMcp(initial: Server[] = []) {
     if (method === 'PATCH' && !match[2]) {
       expect(Object.keys(body!).every((key) => ['expected_version', 'name', 'description', 'config'].includes(key))).toBe(true)
       const configChanged = body!.config !== undefined
+      if (configChanged) validConfig(body!.config as Record<string, unknown>)
       return save({ ...item, name: body!.name as string ?? item.name,
         description: body!.description as string ?? item.description,
         config: body!.config as Config ?? item.config, version: item.version + 1,
@@ -139,6 +161,16 @@ export function mockMcp(initial: Server[] = []) {
       return reply(null, 204)
     }
     throw new Error(`Unexpected contract method ${method} ${path}`)
+  }
+  const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+    try {
+      return await handle(input, init)
+    } catch (error) {
+      if (!(error instanceof TypeError && error.message === 'Controlled offline fixture')) {
+        contractViolations.push(error)
+      }
+      throw error
+    }
   })
   vi.stubGlobal('fetch', fetchMock)
   return { state, fetchMock, mutations: () => state.calls.filter((call) => call.method !== 'GET') }

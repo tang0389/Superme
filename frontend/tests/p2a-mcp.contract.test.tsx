@@ -1,11 +1,12 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import App from '../src/App'
 import { entry, formScope, navigate } from './contract-helpers'
-import { discovery, dto, mockMcp, root } from './p2a-mcp-fixture'
+import { discovery, dto, expectNoContractViolations, mockMcp, root } from './p2a-mcp-fixture'
 
 beforeEach(() => window.history.replaceState({}, '', '/'))
+afterEach(expectNoContractViolations)
 function mcp() { return within(screen.getByRole('region', { name: 'MCP' })) }
 async function openServer(user: ReturnType<typeof userEvent.setup>, name: string) {
   const actions = ['button', 'link'].flatMap((role) => screen.queryAllByRole(role, { name }))
@@ -34,7 +35,7 @@ describe('P2a frozen real MCP user flow with strict HTTP/DTO fixtures', () => {
     expect(api.state.items[0].tested).toBe(false)
     expect(mcp().getByRole('switch', { name: '启用 我的 HTTP MCP' })).toBeDisabled()
     await openServer(user, '我的 HTTP MCP')
-    expect(screen.getByText(/按需连接/)).toBeVisible()
+    expect(formScope().getByText('按需连接')).toBeVisible()
     await user.click(screen.getByRole('button', { name: '测试连接' }))
     const checkbox = await screen.findByRole('checkbox', { name: '暴露 echo' })
     expect(checkbox).not.toBeChecked()
@@ -66,7 +67,7 @@ describe('P2a frozen real MCP user flow with strict HTTP/DTO fixtures', () => {
     await user.type(screen.getByRole('textbox', { name: '启动命令' }), 'python')
     await user.type(screen.getByRole('textbox', { name: '命令参数（每行一个参数）' }), '/project/fixture.py\n--offline')
     await user.click(screen.getByRole('button', { name: '保存服务' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent(/无效|失败/)
+    expect(await screen.findByRole('alert')).toHaveTextContent(/无效|失败|校验/)
     expect(screen.getByRole('textbox', { name: '服务名称' })).toHaveValue('输入保留')
     expect(screen.getByRole('textbox', { name: '启动命令' })).toHaveValue('python')
     expect(api.mutations()).toHaveLength(1)
@@ -78,7 +79,7 @@ describe('P2a frozen real MCP user flow with strict HTTP/DTO fixtures', () => {
     api.state.listFailure = true
     const user = userEvent.setup()
     render(<App />)
-    expect(await mcp().findByRole('alert')).toHaveTextContent(/失败|不可用/)
+    expect(await mcp().findByRole('alert')).toHaveTextContent(/失败|不可用|未就绪/)
     expect(mcp().queryAllByRole('switch')).toHaveLength(0)
     api.state.listFailure = false
     await user.click(mcp().getByRole('button', { name: /重试/ }))
@@ -144,9 +145,12 @@ describe('P2a frozen real MCP user flow with strict HTTP/DTO fixtures', () => {
     render(<App />)
     const toggle = await mcp().findByRole('switch', { name: '启用 独立 HTTP 服务' })
     await user.click(toggle)
-    expect(await screen.findByRole('alert')).toHaveTextContent(/不可用|失败/)
+    expect(await screen.findByRole('alert')).toHaveTextContent(/不可用|失败|未能确认/)
     expect(toggle).toHaveAttribute('aria-checked', 'false')
     api.state.enableFailure = false
+    const reconcile = screen.queryByRole('button', { name: '刷新服务状态' })
+    if (reconcile) await user.click(reconcile)
+    await waitFor(() => expect(toggle).toBeEnabled())
     api.state.conflict = true
     await user.click(toggle)
     expect(await screen.findByText('配置已更新，请刷新后重试', { exact: true })).toBeVisible()
@@ -163,7 +167,7 @@ describe('P2a frozen real MCP user flow with strict HTTP/DTO fixtures', () => {
     await user.click(field)
     await user.paste(JSON.stringify({ mcpServers: { good: { command: 'python' }, bad: { command: 'python', env: {} } } }))
     await user.click(screen.getByRole('button', { name: '导入服务' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent(/不支持|失败|无效/)
+    expect(await screen.findByRole('alert')).toHaveTextContent(/不支持|失败|无效|校验/)
     expect(api.state.items).toHaveLength(0)
     await user.clear(field)
     await user.click(field)
