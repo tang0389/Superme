@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from fastmcp.exceptions import ToolError
@@ -43,7 +44,8 @@ class GatewayProvider(Provider):
     async def _list_tools(self):
         if not self.manager.runtime.started:
             return []
-        return [GatewayTool(self.manager, server, tool) for server, tool in self.manager.exposed_tools()]
+        exposed = await asyncio.to_thread(self.manager.exposed_tools)
+        return [GatewayTool(self.manager, server, tool) for server, tool in exposed]
 
     async def _get_tool(self, name: str, version=None):
         for tool in await self._list_tools():

@@ -228,7 +228,10 @@ async def test_cancelled_tool_reaps_owned_process_and_leaves_healthy_backend(cli
     assert client.get('/health').status_code==200
 
 
-async def test_test_initialization_timeout_is_bounded_persisted_and_reaps_process(client,upstream):
+async def test_test_initialization_timeout_is_bounded_persisted_and_reaps_process(client,upstream,monkeypatch):
+    # Product default is 30s (CORE_SCOPE §4); the bound/persist/reap assertions use a short budget.
+    from subergar.core import mcp_manager
+    monkeypatch.setattr(mcp_manager,'TEST_TIMEOUT',3.0)
     item=create(client,upstream.config)
     upstream.set_control(init_delay=60)
     start=time.monotonic()
@@ -241,7 +244,10 @@ async def test_test_initialization_timeout_is_bounded_persisted_and_reaps_proces
     await gone(upstream.read('start')[-1]['pid'])
 
 
-async def test_call_timeout_is_bounded_and_reaps_subprocess(client,upstream):
+async def test_call_timeout_is_bounded_and_reaps_subprocess(client,upstream,monkeypatch):
+    # Product default is 60s (CORE_SCOPE §4); the bound/reap assertions use a short budget.
+    from subergar.core import mcp_manager
+    monkeypatch.setattr(mcp_manager,'CALL_TIMEOUT',3.0)
     item=enabled(client,upstream)
     async with Client(client.app.state.mcp) as gateway:
         start=time.monotonic()

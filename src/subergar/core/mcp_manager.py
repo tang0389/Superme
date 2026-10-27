@@ -1,39 +1,37 @@
-"""Persistent MCP policy and independent, bounded, on-demand upstream sessions."""
+"""Persistent MCP policy and bounded, on-demand upstream sessions."""
 
 from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
-import hashlib
 import json
 import logging
 import os
 from pathlib import Path
+import re
 import shutil
 import sys
 from uuid import uuid4
 
 from fastmcp import Client
+from fastmcp.client.transports import StdioTransport, StreamableHttpTransport
 import httpx2
-from mcp import ClientSession
+from jsonschema.validators import validator_for
 from mcp.shared.exceptions import MCPError
 from mcp_types import REQUEST_TIMEOUT
 from sqlalchemy import delete, select, update
 
 from .errors import HubError, validation_error
 from .mcp_config import import_document, metadata_fields, text, validate_config
-from .mcp_execution import (
-    ManagedHttpTransport as StreamableHttpTransport,
-    ManagedStdioTransport as StdioTransport,
-    OwnedProcessGroup, python_command, schema_job, unsupported_launcher,
-)
 from .registry import _id, _now, _version
 from .store import mcp_servers, resources
 
-TEST_TIMEOUT = 8.0
-CALL_TIMEOUT = 10.0
+TEST_TIMEOUT = 30.0
+CALL_TIMEOUT = 60.0
 MAX_TOOLS = 256
 MAX_WAITING = 32
+MAX_SCHEMA_BYTES = 65536
+INSTALLER_COMMANDS = frozenset({"npx", "npm", "pnpm", "pnpx", "yarn", "bunx", "uv", "uvx", "pip", "pip3"})
 
 
 def conflict() -> HubError:
@@ -52,27 +50,29 @@ def server_dto(resource: dict, server: dict) -> dict:
     )})
 
 
-def gateway_name(resource_id: str, raw_name: str) -> str:
-    # Resource identity is stable through rename/restart; the raw-name digest
-    # allows arbitrary upstream names without truncation collisions.
-    return "m_" + resource_id.replace("-", "") + "_" + hashlib.sha256(raw_name.encode()).hexdigest()[:28]
+def _slug(value: str, limit: int) -> str:
+    return re.sub(r"[^A-Za-z0-9]+", "_", value).strip("_").lower()[:limit].strip("_")
+
+
+def gateway_name(server_name: str, raw_name: str) -> str:
+    return (_slug(server_name, 24) or "mcp") + "_" + (_slug(raw_name, 30) or "tool")
 
 
 def tool_identity(tool: dict) -> tuple:
     return tool["name"], tool["description"], tool["input_schema"], tool["output_schema"]
 
 
-def check_schema(schema: dict) -> None:
-    if not isinstance(schema, dict) or len(json.dumps(schema).encode()) > 65536:
+def check_schema(schema) -> None:
+    if not isinstance(schema, dict) or len(json.dumps(schema).encode()) > MAX_SCHEMA_BYTES:
         raise ValueError("Invalid tool schema")
-    # All schema semantics, including dialect-aware reference locations, run
-    # in the terminating worker. Keyword-looking instance data is not a schema.
+    validator_for(schema).check_schema(schema)
 
 
-def discovered_tools(resource_id: str, discovered: list, previous: list[dict]) -> list[dict]:
+def discovered_tools(server: dict, discovered: list, taken: set[str]) -> list[dict]:
+    """Normalize discovered tools, keeping stable names and prior selections."""
     if len(discovered) > MAX_TOOLS:
         raise ValueError("Too many tools")
-    old = {tool["name"]: tool for tool in previous}
+    old = {tool["name"]: tool for tool in server["tools"]}
     result = []
     names = set()
     for item in discovered:
@@ -89,9 +89,16 @@ def discovered_tools(resource_id: str, discovered: list, previous: list[dict]) -
         check_schema(input_schema)
         if output_schema is not None:
             check_schema(output_schema)
-        tool = {"name": name, "gateway_name": gateway_name(resource_id, name), "description": description,
-                "input_schema": input_schema, "output_schema": output_schema, "selected": False}
         prior = old.get(name)
+        fresh = gateway_name(server["name"], name)
+        exposed = prior["gateway_name"] if prior is not None else fresh
+        counter = 1
+        while exposed in taken:
+            exposed = fresh + "_" + server["id"][:6] + ("" if counter == 1 else str(counter))
+            counter += 1
+        taken.add(exposed)
+        tool = {"name": name, "gateway_name": exposed, "description": description,
+                "input_schema": input_schema, "output_schema": output_schema, "selected": False}
         if prior is not None and tool_identity(prior) == tool_identity(tool):
             tool["selected"] = prior["selected"]
         result.append(tool)
@@ -102,46 +109,25 @@ async def _ignore_log(*args, **kwargs):
     return None
 
 
-async def _finish_cleanup(task):
-    """Keep owned cleanup alive through repeated native request cancellation."""
-    cancelled = False
-    while not task.done():
-        try:
-            await asyncio.shield(task)
-        except asyncio.CancelledError:
-            cancelled = True
-    result = task.result()
-    if cancelled:
-        raise asyncio.CancelledError()
-    return result
-
-
 async def _reject_redirect(response):
-    # MCP SDK explicitly follows same-origin redirects independently of the
-    # HTTP client's setting. Reject them before SDK code receives the response.
+    # The MCP SDK follows same-origin redirects regardless of the HTTP client
+    # setting. Reject them before SDK code receives the response.
     if 300 <= response.status_code < 400:
         raise HubError("upstream_redirect", "MCP redirects are not supported.", 502)
     if response.status_code in {401, 403}:
         raise HubError("upstream_auth_required", "MCP authentication is not supported in this stage.", 502)
 
 
-async def _bound_cleanup_request(request):
-    if request.method == "DELETE":
-        request.extensions["timeout"] = {key: 1.0 for key in ("connect", "read", "write", "pool")}
-
-
 def _http_client(**kwargs):
     return httpx2.AsyncClient(
-        headers=kwargs.get("headers"), auth=None, trust_env=False,
-        follow_redirects=False, timeout=httpx2.Timeout(2.0, read=5.0),
-        event_hooks={"response": [_reject_redirect], "request": [_bound_cleanup_request]},
+        headers=kwargs.get("headers"), auth=None, trust_env=False, follow_redirects=False,
+        timeout=httpx2.Timeout(5.0, read=CALL_TIMEOUT), event_hooks={"response": [_reject_redirect]},
     )
 
 
 def _upstream_error(exc: BaseException) -> HubError:
-    # SDK task-group exceptions form a graph: a group's context can point back
-    # to its own leaf. Bound work and visit each object once, without rendering
-    # arbitrary upstream text or assuming exception chains form a tree.
+    # SDK task-group exceptions form a graph; visit each node once and never
+    # render upstream text.
     pending = [exc]
     visited: set[int] = set()
     timeout = False
@@ -170,11 +156,9 @@ class MCPManager:
         self._slots = asyncio.Semaphore(4)
         self._pending = 0
         self._tasks: set[asyncio.Task] = set()
-        self._relays: dict[asyncio.Task, OwnedProcessGroup] = {}
-        self._aborters = {}
         self._closing = False
-        # Upstream logs contain arbitrary server text and URLs. The business
-        # logger records only fixed errors; keep dependency diagnostics private.
+        # Dependency loggers may render upstream text and URLs; keep them out
+        # of the process output. The business logger records fixed codes only.
         for namespace in ("fastmcp.client", "mcp.client", "httpx2", "httpcore2"):
             logger = logging.getLogger(namespace)
             logger.handlers = [logging.NullHandler()]
@@ -189,6 +173,8 @@ class MCPManager:
     def open(self):
         self._closing = False
         self._slots = asyncio.Semaphore(4)
+
+    # ----- synchronous persistence (called from worker threads) -----
 
     def _current(self, connection, resource_id: str) -> tuple[dict, dict]:
         resource = connection.execute(select(resources).where(resources.c.id == resource_id)).mappings().first()
@@ -292,177 +278,6 @@ class MCPManager:
                 raise conflict()
             connection.execute(delete(resources).where(resources.c.id == resource_id))
 
-    def _environment(self, resource_id: str) -> dict[str, str]:
-        base = self.runtime.paths.data / "mcp" / resource_id
-        paths = {"TMPDIR": base / "tmp", "TMP": base / "tmp", "TEMP": base / "tmp",
-                 "XDG_CACHE_HOME": base / "cache", "XDG_CONFIG_HOME": base / "config",
-                 "XDG_DATA_HOME": base / "data", "XDG_STATE_HOME": base / "state",
-                 "UV_CACHE_DIR": base / "uv-cache"}
-        for path in paths.values():
-            self.runtime.paths.check(path, directory=True)
-            path.mkdir(parents=True, exist_ok=True, mode=0o700)
-        paths["PYTHONPYCACHEPREFIX"] = self._shared_pycache()
-        return {key: str(path) for key, path in paths.items()} | {
-            "PATH": os.defpath, "PYTHONNOUSERSITE": "1", "PYTHONSAFEPATH": "1",
-            "PYTHON_KEYRING_BACKEND": "keyring.backends.null.Keyring", "UV_OFFLINE": "true",
-            "UV_PYTHON_DOWNLOADS": "never", "SUBERGAR_WORKSPACE_ROOT": str(self.runtime.paths.root),
-        }
-
-    def _shared_pycache(self) -> Path:
-        paths = self.runtime.paths
-        selected = paths.root / ".cache" / "pycache" / "subergar"
-        prefix = sys.pycache_prefix
-        if isinstance(prefix, str):
-            candidate = Path(prefix)
-            # Reject an outside prefix before resolving or creating anything
-            # there. A managed interpreter's existing cache is already warm.
-            if candidate.is_absolute() and candidate.is_relative_to(paths.root):
-                try:
-                    paths.check(candidate, directory=True)
-                except HubError:
-                    pass
-                else:
-                    selected = candidate
-        paths.check(selected, directory=True)
-        try:
-            selected.mkdir(parents=True, exist_ok=True, mode=0o700)
-        except OSError:
-            raise HubError("unsafe_path", "Managed path is not safe.", 400) from None
-        paths.check(selected, directory=True)
-        return selected
-
-    @asynccontextmanager
-    async def _session(self, server: dict, output_schema=None):
-        config = validate_config(server["config"], self.runtime.paths.root)
-        errlog = None
-        stderr_path = None
-        owned_group = None
-        operation = asyncio.current_task()
-        manager = self
-
-        class BoundedSession(ClientSession):
-            async def validate_tool_result(self, name, result):
-                # Replace the SDK's synchronous jsonschema validation through
-                # its public session-class extension point. Validate against
-                # the tested schema that was admitted for this operation.
-                if output_schema is None:
-                    return
-                if result.structured_content is None and "structured_content" not in result.model_fields_set:
-                    raise HubError("upstream_invalid_output", "MCP tool output does not match its schema.", 502)
-                try:
-                    await manager._validate_schema_value(server["id"], output_schema, result.structured_content)
-                except HubError as exc:
-                    if exc.code == "schema_timeout":
-                        raise HubError("upstream_timeout", "MCP operation timed out.", 504) from None
-                    raise HubError("upstream_invalid_output", "MCP tool output does not match its schema.", 502) from None
-
-        transport = None
-        client = None
-        try:
-            if config["transport"] == "stdio":
-                command = config["command"]
-                if unsupported_launcher(command, config["args"]):
-                    raise HubError("unsupported_launcher", "Use an installed MCP command or a project script.", 502)
-                if python_command(command):
-                    command = sys.executable
-                else:
-                    command = shutil.which(command)
-                    if command is None:
-                        raise HubError("upstream_command_missing", "MCP executable is not installed.", 502)
-                env = self._environment(server["id"])
-                stderr_path = Path(env["TMPDIR"]) / (str(uuid4()) + ".stderr")
-                fd = self.runtime.paths.open_file(stderr_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
-                errlog = os.fdopen(fd, "w")
-                stderr_path.unlink()
-                owned_group = OwnedProcessGroup(self.runtime.paths, Path(env["TMPDIR"]))
-                self._relays[operation] = owned_group
-                async def abort():
-                    try:
-                        await owned_group.disconnect_bridge()
-                    finally:
-                        if transport is not None:
-                            await transport.close()
-                self._aborters[operation] = abort
-                await owned_group.start(command, config["args"], env, config["cwd"], errlog)
-                command, args = owned_group.command()
-                transport = StdioTransport(command=command, args=args, cwd=config["cwd"],
-                                           env=env, keep_alive=False, log_file=errlog, session_class=BoundedSession)
-            else:
-                transport = StreamableHttpTransport(url=config["url"], auth=None, httpx_client_factory=_http_client,
-                                                   session_class=BoundedSession)
-            client = Client(transport, name="subergar-upstream", timeout=5, init_timeout=6,
-                            auth=None, cache=False, log_handler=_ignore_log, progress_handler=_ignore_log)
-            async with client:
-                try:
-                    yield client
-                finally:
-                    if owned_group is not None:
-                        await _finish_cleanup(asyncio.create_task(owned_group.disconnect_bridge()))
-        finally:
-            # A native cancellation may leave Client's shielded stopper running.
-            # Complete that cleanup before releasing capacity or closing files.
-            async def cleanup():
-                try:
-                    if client is not None:
-                        await client.close()
-                finally:
-                    try:
-                        if transport is not None:
-                            await transport.close()
-                    finally:
-                        if owned_group is not None:
-                            await owned_group.close()
-            cleanup_task = asyncio.create_task(cleanup())
-            try:
-                await _finish_cleanup(cleanup_task)
-            finally:
-                if self._relays.get(operation) is owned_group:
-                    self._relays.pop(operation, None)
-                    self._aborters.pop(operation, None)
-                if errlog is not None:
-                    errlog.close()
-                if stderr_path is not None:
-                    stderr_path.unlink(missing_ok=True)
-
-    async def _validate_schema_value(self, resource_id: str, schema: dict, value):
-        await schema_job(self.runtime.paths, self._environment(resource_id),
-                         {"operation": "validate", "schema": schema, "value": value})
-
-    async def _run(self, snapshot, function, timeout):
-        if self._closing:
-            raise HubError("not_ready", "Backend is not ready.", 503)
-        if self._pending >= MAX_WAITING + 4:
-            raise HubError("upstream_busy", "MCP operation queue is full.", 503)
-        self._pending += 1
-        async def execute():
-            async with self._slots:
-                try:
-                    current = self.get(snapshot["id"])
-                except HubError as exc:
-                    if exc.code == "not_found":
-                        raise conflict() from None
-                    raise
-                if current["version"] != snapshot["version"]:
-                    raise conflict()
-                return await function(current)
-        task = asyncio.create_task(execute())
-        self._tasks.add(task)
-        try:
-            try:
-                return await asyncio.wait_for(asyncio.shield(task), timeout)
-            except (TimeoutError, asyncio.CancelledError):
-                task.cancel()
-                try:
-                    abort = self._aborters.get(task)
-                    if abort is not None:
-                        await _finish_cleanup(asyncio.create_task(abort()))
-                finally:
-                    await _finish_cleanup(asyncio.gather(task, return_exceptions=True))
-                raise
-        finally:
-            self._pending -= 1
-            self._tasks.discard(task)
-
     def _finish_test(self, snapshot: dict, tools: list[dict] | None, error: HubError | None) -> dict:
         with self.store.transaction(write=True) as connection:
             try:
@@ -480,37 +295,8 @@ class MCPManager:
             connection.execute(update(mcp_servers).where(mcp_servers.c.resource_id == snapshot["id"]).values(**server))
             return server_dto(row, server)
 
-    async def test(self, resource_id: str, expected_version: int) -> dict:
-        _version(expected_version)
-        snapshot = self.get(resource_id)
-        if snapshot["version"] != expected_version:
-            raise conflict()
-        async def discover(current):
-            async with self._session(current) as client:
-                found = await client.list_tools()
-                tools = discovered_tools(current["id"], found, current["tools"])
-                schemas = [tool[key] for tool in tools for key in ("input_schema", "output_schema")
-                           if tool[key] is not None]
-                try:
-                    await schema_job(self.runtime.paths, self._environment(current["id"]),
-                                     {"operation": "check", "schemas": schemas})
-                except HubError as exc:
-                    if exc.code == "schema_timeout":
-                        raise HubError("upstream_timeout", "MCP operation timed out.", 504) from None
-                    raise HubError("upstream_invalid_schema", "MCP tools have an invalid schema.", 502) from None
-                return tools
-        try:
-            tools = await self._run(snapshot, discover, TEST_TIMEOUT)
-        except HubError as exc:
-            if exc.code in {"version_conflict", "not_found", "not_ready", "upstream_busy"}:
-                raise
-            error = _upstream_error(exc)
-        except Exception as exc:
-            error = _upstream_error(exc)
-        else:
-            return self._finish_test(snapshot, tools, None)
-        self._finish_test(snapshot, None, error)
-        raise error from None
+    def _taken_names(self, resource_id: str) -> set[str]:
+        return {tool["gateway_name"] for server in self.list() if server["id"] != resource_id for tool in server["tools"]}
 
     def exposed_tools(self) -> list[tuple[dict, dict]]:
         return [(server, tool) for server in self.list() if server["enabled"] and server["tested"]
@@ -528,25 +314,124 @@ class MCPManager:
             raise denied()
         return server, tool
 
+    # ----- upstream sessions (event loop) -----
+
+    def _environment(self, resource_id: str) -> dict[str, str]:
+        base = self.runtime.paths.data / "mcp" / resource_id
+        pycache = Path(sys.pycache_prefix) if sys.pycache_prefix else self.runtime.paths.root / ".cache" / "pycache"
+        paths = {"TMPDIR": base / "tmp", "TMP": base / "tmp", "TEMP": base / "tmp",
+                 "XDG_CACHE_HOME": base / "cache", "XDG_CONFIG_HOME": base / "config",
+                 "XDG_DATA_HOME": base / "data", "XDG_STATE_HOME": base / "state",
+                 "PYTHONPYCACHEPREFIX": pycache}
+        for path in paths.values():
+            path.mkdir(parents=True, exist_ok=True, mode=0o700)
+        # The SDK adds only its safe default inheritance list (HOME, PATH, ...)
+        # to this mapping; provider keys and proxies are not inherited.
+        return {key: str(path) for key, path in paths.items()} | {
+            "PYTHONNOUSERSITE": "1", "PYTHON_KEYRING_BACKEND": "keyring.backends.null.Keyring",
+            "UV_OFFLINE": "true", "UV_PYTHON_DOWNLOADS": "never",
+        }
+
+    @asynccontextmanager
+    async def _session(self, server: dict):
+        config = validate_config(server["config"], self.runtime.paths.root)
+        if config["transport"] == "stdio":
+            command = config["command"]
+            if Path(command).name.lower() in INSTALLER_COMMANDS:
+                raise HubError("unsupported_launcher", "Use an installed MCP command or a project script.", 502)
+            if command == sys.executable or re.fullmatch(r"python(?:[0-9]+(?:\.[0-9]+)*)?", Path(command).name.lower()):
+                command = sys.executable
+            else:
+                command = shutil.which(command)
+                if command is None:
+                    raise HubError("upstream_command_missing", "MCP executable is not installed.", 502)
+            with open(os.devnull, "w") as errlog:
+                transport = StdioTransport(command=command, args=config["args"], cwd=config["cwd"],
+                                           env=self._environment(server["id"]), keep_alive=False, log_file=errlog)
+                async with Client(transport, name="subergar-upstream", timeout=CALL_TIMEOUT, init_timeout=TEST_TIMEOUT,
+                                  auth=None, cache=False, log_handler=_ignore_log, progress_handler=_ignore_log) as client:
+                    yield client
+        else:
+            transport = StreamableHttpTransport(url=config["url"], auth=None, httpx_client_factory=_http_client)
+            async with Client(transport, name="subergar-upstream", timeout=CALL_TIMEOUT, init_timeout=TEST_TIMEOUT,
+                              auth=None, cache=False, log_handler=_ignore_log, progress_handler=_ignore_log) as client:
+                yield client
+
+    async def _run(self, snapshot, function, timeout):
+        if self._closing:
+            raise HubError("not_ready", "Backend is not ready.", 503)
+        if self._pending >= MAX_WAITING + 4:
+            raise HubError("upstream_busy", "MCP operation queue is full.", 503)
+        self._pending += 1
+
+        async def execute():
+            async with self._slots:
+                try:
+                    current = await asyncio.to_thread(self.get, snapshot["id"])
+                except HubError as exc:
+                    if exc.code == "not_found":
+                        raise conflict() from None
+                    raise
+                if current["version"] != snapshot["version"]:
+                    raise conflict()
+                return await function(current)
+
+        task = asyncio.create_task(execute())
+        self._tasks.add(task)
+        try:
+            try:
+                return await asyncio.wait_for(asyncio.shield(task), timeout)
+            except (TimeoutError, asyncio.CancelledError):
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+                raise
+        finally:
+            self._pending -= 1
+            self._tasks.discard(task)
+
+    async def test(self, resource_id: str, expected_version: int) -> dict:
+        _version(expected_version)
+        snapshot = await asyncio.to_thread(self.get, resource_id)
+        if snapshot["version"] != expected_version:
+            raise conflict()
+
+        async def discover(current):
+            async with self._session(current) as client:
+                found = await client.list_tools()
+            taken = await asyncio.to_thread(self._taken_names, current["id"])
+            try:
+                return discovered_tools(current, found, taken)
+            except Exception:
+                raise HubError("upstream_invalid_schema", "MCP tools have an invalid schema.", 502) from None
+
+        try:
+            tools = await self._run(snapshot, discover, TEST_TIMEOUT)
+        except HubError as exc:
+            if exc.code in {"version_conflict", "not_found", "not_ready", "upstream_busy"}:
+                raise
+            error = _upstream_error(exc)
+        except Exception as exc:
+            error = _upstream_error(exc)
+        else:
+            return await asyncio.to_thread(self._finish_test, snapshot, tools, None)
+        await asyncio.to_thread(self._finish_test, snapshot, None, error)
+        raise error from None
+
     async def call(self, resource_id: str, raw_name: str, identity: tuple, arguments: dict):
-        snapshot, tool = self._authorized(resource_id, raw_name, identity)
-        def recheck():
-            latest, _ = self._authorized(resource_id, raw_name, identity)
+        snapshot, _ = await asyncio.to_thread(self._authorized, resource_id, raw_name, identity)
+
+        async def recheck():
+            latest, _ = await asyncio.to_thread(self._authorized, resource_id, raw_name, identity)
             if latest["version"] != snapshot["version"]:
                 raise conflict()
+
         async def invoke(current):
-            try:
-                await self._validate_schema_value(resource_id, tool["input_schema"], arguments)
-            except HubError as exc:
-                if exc.code == "schema_timeout":
-                    raise HubError("upstream_timeout", "MCP operation timed out.", 504) from None
-                raise HubError("invalid_tool_arguments", "Tool arguments do not match the input schema.", 422) from None
-            recheck()
-            async with self._session(current, output_schema=tool["output_schema"]) as client:
-                # Connecting/initializing may await for seconds. Revocation or
-                # configuration changes during that wait must stop tools/call.
-                recheck()
-                return await client.call_tool_mcp(raw_name, arguments, timeout=5)
+            async with self._session(current) as client:
+                # Connecting may take seconds; revocation during the handshake
+                # must stop tools/call before it is sent.
+                await recheck()
+                return await client.call_tool_mcp(raw_name, arguments, timeout=CALL_TIMEOUT)
+
         try:
             return await self._run(snapshot, invoke, CALL_TIMEOUT)
         except HubError:
@@ -559,8 +444,5 @@ class MCPManager:
         tasks = list(self._tasks)
         for task in tasks:
             task.cancel()
-        aborters = [self._aborters[task] for task in tasks if task in self._aborters]
-        if aborters:
-            await asyncio.gather(*(abort() for abort in aborters), return_exceptions=True)
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
