@@ -1,0 +1,26 @@
+[project]
+name = "subergar"
+version = "0.3.0"
+description = "A local shared capability hub for personal agents"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi==0.162.0",
+    "pydantic==2.14.1",
+    "PyYAML==6.0.3",
+    "SQLAlchemy==2.1.6",
+    "uvicorn==0.54.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx==0.28.1",
+    "pytest==9.1.1",
+    "pytest-asyncio==1.4.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests/p1b"]
