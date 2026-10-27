@@ -10,7 +10,8 @@ from starlette.concurrency import run_in_threadpool
 
 from subergar.core.errors import HubError
 
-from .models import QueryVersion, ResourceCreate, ResourcePatch
+from .models import (MCPCreate, MCPEnabled, MCPImport, MCPPatch, MCPTools, MCPVersion,
+                     QueryVersion, ResourceCreate, ResourcePatch)
 
 
 router = APIRouter()
@@ -88,4 +89,58 @@ async def delete_resource(
 ):
     runtime = ready_runtime(request)
     await run_in_threadpool(runtime.registry.delete, id, expected_version)
+    return Response(status_code=204)
+
+
+def ready_manager(request: Request):
+    ready_runtime(request)
+    return request.app.state.mcp_manager
+
+
+@router.get("/api/v1/mcp/servers")
+async def list_mcp_servers(request: Request):
+    manager = ready_manager(request)
+    return {"items": await run_in_threadpool(manager.list)}
+
+
+@router.post("/api/v1/mcp/servers", status_code=201)
+async def create_mcp_server(request: Request, payload: MCPCreate):
+    return await run_in_threadpool(ready_manager(request).create, payload.model_dump())
+
+
+@router.post("/api/v1/mcp/import", status_code=201)
+async def import_mcp_servers(request: Request, payload: MCPImport):
+    items = await run_in_threadpool(ready_manager(request).import_servers, payload.document)
+    return {"items": items}
+
+
+@router.get("/api/v1/mcp/servers/{id}")
+async def get_mcp_server(request: Request, id: str):
+    return await run_in_threadpool(ready_manager(request).get, id)
+
+
+@router.patch("/api/v1/mcp/servers/{id}")
+async def patch_mcp_server(request: Request, id: str, payload: MCPPatch):
+    changes = payload.model_dump(exclude_unset=True, exclude={"expected_version"})
+    return await run_in_threadpool(ready_manager(request).patch, id, payload.expected_version, changes)
+
+
+@router.post("/api/v1/mcp/servers/{id}/test")
+async def test_mcp_server(request: Request, id: str, payload: MCPVersion):
+    return await ready_manager(request).test(id, payload.expected_version)
+
+
+@router.put("/api/v1/mcp/servers/{id}/tools")
+async def select_mcp_tools(request: Request, id: str, payload: MCPTools):
+    return await run_in_threadpool(ready_manager(request).select_tools, id, payload.expected_version, payload.selected_tools)
+
+
+@router.put("/api/v1/mcp/servers/{id}/enabled")
+async def enable_mcp_server(request: Request, id: str, payload: MCPEnabled):
+    return await run_in_threadpool(ready_manager(request).set_enabled, id, payload.expected_version, payload.enabled)
+
+
+@router.delete("/api/v1/mcp/servers/{id}", status_code=204)
+async def delete_mcp_server(request: Request, id: str, expected_version: Annotated[QueryVersion, Query()]):
+    await run_in_threadpool(ready_manager(request).delete, id, expected_version)
     return Response(status_code=204)

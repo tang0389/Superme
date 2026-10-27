@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from typing import Iterator
 
 from sqlalchemy import (
-    JSON, Boolean, CheckConstraint, Column, Integer, MetaData, String, Table,
+    JSON, Boolean, CheckConstraint, Column, ForeignKey, Integer, MetaData, String, Table,
     Text, create_engine, event,
 )
 from sqlalchemy.engine import Connection, URL
@@ -17,7 +17,7 @@ from .errors import HubError
 from .paths import RuntimePaths
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 metadata = MetaData()
 resources = Table(
     "resources", metadata,
@@ -40,13 +40,27 @@ resources = Table(
     CheckConstraint("length(description) <= 500", name="description_length"),
 )
 
+mcp_servers = Table(
+    "mcp_servers", metadata,
+    Column("resource_id", String(36), ForeignKey("resources.id", ondelete="CASCADE"), primary_key=True),
+    Column("config", JSON, nullable=False),
+    Column("tested", Boolean, nullable=False, default=False),
+    Column("last_test_at", String(32), nullable=True),
+    Column("last_error", JSON, nullable=True),
+    Column("tools", JSON, nullable=False),
+)
+
 
 def _migration_1(connection: Connection) -> None:
     # No checkfirst: an unversioned pre-existing table is not a verified schema.
     resources.create(connection, checkfirst=False)
 
 
-MIGRATIONS = ((1, _migration_1),)
+def _migration_2(connection: Connection) -> None:
+    mcp_servers.create(connection, checkfirst=False)
+
+
+MIGRATIONS = ((1, _migration_1), (2, _migration_2))
 
 
 class SQLiteStore:
@@ -93,6 +107,7 @@ class SQLiteStore:
                         current = version
                 # Detect a version marker without its expected table/columns.
                 connection.execute(resources.select().limit(0))
+                connection.execute(mcp_servers.select().limit(0))
             return current
         except HubError as exc:
             if exc.code == "store_error":

@@ -17,7 +17,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 _AUTHORITY = re.compile(r"(localhost|127\.0\.0\.1|\[::1\])(?::([0-9]{1,5}))?", re.I)
 _ORIGIN = re.compile(r"(https?)://(localhost|127\.0\.0\.1|\[::1\])(?::([0-9]{1,5}))?", re.I)
 _METHODS = frozenset({"GET", "HEAD", "POST", "PATCH", "DELETE", "PUT", "OPTIONS"})
-_CORS_METHODS = frozenset({"GET", "POST", "PATCH", "DELETE"})
+_CORS_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE"})
 _CORS_HEADERS = frozenset({"content-type"})
 
 
@@ -168,10 +168,16 @@ class ManagementBoundaryMiddleware:
                 await Response(
                     status_code=204,
                     headers={
-                        "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE",
+                        "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE",
                         "Access-Control-Allow-Headers": "Content-Type",
                     },
                 )(scope, receive, correlated_send)
+                return
+
+            if scope.get("path") in {"/mcp", "/mcp/"} and not self.runtime_getter().started:
+                await error_response("not_ready", "Backend is not ready.", request_id, 503)(
+                    scope, receive, correlated_send
+                )
                 return
 
             await self.app(scope, receive, correlated_send)

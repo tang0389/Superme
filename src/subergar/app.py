@@ -6,34 +6,51 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastmcp import FastMCP
 from fastapi.exceptions import RequestValidationError
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 
 from subergar.core.errors import HubError
 from subergar.core.runtime import HubRuntime
+from subergar.core.mcp_manager import MCPManager
 from subergar.interfaces.http.boundary import ManagementBoundaryMiddleware, error_response
 from subergar.interfaces.http.routes import router
+from subergar.interfaces.mcp import GatewayProvider
 
 
 def create_app(data_dir: Path) -> FastAPI:
     """Construct the runtime without taking its instance lock or starting stores."""
+
+    runtime = HubRuntime(data_dir)
+    manager = MCPManager(runtime)
+    mcp = FastMCP("Subergar", providers=[GatewayProvider(manager)], mask_error_details=True,
+                  strict_input_validation=False, dereference_schemas=False, tasks=False)
+    mcp_http = mcp.http_app(path="/mcp", transport="streamable-http", stateless_http=True)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         runtime = app.state.runtime
         try:
             await run_in_threadpool(runtime.start)
-            yield
+            manager.open()
+            async with mcp_http.lifespan(app):
+                yield
         finally:
+            await manager.close()
             await run_in_threadpool(runtime.close)
 
     app = FastAPI(
         title="Subergar", lifespan=lifespan, docs_url=None, redoc_url=None,
         openapi_url=None, redirect_slashes=False,
     )
-    app.state.runtime = HubRuntime(data_dir)
+    app.state.runtime = runtime
+    app.state.mcp_manager = manager
+    app.state.mcp = mcp
     app.include_router(router)
+    # Preserve the FastMCP ASGI middleware and the exact /mcp path, while
+    # letting FastAPI retain its uniform errors for other unknown routes.
+    app.add_route("/mcp", mcp_http, methods=["GET", "POST", "DELETE", "OPTIONS"])
     app.add_middleware(ManagementBoundaryMiddleware, runtime_getter=lambda: app.state.runtime)
 
     @app.exception_handler(HubError)

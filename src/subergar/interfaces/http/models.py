@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Annotated, Literal, TypedDict
+from typing import Annotated, Any, Literal, TypedDict
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, with_config
 
@@ -56,3 +56,37 @@ class ResourcePatch(BaseModel):
 
     expected_version: PositiveVersion
     changes: Annotated[ResourceChanges, Field(min_length=1)]
+
+
+class MCPCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    name: ResourceName
+    description: Description = ""
+    config: dict[str, Any]
+
+
+class MCPImport(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    document: dict[str, Any]
+
+
+class MCPVersion(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    expected_version: PositiveVersion
+
+
+class MCPPatch(MCPVersion):
+    name: ResourceName | None = None
+    description: Description | None = None
+    config: dict[str, Any] | None = None
+
+
+class MCPTools(MCPVersion):
+    selected_tools: Annotated[list[str], Field(max_length=256)]
+
+
+class MCPEnabled(MCPVersion):
+    enabled: bool

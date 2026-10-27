@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from sqlalchemy import delete, select, update
 
 from .errors import HubError, validation_error
-from .store import SQLiteStore, resources
+from .store import SQLiteStore, mcp_servers, resources
 
 
 class ResourceCreate(BaseModel):
@@ -80,10 +80,22 @@ class ResourceRegistry:
     def __init__(self, store: SQLiteStore):
         self.store = store
 
+    def _project(self, connection, row) -> dict:
+        resource = dict(row)
+        server = connection.execute(select(mcp_servers).where(mcp_servers.c.resource_id == resource["id"])).mappings().first()
+        if server is not None:
+            from .mcp_manager import server_dto
+            return server_dto(resource, dict(server))
+        return resource
+
+    def _guard_managed(self, connection, resource_id):
+        if connection.execute(select(mcp_servers.c.resource_id).where(mcp_servers.c.resource_id == resource_id)).first():
+            raise HubError("managed_resource", "Use the dedicated MCP server API for this resource.", 409)
+
     def list(self) -> list[dict]:
         with self.store.transaction() as connection:
             rows = connection.execute(select(resources).order_by(resources.c.created_at, resources.c.id))
-            return [dict(row) for row in rows.mappings()]
+            return [self._project(connection, row) for row in rows.mappings()]
 
     def get(self, resource_id: str) -> dict:
         resource_id = _id(resource_id)
@@ -91,7 +103,7 @@ class ResourceRegistry:
             row = connection.execute(select(resources).where(resources.c.id == resource_id)).mappings().first()
             if row is None:
                 raise HubError("not_found", "Resource was not found.", 404)
-            return dict(row)
+            return self._project(connection, row)
 
     def create(self, payload: dict) -> dict:
         fields = _validate(payload)
@@ -111,6 +123,7 @@ class ResourceRegistry:
             current = connection.execute(select(resources).where(resources.c.id == resource_id)).mappings().first()
             if current is None:
                 raise HubError("not_found", "Resource was not found.", 404)
+            self._guard_managed(connection, resource_id)
             fields = _validate({key: current[key] for key in ("type", *allowed)} | changes)
             fields.pop("type")
             row = connection.execute(
@@ -127,6 +140,7 @@ class ResourceRegistry:
         _version(expected_version)
         resource_id = _id(resource_id)
         with self.store.transaction(write=True) as connection:
+            self._guard_managed(connection, resource_id)
             result = connection.execute(
                 delete(resources).where(resources.c.id == resource_id, resources.c.version == expected_version)
             )

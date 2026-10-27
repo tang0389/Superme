@@ -22,6 +22,9 @@ _METHODS = {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE",
 _ROUTES = {
     "/health", "/ready", "/api/v1/settings", "/api/v1/resources",
     "/api/v1/resources/{id}", "/api/v1/resources/{resource_id}", "unknown",
+    "/api/v1/mcp/servers", "/api/v1/mcp/servers/{id}", "/api/v1/mcp/import",
+    "/api/v1/mcp/servers/{id}/test", "/api/v1/mcp/servers/{id}/tools",
+    "/api/v1/mcp/servers/{id}/enabled", "/mcp",
 }
 _LEVELS = {"DEBUG": 10, "INFO": 20, "WARNING": 30, "ERROR": 40, "CRITICAL": 50}
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,79}\Z")
