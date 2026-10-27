@@ -74,7 +74,7 @@ async def run(root, mode, report):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
                                      base_url='http://localhost', trust_env=False) as admin:
             listing = await admin.get('/api/v1/mcp/servers')
-            report['initial_servers_empty'] = listing.status_code == 200 and listing.json() == []
+            report['initial_servers_empty'] = listing.status_code == 200 and listing.json() == {'items': []}
             response = await admin.post('/api/v1/mcp/servers', json={
                 'name': 'Empty-cache cold gate', 'config': {
                     'transport': 'stdio', 'command': 'python',
