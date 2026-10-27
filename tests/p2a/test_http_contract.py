@@ -178,8 +178,10 @@ def test_compare_and_swap_has_one_winner(client,upstream):
         return client.patch(f"{BASE}/{item['id']}",json={'expected_version':1,'name':f'winner {i}'})
     with ThreadPoolExecutor(max_workers=8) as pool:
         responses=list(pool.map(update,range(8)))
-    assert [r.status_code for r in responses].count(200)==1
-    assert [r.status_code for r in responses].count(409)==7
+    statuses=[r.status_code for r in responses]
+    evidence=[{'status':r.status_code,'error':r.json().get('error')} for r in responses]
+    assert statuses.count(200)==1,evidence
+    assert statuses.count(409)==7,evidence
     assert get(client,item)['version']==2
 
 
