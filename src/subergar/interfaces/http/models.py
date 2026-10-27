@@ -1,0 +1,58 @@
+"""Request shapes. The registry independently enforces resource invariants."""
+
+from __future__ import annotations
+
+import re
+from typing import Annotated, Literal, TypedDict
+
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, with_config
+
+
+ResourceType = Literal["mcp", "skill", "api", "tool"]
+Capability = Literal["generate", "decide", "embed", "rerank"]
+ResourceName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)
+]
+Description = Annotated[str, Field(max_length=500)]
+CredentialReference = Annotated[
+    str, Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._-]+$")
+]
+PositiveVersion = Annotated[int, Field(strict=True, gt=0)]
+
+
+def _query_version(value: str) -> int:
+    # Query parameters are strings. Reject floating-point and boolean spellings
+    # before converting to the same strict version type used by JSON requests.
+    if not isinstance(value, str) or re.fullmatch(r"[0-9]+", value) is None:
+        raise ValueError("Invalid version.")
+    return int(value)
+
+
+QueryVersion = Annotated[PositiveVersion, BeforeValidator(_query_version)]
+
+
+class ResourceCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    type: ResourceType
+    name: ResourceName
+    description: Description = ""
+    enabled: bool = False
+    capabilities: list[Capability] = Field(default_factory=list)
+    credential_ref: CredentialReference | None = None
+
+
+@with_config(ConfigDict(extra="forbid", strict=True))
+class ResourceChanges(TypedDict, total=False):
+    name: ResourceName
+    description: Description
+    enabled: bool
+    capabilities: list[Capability]
+    credential_ref: CredentialReference | None
+
+
+class ResourcePatch(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    expected_version: PositiveVersion
+    changes: Annotated[ResourceChanges, Field(min_length=1)]
