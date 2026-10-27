@@ -30,8 +30,8 @@ from .mcp_execution import (
 from .registry import _id, _now, _version
 from .store import mcp_servers, resources
 
-TEST_TIMEOUT = 6.0
-CALL_TIMEOUT = 9.0
+TEST_TIMEOUT = 8.0
+CALL_TIMEOUT = 11.0
 MAX_TOOLS = 256
 MAX_WAITING = 32
 
@@ -338,33 +338,34 @@ class MCPManager:
                         raise HubError("upstream_timeout", "MCP operation timed out.", 504) from None
                     raise HubError("upstream_invalid_output", "MCP tool output does not match its schema.", 502) from None
 
-        if config["transport"] == "stdio":
-            command = config["command"]
-            if unsupported_launcher(command, config["args"]):
-                raise HubError("unsupported_launcher", "Use an installed MCP command or a project script.", 502)
-            if python_command(command):
-                command = sys.executable
-            else:
-                command = shutil.which(command)
-                if command is None:
-                    raise HubError("upstream_command_missing", "MCP executable is not installed.", 502)
-            env = self._environment(server["id"])
-            stderr_path = Path(env["TMPDIR"]) / (str(uuid4()) + ".stderr")
-            fd = self.runtime.paths.open_file(stderr_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
-            errlog = os.fdopen(fd, "w")
-            # The SDK needs a real descriptor, not a retained raw stderr log.
-            # Unlink immediately so abrupt backend termination leaves no text.
-            stderr_path.unlink()
-            owned_group = OwnedProcessGroup(self.runtime.paths, Path(env["TMPDIR"]))
-            command, args = owned_group.command(command, config["args"])
-            transport = StdioTransport(command=command, args=args, cwd=config["cwd"],
-                                       env=env, keep_alive=False, log_file=errlog, session_class=BoundedSession)
-        else:
-            transport = StreamableHttpTransport(url=config["url"], auth=None, httpx_client_factory=_http_client,
-                                               session_class=BoundedSession)
-        client = Client(transport, name="subergar-upstream", timeout=5, init_timeout=3,
-                        auth=None, cache=False, log_handler=_ignore_log, progress_handler=_ignore_log)
+        transport = None
+        client = None
         try:
+            if config["transport"] == "stdio":
+                command = config["command"]
+                if unsupported_launcher(command, config["args"]):
+                    raise HubError("unsupported_launcher", "Use an installed MCP command or a project script.", 502)
+                if python_command(command):
+                    command = sys.executable
+                else:
+                    command = shutil.which(command)
+                    if command is None:
+                        raise HubError("upstream_command_missing", "MCP executable is not installed.", 502)
+                env = self._environment(server["id"])
+                stderr_path = Path(env["TMPDIR"]) / (str(uuid4()) + ".stderr")
+                fd = self.runtime.paths.open_file(stderr_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+                errlog = os.fdopen(fd, "w")
+                stderr_path.unlink()
+                owned_group = OwnedProcessGroup(self.runtime.paths, Path(env["TMPDIR"]))
+                await owned_group.start(command, config["args"], env, config["cwd"], errlog)
+                command, args = owned_group.command()
+                transport = StdioTransport(command=command, args=args, cwd=config["cwd"],
+                                           env=env, keep_alive=False, log_file=errlog, session_class=BoundedSession)
+            else:
+                transport = StreamableHttpTransport(url=config["url"], auth=None, httpx_client_factory=_http_client,
+                                                   session_class=BoundedSession)
+            client = Client(transport, name="subergar-upstream", timeout=5, init_timeout=6,
+                            auth=None, cache=False, log_handler=_ignore_log, progress_handler=_ignore_log)
             async with client:
                 yield client
         finally:
@@ -372,10 +373,12 @@ class MCPManager:
             # Complete that cleanup before releasing capacity or closing files.
             async def cleanup():
                 try:
-                    await client.close()
+                    if client is not None:
+                        await client.close()
                 finally:
                     try:
-                        await transport.close()
+                        if transport is not None:
+                            await transport.close()
                     finally:
                         if owned_group is not None:
                             await owned_group.close()

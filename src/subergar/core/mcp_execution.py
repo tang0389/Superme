@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import signal
+import stat
 import sys
 
 from fastmcp.client.transports import StdioTransport, StreamableHttpTransport
@@ -81,53 +82,197 @@ class OwnedProcessGroup:
     def __init__(self, paths, directory: Path):
         from uuid import uuid4
         self.paths = paths
-        self.nonce = uuid4().hex
-        self.marker = directory / (self.nonce + ".group")
+        self.directory = directory / ("operation-" + uuid4().hex)
+        self.process = None
+        self.tasks = []
+        self.descriptors = {}
+        self.parent_fd = None
+        self.directory_fd = None
+        self.identities = []
         self.forbidden_groups = {os.getpid(), os.getpgrp()}
         try:
             self.forbidden_groups.add(os.getpgid(os.getppid()))
         except ProcessLookupError:
             pass
-        paths.check(self.marker)
+        paths.check(directory, directory=True)
+        paths.check(self.directory, directory=True)
+        self.parent_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.mkdir(self.directory.name, mode=0o700, dir_fd=self.parent_fd)
+            self.directory_fd = os.open(self.directory.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                                        dir_fd=self.parent_fd)
+            info = os.fstat(self.directory_fd)
+            self.identities.extend((info.st_dev, info.st_ino))
+            for name in ("stdin.fifo", "stdout.fifo"):
+                os.mkfifo(name, mode=0o600, dir_fd=self.directory_fd)
+                descriptor = os.open(name, os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=self.directory_fd)
+                info = os.fstat(descriptor)
+                if not stat.S_ISFIFO(info.st_mode) or info.st_nlink != 1:
+                    os.close(descriptor)
+                    raise ValueError()
+                self.identities.extend((info.st_dev, info.st_ino))
+                self.descriptors[name] = descriptor
+        except BaseException:
+            self._close_files()
+            raise
 
-    def command(self, command: str, args: list[str]) -> tuple[str, list[str]]:
-        return sys.executable, [str(Path(__file__).with_name("_exec_upstream.py")),
-                                str(self.marker), self.nonce, command, *args]
+    async def start(self, command, args, environment, cwd, errors):
+        # The only source of a signal target is this actual OS creation result.
+        # Neither FIFO names, upstream output nor writable records select a PID.
+        creation = asyncio.create_task(asyncio.create_subprocess_exec(
+            command, *args, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+            stderr=errors, env=environment, cwd=cwd, start_new_session=True,
+        ))
+        try:
+            self.process = await asyncio.shield(creation)
+        except asyncio.CancelledError:
+            while not creation.done():
+                try:
+                    await asyncio.shield(creation)
+                except asyncio.CancelledError:
+                    pass
+            self.process = creation.result()
+            raise
+        pumps = [asyncio.create_task(self._from_bridge()), asyncio.create_task(self._to_bridge())]
+        self.tasks = [*pumps, asyncio.create_task(self._monitor(pumps))]
+
+    async def _monitor(self, pumps):
+        try:
+            await asyncio.wait(pumps, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for task in pumps:
+                task.cancel()
+            await asyncio.gather(*pumps, return_exceptions=True)
+
+    def command(self) -> tuple[str, list[str]]:
+        return sys.executable, [str(Path(__file__).with_name("_stdio_bridge.py")), str(self.paths.root),
+                                str(self.directory.relative_to(self.paths.root)), *map(str, self.identities)]
+
+    async def _ready(self, descriptor, writing=False):
+        loop = asyncio.get_running_loop()
+        future = loop.create_future()
+        register = loop.add_writer if writing else loop.add_reader
+        remove = loop.remove_writer if writing else loop.remove_reader
+        register(descriptor, lambda: None if future.done() else future.set_result(None))
+        try:
+            await future
+        finally:
+            remove(descriptor)
+
+    async def _from_bridge(self):
+        descriptor = self.descriptors["stdin.fifo"]
+        while True:
+            try:
+                data = os.read(descriptor, 65536)
+            except BlockingIOError:
+                await self._ready(descriptor)
+                continue
+            if not data:
+                return
+            self.process.stdin.write(data)
+            await self.process.stdin.drain()
+
+    async def _to_bridge(self):
+        descriptor = self.descriptors["stdout.fifo"]
+        try:
+            while data := await self.process.stdout.read(65536):
+                pending = memoryview(data)
+                while pending:
+                    try:
+                        pending = pending[os.write(descriptor, pending):]
+                    except BlockingIOError:
+                        await self._ready(descriptor, writing=True)
+        finally:
+            # A dead upstream must produce EOF at the SDK bridge, including
+            # initialization failure. Only this original descriptor is closed.
+            self._close_descriptor("stdout.fifo")
+
+    def _close_descriptor(self, name):
+        descriptor = self.descriptors.pop(name, None)
+        if descriptor is not None:
+            os.close(descriptor)
+
+    def _close_files(self):
+        failed = False
+        for name in list(self.descriptors):
+            try:
+                self._close_descriptor(name)
+            except OSError:
+                failed = True
+        if self.directory_fd is not None:
+            for name in ("stdin.fifo", "stdout.fifo"):
+                try:
+                    os.unlink(name, dir_fd=self.directory_fd)
+                except FileNotFoundError:
+                    pass
+                except OSError:
+                    failed = True
+            os.close(self.directory_fd)
+            self.directory_fd = None
+        if self.parent_fd is not None:
+            try:
+                os.rmdir(self.directory.name, dir_fd=self.parent_fd)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                failed = True
+            finally:
+                os.close(self.parent_fd)
+                self.parent_fd = None
+        if failed:
+            raise HubError("upstream_cleanup_failed", "MCP process cleanup failed.", 502)
 
     async def close(self):
         try:
-            self.paths.check(self.marker)
-            if not self.marker.exists():
+            if self.process is None:
                 return
-            with self.marker.open("r") as stream:
-                raw = stream.read(1025)
-            if len(raw) > 1024:
+            pgid = self.process.pid
+            if pgid <= 1 or pgid in self.forbidden_groups:
                 raise ValueError()
-            record = json.loads(raw)
-            pid, pgid = record["pid"], record["pgid"]
-            if (record["nonce"] != self.nonce or type(pid) is not int or type(pgid) is not int
-                    or pid != pgid or pgid <= 1 or pgid in self.forbidden_groups):
-                raise ValueError()
-            # The SDK spawned this session leader, and our exec-only helper
-            # recorded it before allowing any upstream code to execute. The
-            # group identity remains valid when its direct leader has exited.
-            for signum in (signal.SIGTERM, signal.SIGKILL):
+            self.process.stdin.close()
+            try:
+                await asyncio.wait_for(self.process.wait(), timeout=0.3)
+            except TimeoutError:
+                pass
+            for signum, grace in ((signal.SIGTERM, 0.3), (signal.SIGKILL, 1.2)):
                 try:
                     os.killpg(pgid, signum)
                 except ProcessLookupError:
                     return
-                deadline = asyncio.get_running_loop().time() + 0.5
+                except PermissionError:
+                    # macOS may report EPERM for a dying/reparented zombie
+                    # group. It is not proof of a live helper or of success.
+                    pass
+                deadline = asyncio.get_running_loop().time() + grace
                 while asyncio.get_running_loop().time() < deadline:
                     try:
                         os.killpg(pgid, 0)
                     except ProcessLookupError:
                         return
+                    except PermissionError:
+                        pass
                     await asyncio.sleep(0.02)
             raise ValueError()
         except (OSError, ValueError, KeyError, TypeError):
             raise HubError("upstream_cleanup_failed", "MCP process cleanup failed.", 502) from None
         finally:
-            self.marker.unlink(missing_ok=True)
+            for task in self.tasks:
+                task.cancel()
+            if self.tasks:
+                await asyncio.gather(*self.tasks, return_exceptions=True)
+            try:
+                if self.process is not None:
+                    if self.process.returncode is None:
+                        try:
+                            self.process.kill()
+                        except ProcessLookupError:
+                            pass
+                    try:
+                        await asyncio.wait_for(self.process.wait(), timeout=0.2)
+                    except TimeoutError:
+                        raise HubError("upstream_cleanup_failed", "MCP process cleanup failed.", 502) from None
+            finally:
+                self._close_files()
 
 
 async def schema_job(paths, environment: dict[str, str], payload: dict) -> None:
