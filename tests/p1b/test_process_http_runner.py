@@ -13,7 +13,7 @@ import urllib.request
 import pytest
 
 from .conftest import PROJECT_ROOT, WORKTREE
-from .helpers import DEFAULT_SETTINGS, settings_file
+from .helpers import DEFAULT_SETTINGS, log_records, settings_file
 
 
 RUNNER = PROJECT_ROOT / "scripts/backend.py"
@@ -131,6 +131,12 @@ def test_real_uvicorn_cli_start_stop_restart_and_port_override(data_dir, childre
     assert any(key.lower() == "x-request-id" for key in headers)
     first.process.terminate()
     assert first.process.wait(timeout=10) == 0
+    _, records = log_records(data_dir)
+    assert any(
+        record.get("event") == "runtime_stopped"
+        and record.get("instance_id") == ready["instance_id"]
+        for record in records
+    ), "The first SIGTERM shutdown must finish runtime cleanup and log its instance"
     assert settings_path.read_bytes() == original
     second, restarted = start()
     assert restarted["instance_id"] != ready["instance_id"]
@@ -139,4 +145,10 @@ def test_real_uvicorn_cli_start_stop_restart_and_port_override(data_dir, childre
     assert found == item
     second.process.terminate()
     assert second.process.wait(timeout=10) == 0
+    _, records = log_records(data_dir)
+    assert any(
+        record.get("event") == "runtime_stopped"
+        and record.get("instance_id") == restarted["instance_id"]
+        for record in records
+    ), "The restarted SIGTERM shutdown must also finish runtime cleanup"
     assert settings_path.read_bytes() == original
