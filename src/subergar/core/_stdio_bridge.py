@@ -13,7 +13,13 @@ async def ready(fd, writing=False):
     remove = loop.remove_writer if writing else loop.remove_reader
     register(fd, lambda: None if future.done() else future.set_result(None))
     try:
-        await future
+        # kqueue can omit a named FIFO's final EOF/EPIPE readiness transition.
+        # Keep event-driven I/O, but periodically retry the nonblocking syscall
+        # so an exited upstream cannot turn into a protocol initialization wait.
+        try:
+            await asyncio.wait_for(future, timeout=0.05)
+        except TimeoutError:
+            pass
     finally:
         remove(fd)
 

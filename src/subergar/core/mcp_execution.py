@@ -173,6 +173,11 @@ class OwnedProcessGroup:
             for task in pumps:
                 task.cancel()
             await asyncio.gather(*pumps, return_exceptions=True)
+            # A finished upstream must also remove the FIFO's dummy reader.
+            # Otherwise the SDK bridge can keep writing fallback initialization
+            # into an O_RDWR FIFO with no consumer until its request times out.
+            for name in ("stdin.fifo", "stdout.fifo"):
+                self._close_descriptor(name)
 
     async def disconnect_bridge(self):
         # Break both FIFO directions before awaiting SDK cancellation shields.
