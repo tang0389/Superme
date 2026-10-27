@@ -297,15 +297,39 @@ class MCPManager:
         paths = {"TMPDIR": base / "tmp", "TMP": base / "tmp", "TEMP": base / "tmp",
                  "XDG_CACHE_HOME": base / "cache", "XDG_CONFIG_HOME": base / "config",
                  "XDG_DATA_HOME": base / "data", "XDG_STATE_HOME": base / "state",
-                 "PYTHONPYCACHEPREFIX": base / "pycache", "UV_CACHE_DIR": base / "uv-cache"}
+                 "UV_CACHE_DIR": base / "uv-cache"}
         for path in paths.values():
             self.runtime.paths.check(path, directory=True)
             path.mkdir(parents=True, exist_ok=True, mode=0o700)
+        paths["PYTHONPYCACHEPREFIX"] = self._shared_pycache()
         return {key: str(path) for key, path in paths.items()} | {
             "PATH": os.defpath, "PYTHONNOUSERSITE": "1", "PYTHONSAFEPATH": "1",
             "PYTHON_KEYRING_BACKEND": "keyring.backends.null.Keyring", "UV_OFFLINE": "true",
             "UV_PYTHON_DOWNLOADS": "never", "SUBERGAR_WORKSPACE_ROOT": str(self.runtime.paths.root),
         }
+
+    def _shared_pycache(self) -> Path:
+        paths = self.runtime.paths
+        selected = paths.root / ".cache" / "pycache" / "subergar"
+        prefix = sys.pycache_prefix
+        if isinstance(prefix, str):
+            candidate = Path(prefix)
+            # Reject an outside prefix before resolving or creating anything
+            # there. A managed interpreter's existing cache is already warm.
+            if candidate.is_absolute() and candidate.is_relative_to(paths.root):
+                try:
+                    paths.check(candidate, directory=True)
+                except HubError:
+                    pass
+                else:
+                    selected = candidate
+        paths.check(selected, directory=True)
+        try:
+            selected.mkdir(parents=True, exist_ok=True, mode=0o700)
+        except OSError:
+            raise HubError("unsafe_path", "Managed path is not safe.", 400) from None
+        paths.check(selected, directory=True)
+        return selected
 
     @asynccontextmanager
     async def _session(self, server: dict, output_schema=None):
