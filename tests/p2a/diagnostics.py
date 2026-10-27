@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import asyncio
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager, contextmanager, suppress
 from contextvars import ContextVar
 import functools
 import hashlib
@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import stat
 import threading
 import time
 
@@ -23,10 +24,61 @@ SAFE_CODES = frozenset({
 })
 
 
+class DiagnosticWriteError(OSError):
+    """Diagnostic evidence could not be created without overwriting a target."""
+
+
+def diagnostic_directory(directory):
+    directory = Path(directory)
+    if (not directory.is_absolute() or '..' in directory.parts
+            or '\x00' in str(directory) or not directory.is_relative_to(PROJECT)):
+        raise DiagnosticWriteError('Diagnostic directory must stay inside the real project')
+    return directory
+
+
+@contextmanager
+def directory_descriptor(directory):
+    """Pin every directory component without resolving or following links."""
+    directory = diagnostic_directory(directory)
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    descriptor = os.open(directory.anchor, flags)
+    try:
+        for component in directory.parts[1:]:
+            child = os.open(component, flags, dir_fd=descriptor)
+            os.close(descriptor)
+            descriptor = child
+        yield descriptor
+    finally:
+        os.close(descriptor)
+
+
+def write_trace(directory, data):
+    try:
+        with directory_descriptor(directory) as parent:
+            descriptor = os.open('phase-trace.json',
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                0o600, dir_fd=parent)
+            try:
+                info = os.fstat(descriptor)
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                    raise DiagnosticWriteError('Diagnostic output must be an independent regular file')
+                with os.fdopen(descriptor, 'wb', closefd=False) as stream:
+                    stream.write(data)
+                    stream.flush()
+                if os.fstat(descriptor).st_nlink != 1:
+                    raise DiagnosticWriteError('Diagnostic output acquired another link')
+            finally:
+                os.close(descriptor)
+    except OSError as error:
+        # Do not clean up, retry elsewhere, truncate an existing file, or turn
+        # the write error into success. Its cause and any active test exception
+        # remain available in the exception chain.
+        raise DiagnosticWriteError('Diagnostic output could not be created exclusively without links') from error
+
+
 class Recorder:
     def __init__(self, directory, case, preparation=None):
-        self.directory = Path(directory).resolve()
-        assert self.directory.is_relative_to(PROJECT)
+        self.directory = diagnostic_directory(directory)
         self.case_hash = hashlib.sha256(case.encode()).hexdigest()[:16]
         self.preparation = preparation
         self.events = []
@@ -39,6 +91,8 @@ class Recorder:
         self._restorers = []
         self._patcher = None
         self._closed = False
+        self._trace_written = False
+        self._patches_restored = False
 
     def emit(self, phase, **fields):
         with self._lock:
@@ -270,14 +324,19 @@ class Recorder:
         # Called after the real application lifetime. No per-read/write disk IO
         # or extra await/task/timeout is inserted into a business method.
         with self._lock:
+            if self._trace_written:
+                return
             self._closed = True
-        for owner, name, original in reversed(self._restorers):
-            setattr(owner, name, original)
-        document = {'case_hash': self.case_hash, 'preparation': self.preparation,
-                    'events': self.events, 'readiness': list(self.ready.values()),
-                    'loop_heartbeat': self.heartbeats,
-                    'observer': 'one 100ms heartbeat task per live app event loop; in-memory phase wrappers'}
-        (self.directory / 'phase-trace.json').write_text(json.dumps(document, sort_keys=True))
+            if not self._patches_restored:
+                for owner, name, original in reversed(self._restorers):
+                    setattr(owner, name, original)
+                self._patches_restored = True
+            document = {'case_hash': self.case_hash, 'preparation': self.preparation,
+                        'events': self.events, 'readiness': list(self.ready.values()),
+                        'loop_heartbeat': self.heartbeats,
+                        'observer': 'one 100ms heartbeat task per live app event loop; in-memory phase wrappers'}
+            write_trace(self.directory, json.dumps(document, sort_keys=True).encode('utf-8'))
+            self._trace_written = True
 
 
 def probe_recorder(root):
