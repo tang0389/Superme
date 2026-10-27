@@ -57,12 +57,20 @@ try:
                 time.sleep(60)
                 break
         elif method=='tools/list':
-            answer(request['id'],{'tools':[{'name':'hold_input','inputSchema':{'type':'object',
+            result={'tools':[{'name':'hold_input','inputSchema':{'type':'object',
                 'properties':{'text':{'type':'string','maxLength':4*1024*1024}},'required':['text'],
-                'additionalProperties':False}}]})
+                'additionalProperties':False}}]}
+            if control.get('protocol','legacy')=='modern':
+                from mcp.types import ListToolsResult
+                result=ListToolsResult.model_validate(result).model_dump(by_alias=True,exclude_none=True)
+            answer(request['id'],result)
         elif method=='tools/call':
             emit('call')
-            answer(request['id'],{'content':[{'type':'text','text':'normal fixture result'}],'isError':False})
+            result={'content':[{'type':'text','text':'normal fixture result'}],'isError':False}
+            if control.get('protocol','legacy')=='modern':
+                from mcp.types import CallToolResult
+                result=CallToolResult.model_validate(result).model_dump(by_alias=True,exclude_none=True)
+            answer(request['id'],result)
         else:
             answer(request['id'],error={'code':-32601,'message':'Method not found'})
 finally:
