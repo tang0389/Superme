@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ArrowUpRight, BookOpen, Code2, Download, Folder, Globe2, Layers3, LoaderCircle, PenLine, Plus, RefreshCw, Search, Server, Sparkles, Wrench, type LucideIcon } from 'lucide-react'
 import { EmptyState, Modal, SearchField } from '../components'
 import { resourceKinds, type Resource, type ResourceKind } from '../data'
@@ -18,25 +18,33 @@ export default function ResourcesPage({ resources, onToggle }: { resources: Reso
   const [adding, setAdding] = useState(false)
   const [importing, setImporting] = useState(false)
   const [notice, setNotice] = useState('')
+  useEffect(() => {
+    if (!notice) return
+    const timer = setTimeout(() => setNotice(''), 3200)
+    return () => clearTimeout(timer)
+  }, [notice])
+  function beginAdding() { setNotice(''); setAdding(true) }
+  function beginImporting() { setNotice(''); setImporting(true) }
+  function openMCP(server: MCPServer) { setNotice(''); setSelectedMCP({ id: server.id, name: server.name }) }
   const matches = (name: string) => name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
   const filteredExamples = resources.filter(resource => resource.kind !== 'MCP' && matches(resource.name))
   const filteredMCP = (servers.data ?? []).filter(server => matches(server.name))
   const selected = resources.find(resource => resource.id === detailId && resource.kind !== 'MCP')
   function added(server: MCPServer) { setAdding(false); setSearch(''); setKind('全部'); setNotice(`“${server.name}”已保存，尚未测试连接。`) }
   return <section className="page resources-page" aria-labelledby="resources-title">
-    <div className="page-heading"><div><h1 id="resources-title">资源库</h1><p>为你的 Agent 准备好能力。</p></div><div className="heading-actions"><button type="button" className="button" onClick={() => setImporting(true)}><Download size={15} />导入配置</button><button type="button" className="button primary" onClick={() => setAdding(true)}><Plus size={16} />添加资源</button></div></div>
+    <div className="page-heading"><div><h1 id="resources-title">资源库</h1><p>为你的 Agent 准备好能力。</p></div><div className="heading-actions"><button type="button" className="button" onClick={beginImporting}><Download size={15} />导入配置</button><button type="button" className="button primary" onClick={beginAdding}><Plus size={16} />添加资源</button></div></div>
     <div className="resource-toolbar"><SearchField value={search} onChange={setSearch} placeholder="搜索资源…" label="搜索资源" /><div className="filter-tabs" aria-label="资源类型">{(['全部', ...resourceKinds] as const).map(type => <button type="button" key={type} className={kind === type ? 'active' : ''} aria-pressed={kind === type} onClick={() => setKind(type)}>{type}</button>)}</div></div>
     {notice && <p className="resource-notice" role="status">{notice}</p>}
     <div className="resource-groups">{resourceKinds.filter(type => kind === '全部' || kind === type).map(type => {
       const GroupIcon = groupIcons[type]
       const items = filteredExamples.filter(resource => resource.kind === type)
       return <section key={type} className="resource-group" role="region" aria-label={type}>
-        <div className="group-heading"><span><GroupIcon size={15} />{type}{type !== 'MCP' && <small className="example-label">示例</small>}</span><div className="group-heading-actions"><span className="group-count">{type === 'MCP' ? servers.isSuccess ? filteredMCP.length : '—' : items.length}</span><button type="button" className="icon-button" aria-label={`添加 ${type}`} title={type === 'MCP' ? '添加 MCP' : `${type} 添加 · 后续支持`} disabled={type !== 'MCP'} aria-describedby={type !== 'MCP' ? `later-${type}` : undefined} onClick={() => setAdding(true)}><Plus size={15} /></button></div></div>
+        <div className="group-heading"><span><GroupIcon size={15} />{type}{type !== 'MCP' && <small className="example-label">示例</small>}</span><div className="group-heading-actions"><span className="group-count">{type === 'MCP' ? servers.isSuccess ? filteredMCP.length : '—' : items.length}</span><button type="button" className="icon-button" aria-label={`添加 ${type}`} title={type === 'MCP' ? '添加 MCP' : `${type} 添加 · 后续支持`} disabled={type !== 'MCP'} aria-describedby={type !== 'MCP' ? `later-${type}` : undefined} onClick={beginAdding}><Plus size={15} /></button></div></div>
         {type === 'MCP' ? <div className="resource-list">
           {servers.isPending ? <div className="mcp-loading" role="status"><LoaderCircle size={17} className="spin" />正在读取 MCP 服务…</div> : <>
             {servers.isError && <div className="mcp-load-error"><p role="alert">{displayError(servers.error)}</p>{servers.data && <p className="field-help">显示上次读取的数据，请刷新后再操作。</p>}<button type="button" className="button compact" disabled={servers.isFetching} onClick={() => { void servers.refetch() }}><RefreshCw size={13} className={servers.isFetching ? 'spin' : ''} />重试</button></div>}
-            {filteredMCP.map(server => <MCPRow key={server.id} server={server} stale={servers.isError || servers.isFetching} onOpen={() => setSelectedMCP({ id: server.id, name: server.name })} />)}
-            {!servers.isError && !filteredMCP.length && <div className="mcp-empty"><EmptyState icon={search.trim() ? Search : Server} title={search.trim() ? '没有找到 MCP 服务' : '还没有 MCP 服务'} detail={search.trim() ? '试试其他名称，或清除搜索。' : '添加服务配置，准备好后再测试连接。'} />{!search.trim() && <button type="button" className="text-button" aria-label="添加首个 MCP 服务" onClick={() => setAdding(true)}>添加 MCP</button>}</div>}
+            {filteredMCP.map(server => <MCPRow key={server.id} server={server} stale={servers.isError || servers.isFetching} onOpen={() => openMCP(server)} />)}
+            {!servers.isError && !filteredMCP.length && <div className="mcp-empty"><EmptyState icon={search.trim() ? Search : Server} title={search.trim() ? '没有找到 MCP 服务' : '还没有 MCP 服务'} detail={search.trim() ? '试试其他名称，或清除搜索。' : '添加服务配置，准备好后再测试连接。'} />{!search.trim() && <button type="button" className="text-button" aria-label="添加首个 MCP 服务" onClick={beginAdding}>添加 MCP</button>}</div>}
           </>}
         </div> : <><div className="resource-list">{items.length ? items.map(resource => {
           const Icon = icons[resource.icon]

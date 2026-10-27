@@ -53,10 +53,15 @@ function readItems(value: unknown): MCPServer[] {
   return value.items
 }
 export function safeTestError(code?: string): string {
-  return code === 'unsupported_launcher' ? '请使用已安装的 MCP 命令或项目内脚本。' : '最近一次连接测试失败，请检查配置后重试。'
+  switch (code) {
+    case 'unsupported_launcher': return '请使用已安装的 MCP 命令或项目内脚本。'
+    case 'upstream_auth_required': return '该服务需要认证，当前阶段支持无需认证的服务。'
+    case 'upstream_redirect': return '服务地址发生重定向，请填写最终 MCP 地址。'
+    default: return '最近一次连接测试失败，请检查配置后重试。'
+  }
 }
 function errorMessage(status: number, testing: boolean, code: string): string {
-  if (code === 'unsupported_launcher') return safeTestError(code)
+  if (['unsupported_launcher', 'upstream_auth_required', 'upstream_redirect'].includes(code)) return safeTestError(code)
   if (status === 409) return '配置已更新，请刷新后重试'
   if (status === 404) return '服务已不存在，请刷新服务列表。'
   if (status === 422) return '配置未通过校验，请检查名称、连接信息和支持的字段。'
