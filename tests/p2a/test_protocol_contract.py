@@ -59,12 +59,14 @@ async def test_discovery_preserves_schemas_and_gateway_exposes_selected_only(cli
     assert echo['input_schema']['properties']['message']['type']=='string'
     assert 'message' in echo['input_schema']['required']
     assert echo['output_schema']['type']=='object'
+    starts=len(upstream.read('start'))
     async with Client(client.app.state.mcp) as gateway:
         assert await gateway.list_tools()==[]
         item=write(client,item,'tools',{'selected_tools':['echo']})
         assert await gateway.list_tools()==[]
         item=write(client,item,'enabled',{'enabled':True})
         tools=await gateway.list_tools()
+        assert len(upstream.read('start'))==starts, 'Selection, enable and discovery must not connect upstream'
         assert [tool.name for tool in tools]==[gateway_name(item)]
         assert tools[0].input_schema==echo['input_schema']
         assert tools[0].output_schema==echo['output_schema']
@@ -105,6 +107,8 @@ async def test_old_client_cached_tool_denied_without_spawning_after_revocation(c
     item=enabled(client,upstream)
     async with Client(client.app.state.mcp) as cached:
         old=(await cached.list_tools())[0]
+        old_object=await client.app.state.mcp.get_tool(old.name)
+        assert old_object is not None
         before=len(upstream.read('start'))
         if change=='disable':
             write(client,item,'enabled',{'enabled':False})
@@ -118,6 +122,12 @@ async def test_old_client_cached_tool_denied_without_spawning_after_revocation(c
             assert response.status_code==200
         assert await cached.list_tools()==[]
         await rejected(cached,old.name,{'message':'must-not-send'})
+        try:
+            result=await old_object.run({'message':'cached-object-must-not-send'})
+        except Exception:
+            pass
+        else:
+            assert result.is_error, 'A cached FastMCP Tool object bypassed current policy'
         assert len(upstream.read('start'))==before
         assert upstream.read('call')==[]
 
@@ -294,24 +304,46 @@ async def test_failed_retest_revokes_current_gateway_even_when_previously_ready(
 
 
 async def test_application_shutdown_cancels_owned_slow_process(app_factory,data_dir,upstream):
-    from fastapi.testclient import TestClient
-    active=TestClient(app_factory(data_dir),base_url='http://localhost')
-    active.__enter__()
+    # The ASGI lifespan and MCP request share the deployment event loop. A
+    # synchronous TestClient would put lifespan on another thread/loop.
+    import httpx
+    app=app_factory(data_dir)
+    lifetime=app.router.lifespan_context(app)
+    await lifetime.__aenter__()
     closed=False
+    pending=None
     try:
-        item=enabled(active,upstream)
-        async with Client(active.app.state.mcp) as gateway:
-            pending=asyncio.create_task(gateway.call_tool(gateway_name(item),{'message':'shutdown-me','delay':60},raise_on_error=False,timeout=20))
-            calls=await upstream.wait('call')
-            await asyncio.wait_for(asyncio.to_thread(active.__exit__,None,None,None),timeout=18)
-            closed=True
-            await gone(calls[-1]['pid'])
-            try:
-                result=await asyncio.wait_for(pending,timeout=3)
-            except (Exception,asyncio.CancelledError):
-                pass
-            else:
-                assert result.is_error
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+                                     base_url='http://localhost',trust_env=False) as admin:
+            response=await admin.post(BASE,json={'name':'shutdown fixture','config':upstream.config})
+            assert response.status_code==201,response.text
+            item=response.json()
+            for suffix,payload,method in [('test',{},admin.post),
+                    ('tools',{'selected_tools':['echo']},admin.put),
+                    ('enabled',{'enabled':True},admin.put)]:
+                response=await method(f"{BASE}/{item['id']}/{suffix}",json={'expected_version':item['version'],**payload})
+                assert response.status_code==200,response.text
+                item=response.json()
+        async def calling():
+            async with Client(app.state.mcp) as gateway:
+                return await gateway.call_tool(gateway_name(item),
+                    {'message':'shutdown-me','delay':60},raise_on_error=False,timeout=20)
+        pending=asyncio.create_task(calling())
+        calls=await upstream.wait('call')
+        async with asyncio.timeout(18):
+            await lifetime.__aexit__(None,None,None)
+        closed=True
+        await gone(calls[-1]['pid'])
+        try:
+            result=await asyncio.wait_for(pending,timeout=3)
+        except (Exception,asyncio.CancelledError):
+            pass
+        else:
+            assert result.is_error
     finally:
+        if pending is not None and not pending.done():
+            pending.cancel()
+        if pending is not None:
+            await asyncio.gather(pending,return_exceptions=True)
         if not closed:
-            active.__exit__(None,None,None)
+            await lifetime.__aexit__(None,None,None)
