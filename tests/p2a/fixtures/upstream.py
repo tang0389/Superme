@@ -6,7 +6,6 @@ from contextlib import asynccontextmanager
 import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 from uuid import uuid4
 
@@ -25,19 +24,6 @@ def build(events: Path, control: Path):
         emit('start', secrets={name:bool(os.getenv(name)) for name in
             ('OPENAI_API_KEY','ANTHROPIC_API_KEY','AWS_SECRET_ACCESS_KEY','P2A_TOKEN')},
             paths={key:os.getenv(key) for key in ('TMPDIR','XDG_CACHE_HOME','PYTHONPYCACHEPREFIX')})
-        if settings.get('spawn_helper', False):
-            # Deliberately outlive the MCP parent, with no inherited protocol
-            # pipes. Subergar owns reclamation of this ordinary descendant.
-            helper=subprocess.Popen([sys.executable,str(Path(__file__).with_name('helper.py')),str(events)],
-                stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-            emit('helper',helper_pid=helper.pid)
-            for _ in range(50):
-                if any(item.get('event')=='helper_ready' and item.get('pid')==helper.pid
-                       for item in map(json.loads,events.read_text().splitlines())):
-                    break
-                await asyncio.sleep(.02)
-            else:
-                raise RuntimeError('Owned helper fixture did not become ready')
         await asyncio.sleep(settings['init_delay'])
         if settings['fail_start']:
             raise RuntimeError('UPSTREAM_EXCEPTION_SECRET_SENTINEL')

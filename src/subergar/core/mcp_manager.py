@@ -73,7 +73,7 @@ def discovered_tools(server: dict, discovered: list, taken: set[str]) -> list[di
     if len(discovered) > MAX_TOOLS:
         raise ValueError("Too many tools")
     old = {tool["name"]: tool for tool in server["tools"]}
-    result = []
+    found = []
     names = set()
     for item in discovered:
         raw = item.model_dump(by_alias=False)
@@ -89,20 +89,32 @@ def discovered_tools(server: dict, discovered: list, taken: set[str]) -> list[di
         check_schema(input_schema)
         if output_schema is not None:
             check_schema(output_schema)
-        prior = old.get(name)
-        fresh = gateway_name(server["name"], name)
-        exposed = prior["gateway_name"] if prior is not None else fresh
-        counter = 1
-        while exposed in taken:
-            exposed = fresh + "_" + server["id"][:6] + ("" if counter == 1 else str(counter))
-            counter += 1
-        taken.add(exposed)
-        tool = {"name": name, "gateway_name": exposed, "description": description,
-                "input_schema": input_schema, "output_schema": output_schema, "selected": False}
+        found.append({"name": name, "description": description, "input_schema": input_schema,
+                      "output_schema": output_schema, "selected": False})
+    # Reserve the names tools already have before assigning any newcomer, so a
+    # re-test never moves an existing (possibly selected) tool's gateway name.
+    reserved = {}
+    for tool in found:
+        prior = old.get(tool["name"])
+        if prior is not None and prior["gateway_name"] not in taken:
+            reserved[tool["name"]] = prior["gateway_name"]
+            taken.add(prior["gateway_name"])
+    for tool in found:
+        exposed = reserved.get(tool["name"])
+        if exposed is None:
+            fresh = gateway_name(server["name"], tool["name"])
+            exposed = fresh
+            counter = 1
+            while exposed in taken:
+                suffix = "_" + server["id"][:6] + ("" if counter == 1 else str(counter))
+                exposed = fresh[:64 - len(suffix)] + suffix
+                counter += 1
+            taken.add(exposed)
+        tool["gateway_name"] = exposed
+        prior = old.get(tool["name"])
         if prior is not None and tool_identity(prior) == tool_identity(tool):
             tool["selected"] = prior["selected"]
-        result.append(tool)
-    return result
+    return found
 
 
 async def _ignore_log(*args, **kwargs):
@@ -400,7 +412,8 @@ class MCPManager:
                 found = await client.list_tools()
             taken = await asyncio.to_thread(self._taken_names, current["id"])
             try:
-                return discovered_tools(current, found, taken)
+                # jsonschema metaschema checks cost ~1 ms/KiB; keep them off the loop.
+                return await asyncio.to_thread(discovered_tools, current, found, taken)
             except Exception:
                 raise HubError("upstream_invalid_schema", "MCP tools have an invalid schema.", 502) from None
 

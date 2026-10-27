@@ -69,7 +69,6 @@ class Fixture:
         self.root.mkdir()
         self.script = self.root / 'upstream.py'
         shutil.copyfile(FIXTURE, self.script)
-        shutil.copyfile(FIXTURE.with_name('helper.py'),self.root/'helper.py')
         self.events = self.root / 'events.jsonl'
         self.control = self.root / 'control.json'
         self.set_control()
