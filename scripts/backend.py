@@ -68,7 +68,10 @@ def environment(scope: str, cwd: Path) -> dict[str, str]:
         "SUBERGAR_DATA_DIR": str(directory(ROOT / ".local/backend/state" / scope)),
         "PYTHONPATH": str(inside(cwd / "src")),
         "PYTHONSAFEPATH": "1",
-        "PYTHON_KEYRING_BACKEND": "keyring.backends.null.Keyring",
+        # Development never touches the macOS Keychain. The null backend discards writes
+        # (credential saves fail loudly); SUBERGAR_KEYRING_BACKEND selects the project's
+        # in-memory backend for previews: subergar.core.credentials.MemoryKeyring
+        "PYTHON_KEYRING_BACKEND": os.environ.get("SUBERGAR_KEYRING_BACKEND", "keyring.backends.null.Keyring"),
         "UV_PYTHON_DOWNLOADS": "never",
         "UV_OFFLINE": "true",
     })
