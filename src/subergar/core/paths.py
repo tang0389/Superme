@@ -71,13 +71,17 @@ class RuntimePaths:
                 current = current / part
                 if current.is_symlink():
                     raise _path_error()
-            if path.exists():
-                info = path.stat()
-                if directory:
-                    if not stat.S_ISDIR(info.st_mode):
-                        raise _path_error()
-                elif not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            try:
+                info = path.lstat()
+            except FileNotFoundError:
+                # SQLite journals may disappear at commit. Absence is also
+                # valid before managed creation; do not race exists() + stat().
+                return
+            if directory:
+                if not stat.S_ISDIR(info.st_mode):
                     raise _path_error()
+            elif not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                raise _path_error()
         except (OSError, RuntimeError, ValueError):
             raise _path_error() from None
 
