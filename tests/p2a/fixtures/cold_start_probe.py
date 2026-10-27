@@ -11,6 +11,10 @@ import sys
 import time
 
 import httpx
+
+FIXTURE_DIRECTORY = Path(__file__).resolve().parent
+assert FIXTURE_DIRECTORY.is_relative_to(Path('/Users/me/Desktop/workspace/Subergar'))
+sys.path.insert(0, str(FIXTURE_DIRECTORY))
 from probe_diagnostics import observer
 
 

@@ -13,7 +13,9 @@ import time
 import httpx
 from fastmcp import Client
 
-sys.path.insert(0,str(Path(__file__).parent))
+FIXTURE_DIRECTORY = Path(__file__).resolve().parent
+assert FIXTURE_DIRECTORY.is_relative_to(Path('/Users/me/Desktop/workspace/Subergar'))
+sys.path.insert(0, str(FIXTURE_DIRECTORY))
 from fd_probe import descriptors,stable_snapshot,threads
 from probe_diagnostics import observer
 
