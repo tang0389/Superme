@@ -8,15 +8,18 @@ import sys
 import time
 
 import httpx
+from probe_diagnostics import observer
 
 
-async def run(direction,root):
+async def run(direction,root,recorder=None):
     from subergar.app import create_app
     root=root.resolve()
     assert root.is_relative_to(Path('/Users/me/Desktop/workspace/Subergar'))
     events=root/'events.jsonl'
     report={'direction':direction}
     app=create_app(data_dir=root/'data')
+    if recorder is not None:
+        recorder.attach_app(app)
     async with app.router.lifespan_context(app):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
                                      base_url='http://localhost',trust_env=False) as admin:
@@ -75,5 +78,10 @@ async def run(direction,root):
 if __name__=='__main__':
     direction=sys.argv[1]
     root=Path(sys.argv[2])
-    report=asyncio.run(run(direction,root))
-    (root/'report.json').write_text(json.dumps(report,sort_keys=True),encoding='utf-8')
+    recorder=observer(root)
+    try:
+        report=asyncio.run(run(direction,root,recorder))
+        (root/'report.json').write_text(json.dumps(report,sort_keys=True),encoding='utf-8')
+    finally:
+        if recorder is not None:
+            recorder.close()

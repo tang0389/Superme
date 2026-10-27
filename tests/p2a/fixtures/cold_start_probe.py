@@ -11,9 +11,10 @@ import sys
 import time
 
 import httpx
+from probe_diagnostics import observer
 
 
-async def run(root, mode, report):
+async def run(root, mode, report, recorder=None):
     root = root.resolve()
     assert root.is_relative_to(Path('/Users/me/Desktop/workspace/Subergar'))
     assert not (root / 'data').exists()
@@ -70,6 +71,8 @@ async def run(root, mode, report):
 
     fallback = root / '.cache/pycache/subergar'
     app = create_app(data_dir=root / 'data')
+    if recorder is not None:
+        recorder.attach_app(app)
     async with app.router.lifespan_context(app):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
                                      base_url='http://localhost', trust_env=False) as admin:
@@ -147,10 +150,13 @@ async def run(root, mode, report):
 if __name__ == '__main__':
     root = Path(sys.argv[1])
     report = {'mode': sys.argv[2], 'dependency_preparation': False}
+    recorder = observer(root)
     try:
-        asyncio.run(run(root, sys.argv[2], report))
+        asyncio.run(run(root, sys.argv[2], report, recorder))
     except BaseException as error:
         report['probe_error_type'] = type(error).__name__
         raise
     finally:
+        if recorder is not None:
+            recorder.close()
         (root / 'report.json').write_text(json.dumps(report, sort_keys=True))

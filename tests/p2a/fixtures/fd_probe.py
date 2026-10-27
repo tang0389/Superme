@@ -14,6 +14,7 @@ import time
 
 import httpx
 from fastmcp import Client
+from probe_diagnostics import observer
 
 
 def descriptors():
@@ -45,7 +46,7 @@ async def stable_snapshot(expected_threads=None):
     return previous,False
 
 
-async def run(root,tail):
+async def run(root,tail,recorder=None):
     from subergar.app import create_app
     root=root.resolve()
     assert root.is_relative_to(Path('/Users/me/Desktop/workspace/Subergar'))
@@ -62,6 +63,8 @@ async def run(root,tail):
     subprocess.Popen=ObservedPopen
     report={'tail_bytes':tail}
     app=create_app(data_dir=root/'data')
+    if recorder is not None:
+        recorder.attach_app(app)
     async with app.router.lifespan_context(app):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
                                      base_url='http://localhost',trust_env=False) as admin:
@@ -109,5 +112,10 @@ async def run(root,tail):
 
 if __name__=='__main__':
     root=Path(sys.argv[1])
-    report=asyncio.run(run(root,int(sys.argv[2])))
-    (root/'report.json').write_text(json.dumps(report,sort_keys=True),encoding='utf-8')
+    recorder=observer(root)
+    try:
+        report=asyncio.run(run(root,int(sys.argv[2]),recorder))
+        (root/'report.json').write_text(json.dumps(report,sort_keys=True),encoding='utf-8')
+    finally:
+        if recorder is not None:
+            recorder.close()

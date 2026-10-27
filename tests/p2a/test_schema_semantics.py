@@ -36,6 +36,7 @@ def semantics(kind):
     raise AssertionError(kind)
 
 
+@pytest.mark.prepared_dependencies
 @pytest.mark.parametrize('direction',['input','output'])
 @pytest.mark.parametrize('kind',['property_name','const_data','examples_data','local_ref','external_ref'])
 async def test_schema_positions_preserve_literals_and_local_refs_but_reject_external(client,sandbox,monkeypatch,kind,direction):

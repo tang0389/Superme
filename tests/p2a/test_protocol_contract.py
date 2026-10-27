@@ -51,6 +51,7 @@ async def test_fixture_itself_exercises_actual_library_stdio_and_content(upstrea
     await gone(upstream.read('start')[-1]['pid'])
 
 
+@pytest.mark.prepared_dependencies
 async def test_discovery_preserves_schemas_and_gateway_exposes_selected_only(client,upstream):
     item=discover(client,upstream)
     assert item['last_test_at'] and item['last_error'] is None
@@ -76,6 +77,7 @@ async def test_discovery_preserves_schemas_and_gateway_exposes_selected_only(cli
         await gone(event['pid'])
 
 
+@pytest.mark.prepared_dependencies
 async def test_two_downstream_clients_get_independent_concurrent_upstream_sessions(client,upstream):
     item=enabled(client,upstream)
     async with Client(client.app.state.mcp) as left, Client(client.app.state.mcp) as right:
@@ -91,6 +93,7 @@ async def test_two_downstream_clients_get_independent_concurrent_upstream_sessio
         await gone(event['pid'])
 
 
+@pytest.mark.prepared_dependencies
 async def test_namespaces_stable_unique_and_schema_survives_same_server_names(client,upstream):
     first=enabled(client,upstream)
     second=enabled(client,upstream)
@@ -102,6 +105,7 @@ async def test_namespaces_stable_unique_and_schema_survives_same_server_names(cl
         assert all(re.fullmatch(r'[A-Za-z0-9_-]{1,64}',name) for name in names)
 
 
+@pytest.mark.prepared_dependencies
 @pytest.mark.parametrize('change',['disable','unselect','delete','config'])
 async def test_old_client_cached_tool_denied_without_spawning_after_revocation(client,upstream,change):
     item=enabled(client,upstream)
@@ -132,6 +136,7 @@ async def test_old_client_cached_tool_denied_without_spawning_after_revocation(c
         assert upstream.read('call')==[]
 
 
+@pytest.mark.prepared_dependencies
 async def test_protocol_result_keeps_text_structured_image_resource_link_and_business_error(client,upstream):
     item=enabled(client,upstream,names=('mixed','logical_error'))
     async with Client(client.app.state.mcp) as gateway:
@@ -150,6 +155,7 @@ async def test_protocol_result_keeps_text_structured_image_resource_link_and_bus
     assert saved['tested'] and saved['enabled'] and saved['last_error'] is None
 
 
+@pytest.mark.prepared_dependencies
 async def test_retest_same_description_preserves_selection_changed_description_revokes(client,upstream):
     item=enabled(client,upstream)
     item=write(client,item,'test',{})
@@ -195,6 +201,7 @@ async def test_late_test_cannot_restore_edited_or_deleted_configuration(client,u
         error(client.get(f"{BASE}/{item['id']}"),404)
 
 
+@pytest.mark.prepared_dependencies
 async def test_global_limit_four_rechecks_queued_policy_after_disable(client,upstream):
     item=enabled(client,upstream)
     async with Client(client.app.state.mcp) as gateway:

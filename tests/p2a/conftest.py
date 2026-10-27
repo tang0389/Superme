@@ -16,6 +16,26 @@ import pytest
 PROJECT = Path('/Users/me/Desktop/workspace/Subergar').resolve()
 TREE = Path(__file__).resolve().parents[2]
 FIXTURE = Path(__file__).resolve().parent / 'fixtures/upstream.py'
+PREPARED_FUNCTIONS = frozenset({
+    'test_version_conflict_unknown_duplicate_selection_and_managed_resource_guard',
+    'test_name_description_edits_preserve_test_but_config_edit_clears_atomically',
+    'test_restart_preserves_config_selection_switch_without_any_execution',
+    'test_discovery_preserves_schemas_and_gateway_exposes_selected_only',
+    'test_two_downstream_clients_get_independent_concurrent_upstream_sessions',
+    'test_namespaces_stable_unique_and_schema_survives_same_server_names',
+    'test_old_client_cached_tool_denied_without_spawning_after_revocation',
+    'test_protocol_result_keeps_text_structured_image_resource_link_and_business_error',
+    'test_retest_same_description_preserves_selection_changed_description_revokes',
+    'test_global_limit_four_rechecks_queued_policy_after_disable',
+    'test_schema_positions_preserve_literals_and_local_refs_but_reject_external',
+})
+
+
+def pytest_addoption(parser):
+    parser.addoption('--p2a-prepare-dependencies', action='store_true', default=False,
+                     help='Prepare only explicitly marked business semantics with copied dependency pyc')
+    parser.addoption('--p2a-diagnostics', action='store_true', default=False,
+                     help='Observe owned execution phases and one 100ms heartbeat task per app loop')
 
 
 def inside(path):
@@ -30,10 +50,17 @@ def pytest_configure(config):
     inside(config.option.basetemp)
     config.addinivalue_line('markers', 'loopback: real project-owned local TCP fixture')
     config.addinivalue_line('markers', 'cold_gate: empty fallback/new store/first real FastMCP discovery')
+    config.addinivalue_line('markers', 'prepared_dependencies: reviewed business-only dependency pyc copies')
+
+
+@pytest.fixture(scope='session')
+def dependency_seed(tmp_path_factory):
+    from .dependency_seed import build_seed
+    return build_seed(PROJECT, inside(tmp_path_factory.getbasetemp() / '_dependency_seed'))
 
 
 @pytest.fixture
-def sandbox(tmp_path, monkeypatch):
+def sandbox(tmp_path, monkeypatch, request):
     inside(tmp_path)
     boundary = tmp_path / 'boundary'
     boundary.mkdir()
@@ -42,7 +69,34 @@ def sandbox(tmp_path, monkeypatch):
     monkeypatch.setenv('SUBERGAR_WORKSPACE_ROOT', str(boundary))
     for key in ('TMPDIR', 'TMP', 'TEMP'):
         monkeypatch.setenv(key, str(temp))
+    if request.config.getoption('--p2a-prepare-dependencies') and request.node.get_closest_marker('prepared_dependencies'):
+        assert request.node.originalname in PREPARED_FUNCTIONS, 'Unreviewed prepared-dependency test'
+        assert not request.node.get_closest_marker('cold_gate')
+        from .dependency_seed import copy_seed
+        seed = request.getfixturevalue('dependency_seed')
+        manifest = copy_seed(seed, boundary)
+        assert type(manifest['file_count']) is int and manifest['file_count'] > 0
+        # Keep full manifests with the seed/copy helper; phase logs need only
+        # safe identity/count fields, never full installed-file lists.
+        request.node._p2a_preparation = {key: manifest[key] for key in (
+            'file_count', 'bytes', 'manifest_sha256', 'python', 'cache_tag', 'lock_sha256')}
     return boundary
+
+
+@pytest.fixture(autouse=True)
+def phase_trace(sandbox, monkeypatch, request):
+    if not request.config.getoption('--p2a-diagnostics'):
+        yield None
+        return
+    from .diagnostics import Recorder
+    recorder = Recorder(sandbox, request.node.nodeid,
+                        getattr(request.node, '_p2a_preparation', None))
+    recorder.install(monkeypatch)
+    monkeypatch.setenv('SUBERGAR_P2A_DIAGNOSTICS', '1')
+    try:
+        yield recorder
+    finally:
+        recorder.close()
 
 
 @pytest.fixture
@@ -51,9 +105,14 @@ def data_dir(sandbox):
 
 
 @pytest.fixture
-def app_factory():
+def app_factory(phase_trace):
     from subergar.app import create_app
-    return lambda path: create_app(data_dir=inside(path))
+    def factory(path):
+        app = create_app(data_dir=inside(path))
+        if phase_trace is not None:
+            phase_trace.attach_app(app)
+        return app
+    return factory
 
 
 @pytest.fixture
