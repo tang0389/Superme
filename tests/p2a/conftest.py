@@ -29,6 +29,7 @@ def pytest_configure(config):
         config.option.basetemp = str(TREE / 'tests/p2a/.artifacts' / uuid4().hex)
     inside(config.option.basetemp)
     config.addinivalue_line('markers', 'loopback: real project-owned local TCP fixture')
+    config.addinivalue_line('markers', 'cold_gate: empty fallback/new store/first real FastMCP discovery')
 
 
 @pytest.fixture
