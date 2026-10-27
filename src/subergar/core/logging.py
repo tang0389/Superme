@@ -1,0 +1,133 @@
+"""Bounded JSONL diagnostics with an explicit safe-field vocabulary."""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import re
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+from uuid import UUID
+
+from .errors import HubError
+from .paths import RuntimePaths
+
+
+MAX_BYTES = 1024 * 1024
+BACKUP_COUNT = 3
+_EVENTS = {"runtime_started", "runtime_stopped", "startup_failed", "http_request", "http_error"}
+_METHODS = {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "CONNECT"}
+_ROUTES = {
+    "/health", "/ready", "/api/v1/settings", "/api/v1/resources",
+    "/api/v1/resources/{id}", "/api/v1/resources/{resource_id}", "unknown",
+}
+_LEVELS = {"DEBUG": 10, "INFO": 20, "WARNING": 30, "ERROR": 40, "CRITICAL": 50}
+_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,79}\Z")
+
+
+def _safe_fields(fields: dict) -> dict:
+    result = {}
+    request_id = fields.get("request_id")
+    if isinstance(request_id, str):
+        try:
+            result["request_id"] = str(UUID(request_id))
+        except ValueError:
+            pass
+    method = fields.get("method")
+    if isinstance(method, str):
+        result["method"] = method if method in _METHODS else "OTHER"
+    route = fields.get("route", fields.get("route_template"))
+    if isinstance(route, str):
+        result["route"] = route if route in _ROUTES else "unknown"
+    status = fields.get("status_code")
+    if type(status) is int and 100 <= status <= 599:
+        result["status_code"] = status
+    duration = fields.get("duration_ms")
+    if type(duration) in (int, float) and math.isfinite(duration) and duration >= 0:
+        result["duration_ms"] = round(min(duration, 86400000), 3)
+    error_type = fields.get("error_type")
+    if isinstance(error_type, str) and _IDENTIFIER.fullmatch(error_type):
+        result["error_type"] = error_type
+    stack = fields.get("stack")
+    if isinstance(stack, list):
+        frames = []
+        for frame in stack[-20:]:
+            if not isinstance(frame, dict):
+                continue
+            filename = frame.get("file", frame.get("filename"))
+            function = frame.get("function", frame.get("name"))
+            line = frame.get("line", frame.get("lineno"))
+            if not isinstance(filename, str) or not isinstance(function, str):
+                continue
+            filename = Path(filename).name
+            if re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", filename) is None:
+                continue
+            if _IDENTIFIER.fullmatch(function) is None or type(line) is not int or line < 1:
+                continue
+            frames.append({"file": filename, "function": function, "line": line})
+        if frames:
+            result["stack"] = frames
+    return result
+
+
+class StructuredLogger:
+    def __init__(self, paths: RuntimePaths, instance_id: str, log_level: str):
+        self.paths = paths
+        self.instance_id = instance_id
+        self.threshold = _LEVELS[log_level]
+        self._mutex = threading.RLock()
+        self._closed = False
+        paths.validate()
+        fd = paths.open_file(paths.log, os.O_WRONLY | os.O_CREAT | os.O_APPEND)
+        os.close(fd)
+
+    def emit(self, event: str, **fields) -> None:
+        error_event = isinstance(event, str) and event in {"http_error", "startup_failed"}
+        level = fields.get("level", "ERROR" if error_event else "INFO")
+        if not isinstance(level, str) or level not in _LEVELS:
+            level = "INFO"
+        if _LEVELS[level] < self.threshold:
+            return
+        record = {
+            "time": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+            "level": level,
+            "event": event if isinstance(event, str) and event in _EVENTS else "application_event",
+            "instance_id": self.instance_id,
+            **_safe_fields(fields),
+        }
+        content = (json.dumps(record, ensure_ascii=True, separators=(",", ":")) + "\n").encode("utf-8")
+        with self._mutex:
+            if self._closed:
+                return
+            self.paths.validate()
+            try:
+                if self.paths.log.stat().st_size + len(content) > MAX_BYTES:
+                    self._rotate()
+                fd = self.paths.open_file(self.paths.log, os.O_WRONLY | os.O_CREAT | os.O_APPEND)
+                try:
+                    view = memoryview(content)
+                    while view:
+                        view = view[os.write(fd, view):]
+                finally:
+                    os.close(fd)
+            except OSError:
+                raise HubError("log_error", "Diagnostic log could not be written.", 500) from None
+
+    def _rotate(self) -> None:
+        # Validate all destinations before any replacement, including symlinks
+        # planted at backup paths that have not been needed yet.
+        self.paths.validate()
+        oldest = Path(str(self.paths.log) + f".{BACKUP_COUNT}")
+        if oldest.exists():
+            oldest.unlink()
+        for number in range(BACKUP_COUNT - 1, 0, -1):
+            source = Path(str(self.paths.log) + f".{number}")
+            if source.exists():
+                os.replace(source, Path(str(self.paths.log) + f".{number + 1}"))
+        os.replace(self.paths.log, Path(str(self.paths.log) + ".1"))
+
+    def close(self) -> None:
+        with self._mutex:
+            self._closed = True

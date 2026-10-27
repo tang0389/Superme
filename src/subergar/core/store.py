@@ -1,0 +1,118 @@
+"""SQLAlchemy store with explicit SQLite transactions and ordered migrations."""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+from typing import Iterator
+
+from sqlalchemy import (
+    JSON, Boolean, CheckConstraint, Column, Integer, MetaData, String, Table,
+    Text, create_engine, event,
+)
+from sqlalchemy.engine import Connection, URL
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.pool import NullPool
+
+from .errors import HubError
+from .paths import RuntimePaths
+
+
+SCHEMA_VERSION = 1
+metadata = MetaData()
+resources = Table(
+    "resources", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("type", String(8), nullable=False),
+    Column("name", String(80), nullable=False),
+    Column("description", Text, nullable=False),
+    Column("enabled", Boolean, nullable=False),
+    Column("capabilities", JSON, nullable=False),
+    Column("credential_ref", String(128), nullable=True),
+    Column("version", Integer, nullable=False),
+    Column("status", String(16), nullable=False),
+    Column("created_at", String(32), nullable=False),
+    Column("updated_at", String(32), nullable=False),
+    CheckConstraint("type IN ('mcp', 'skill', 'api', 'tool')", name="resource_type"),
+    CheckConstraint("version >= 1", name="positive_version"),
+    CheckConstraint("enabled IN (0, 1)", name="boolean_enabled"),
+    CheckConstraint("status = 'unconfigured'", name="unconfigured_status"),
+    CheckConstraint("length(name) BETWEEN 1 AND 80", name="name_length"),
+    CheckConstraint("length(description) <= 500", name="description_length"),
+)
+
+
+def _migration_1(connection: Connection) -> None:
+    # No checkfirst: an unversioned pre-existing table is not a verified schema.
+    resources.create(connection, checkfirst=False)
+
+
+MIGRATIONS = ((1, _migration_1),)
+
+
+class SQLiteStore:
+    def __init__(self, paths: RuntimePaths):
+        self.paths = paths
+        self.closed = False
+        self.engine = create_engine(
+            URL.create("sqlite+pysqlite", database=str(paths.database)),
+            connect_args={"check_same_thread": False, "timeout": 5.0},
+            poolclass=NullPool,
+            hide_parameters=True,
+        )
+
+        @event.listens_for(self.engine, "connect")
+        def configure(dbapi_connection, _record):
+            # SQLAlchemy 2.1's documented cross-version transaction strategy:
+            # disable sqlite3's legacy implicit BEGIN and emit our own below.
+            # This makes DDL and PRAGMA user_version rollback together.
+            dbapi_connection.isolation_level = None
+            cursor = dbapi_connection.cursor()
+            try:
+                cursor.execute("PRAGMA foreign_keys=ON")
+                cursor.execute("PRAGMA busy_timeout=5000")
+            finally:
+                cursor.close()
+
+        @event.listens_for(self.engine, "begin")
+        def begin(connection):
+            write = connection.get_execution_options().get("sqlite_write", False)
+            connection.exec_driver_sql("BEGIN IMMEDIATE" if write else "BEGIN")
+
+    def migrate(self) -> int:
+        self.paths.validate()
+        try:
+            with self.transaction(write=True) as connection:
+                current = connection.exec_driver_sql("PRAGMA user_version").scalar_one()
+                if current > SCHEMA_VERSION:
+                    raise HubError("future_schema", "Database schema is newer than supported.", 400)
+                for version, migrate in MIGRATIONS:
+                    if current < version:
+                        migrate(connection)
+                        # Version is an internal constant, never submitted SQL.
+                        connection.exec_driver_sql(f"PRAGMA user_version={version}")
+                        current = version
+                # Detect a version marker without its expected table/columns.
+                connection.execute(resources.select().limit(0))
+            return current
+        except HubError as exc:
+            if exc.code == "store_error":
+                raise HubError("migration_failed", "Database migration failed.", 500) from None
+            raise
+        except Exception:
+            raise HubError("migration_failed", "Database migration failed.", 500) from None
+
+    @contextmanager
+    def transaction(self, *, write: bool = False) -> Iterator[Connection]:
+        if self.closed:
+            raise HubError("not_ready", "Backend is not ready.", 503)
+        self.paths.validate()
+        try:
+            with self.engine.connect().execution_options(sqlite_write=write) as connection:
+                with connection.begin():
+                    yield connection
+        except SQLAlchemyError:
+            raise HubError("store_error", "Database operation failed.", 500) from None
+
+    def close(self) -> None:
+        self.closed = True
+        self.engine.dispose()

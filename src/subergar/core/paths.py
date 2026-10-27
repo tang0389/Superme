@@ -1,0 +1,115 @@
+"""Validate the complete managed path set before creating runtime files."""
+
+from __future__ import annotations
+
+import os
+import stat
+from dataclasses import dataclass
+from pathlib import Path
+
+from .errors import HubError
+
+
+def _path_error() -> HubError:
+    return HubError("unsafe_path", "Managed path is not safe.", 400)
+
+
+@dataclass(frozen=True)
+class RuntimePaths:
+    root: Path
+    data: Path
+
+    @classmethod
+    def from_data_dir(cls, data_dir: Path) -> RuntimePaths:
+        boundary = os.environ.get("SUBERGAR_WORKSPACE_ROOT")
+        if not boundary:
+            raise HubError("workspace_required", "Workspace boundary is required.", 400)
+        try:
+            root = Path(boundary)
+            data = Path(data_dir)
+            if not root.is_absolute() or not data.is_absolute():
+                raise _path_error()
+            root = root.resolve(strict=True)
+            if not root.is_dir():
+                raise _path_error()
+            # Retain lexical paths so a runtime-file symlink cannot disappear
+            # from validation as a result of resolving it here.
+            data = Path(os.path.abspath(data))
+            paths = cls(root, data)
+            paths.validate()
+            return paths
+        except (OSError, RuntimeError, ValueError):
+            raise _path_error() from None
+
+    @property
+    def config(self) -> Path:
+        return self.data / "config" / "settings.yaml"
+
+    @property
+    def database(self) -> Path:
+        return self.data / "state" / "subergar.sqlite"
+
+    @property
+    def log(self) -> Path:
+        return self.data / "logs" / "hub.jsonl"
+
+    @property
+    def lock(self) -> Path:
+        return self.data / "instance.lock"
+
+    def check(self, path: Path, *, directory: bool = False) -> None:
+        try:
+            if not path.is_absolute() or not path.is_relative_to(self.root):
+                raise _path_error()
+            if not path.resolve().is_relative_to(self.root):
+                raise _path_error()
+            # Reject symlinks in every managed component. This also keeps
+            # directory creation from traversing a mutable alias.
+            relative = path.relative_to(self.root)
+            current = self.root
+            for part in relative.parts:
+                current = current / part
+                if current.is_symlink():
+                    raise _path_error()
+            if path.exists():
+                info = path.stat()
+                if directory:
+                    if not stat.S_ISDIR(info.st_mode):
+                        raise _path_error()
+                elif not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                    raise _path_error()
+        except (OSError, RuntimeError, ValueError):
+            raise _path_error() from None
+
+    def validate(self) -> None:
+        for path in (self.data, self.data / "config", self.data / "state", self.data / "logs"):
+            self.check(path, directory=True)
+        files = [self.config, self.database, self.lock, self.log]
+        files.extend(Path(str(self.database) + suffix) for suffix in ("-wal", "-shm", "-journal"))
+        files.extend(Path(str(self.log) + f".{index}") for index in range(1, 4))
+        # Include unexpected old rotation names, without following directories.
+        if self.log.parent.is_dir():
+            files.extend(self.log.parent.glob("hub.jsonl.*"))
+        for path in files:
+            self.check(path)
+
+    def prepare(self) -> None:
+        self.validate()
+        try:
+            for path in (self.data, self.data / "config", self.data / "state", self.data / "logs"):
+                path.mkdir(mode=0o700, parents=True, exist_ok=True)
+            self.validate()
+        except OSError:
+            raise _path_error() from None
+
+    def open_file(self, path: Path, flags: int, mode: int = 0o600) -> int:
+        self.check(path)
+        try:
+            fd = os.open(path, flags | os.O_NOFOLLOW | os.O_CLOEXEC, mode)
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                os.close(fd)
+                raise _path_error()
+            return fd
+        except OSError:
+            raise _path_error() from None

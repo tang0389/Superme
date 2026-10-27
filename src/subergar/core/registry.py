@@ -1,0 +1,135 @@
+"""Synchronous resource metadata operations; no executable configuration."""
+
+from __future__ import annotations
+
+import re
+from datetime import datetime, timezone
+from typing import Literal
+from uuid import UUID, uuid4
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from sqlalchemy import delete, select, update
+
+from .errors import HubError, validation_error
+from .store import SQLiteStore, resources
+
+
+class ResourceCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    type: Literal["mcp", "skill", "api", "tool"]
+    name: str = Field(min_length=1, max_length=80)
+    description: str = Field(default="", max_length=500)
+    enabled: bool = False
+    capabilities: list[Literal["generate", "decide", "embed", "rerank"]] = Field(default_factory=list)
+    credential_ref: str | None = Field(default=None, max_length=128)
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def trim_name(cls, value):
+        if not isinstance(value, str):
+            raise ValueError("Invalid name")
+        return value.strip()
+
+    @field_validator("credential_ref")
+    @classmethod
+    def reference_id(cls, value):
+        if value is not None and re.fullmatch(r"[A-Za-z0-9._-]{1,128}", value) is None:
+            raise ValueError("Invalid reference")
+        return value
+
+    @model_validator(mode="after")
+    def capability_rules(self):
+        if len(set(self.capabilities)) != len(self.capabilities):
+            raise ValueError("Duplicate capability")
+        if self.type != "api" and self.capabilities:
+            raise ValueError("Unsupported capability")
+        return self
+
+
+def _validate(payload: dict) -> dict:
+    if not isinstance(payload, dict):
+        raise validation_error()
+    try:
+        return ResourceCreate.model_validate(payload).model_dump()
+    except (ValidationError, ValueError, TypeError):
+        raise validation_error() from None
+
+
+def _id(resource_id: str) -> str:
+    try:
+        if not isinstance(resource_id, str):
+            raise ValueError()
+        return str(UUID(resource_id))
+    except (ValueError, AttributeError, TypeError):
+        raise HubError("not_found", "Resource was not found.", 404) from None
+
+
+def _version(expected_version: int) -> None:
+    if type(expected_version) is not int or expected_version < 1:
+        raise validation_error()
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+
+class ResourceRegistry:
+    def __init__(self, store: SQLiteStore):
+        self.store = store
+
+    def list(self) -> list[dict]:
+        with self.store.transaction() as connection:
+            rows = connection.execute(select(resources).order_by(resources.c.created_at, resources.c.id))
+            return [dict(row) for row in rows.mappings()]
+
+    def get(self, resource_id: str) -> dict:
+        resource_id = _id(resource_id)
+        with self.store.transaction() as connection:
+            row = connection.execute(select(resources).where(resources.c.id == resource_id)).mappings().first()
+            if row is None:
+                raise HubError("not_found", "Resource was not found.", 404)
+            return dict(row)
+
+    def create(self, payload: dict) -> dict:
+        fields = _validate(payload)
+        now = _now()
+        row = dict(fields, id=str(uuid4()), version=1, status="unconfigured", created_at=now, updated_at=now)
+        with self.store.transaction(write=True) as connection:
+            connection.execute(resources.insert().values(**row))
+        return row
+
+    def update(self, resource_id: str, expected_version: int, changes: dict) -> dict:
+        _version(expected_version)
+        resource_id = _id(resource_id)
+        allowed = {"name", "description", "enabled", "capabilities", "credential_ref"}
+        if not isinstance(changes, dict) or not changes or not set(changes).issubset(allowed):
+            raise validation_error()
+        with self.store.transaction(write=True) as connection:
+            current = connection.execute(select(resources).where(resources.c.id == resource_id)).mappings().first()
+            if current is None:
+                raise HubError("not_found", "Resource was not found.", 404)
+            fields = _validate({key: current[key] for key in ("type", *allowed)} | changes)
+            fields.pop("type")
+            row = connection.execute(
+                update(resources)
+                .where(resources.c.id == resource_id, resources.c.version == expected_version)
+                .values(**fields, version=resources.c.version + 1, updated_at=_now())
+                .returning(*resources.c)
+            ).mappings().first()
+            if row is None:
+                raise HubError("version_conflict", "Resource version has changed.", 409)
+            return dict(row)
+
+    def delete(self, resource_id: str, expected_version: int) -> None:
+        _version(expected_version)
+        resource_id = _id(resource_id)
+        with self.store.transaction(write=True) as connection:
+            result = connection.execute(
+                delete(resources).where(resources.c.id == resource_id, resources.c.version == expected_version)
+            )
+            if result.rowcount != 1:
+                exists = connection.execute(select(resources.c.id).where(resources.c.id == resource_id)).first()
+                if exists is None:
+                    raise HubError("not_found", "Resource was not found.", 404)
+                raise HubError("version_conflict", "Resource version has changed.", 409)
