@@ -30,8 +30,6 @@ export const resourceKinds: ResourceKind[] = ['MCP', 'Skills', 'API', 'Tools']
 
 export function initialResources(): Resource[] {
   return [
-    { id: 'mcp-files', name: 'Filesystem', kind: 'MCP', enabled: true, icon: 'folder', summary: '文件与目录', detail: '文件工具的示例配置。此预览不会读取目录、启动 MCP 服务或发布工具。' },
-    { id: 'mcp-web', name: 'Web Search', kind: 'MCP', enabled: false, icon: 'globe', summary: '网页搜索', detail: '网页搜索能力的示例配置。开关只记录本次预览中的选择，不会发送网络搜索请求。' },
     { id: 'skill-writing', name: 'Writing Assistant', kind: 'Skills', enabled: true, icon: 'pen', summary: '写作与校对', detail: '写作技能的示例条目。此处不会向任何客户端安装、发布或加载技能。' },
     { id: 'skill-research', name: 'Research Notes', kind: 'Skills', enabled: true, icon: 'book', summary: '研究笔记', detail: '研究整理技能的示例条目。启用选择只保留在内存中，刷新后恢复。' },
     { id: 'api-generate', name: 'Model Gateway', kind: 'API', enabled: true, icon: 'sparkles', summary: '文本生成', detail: '模型生成路由的示例配置。未配置供应商凭据，不会调用真实模型或消耗额度。' },
