@@ -9,19 +9,35 @@ MAX_BYTES = 40 * 1024 * 1024
 
 def check_schema(schema):
     from jsonschema.validators import validator_for
+    from referencing import Resource
+    from referencing.jsonschema import DRAFT202012
 
-    def local_references(value):
-        if isinstance(value, dict):
-            for key, item in value.items():
-                if key in {"$ref", "$dynamicRef", "$recursiveRef"} and (not isinstance(item, str) or not item.startswith("#")):
+    def dialect(value, inherited):
+        if isinstance(value, dict) and "$schema" in value:
+            selected = validator_for(value, default=None)
+            if selected is None:
+                raise ValueError()
+            return selected
+        return inherited
+
+    validator = dialect(schema, validator_for({}))
+    validator.check_schema(schema)
+    # Resource knows each dialect's actual subschema positions. It does not
+    # turn property names, const/enum values or annotation data into schemas.
+    root = Resource.from_contents(schema, default_specification=DRAFT202012)
+    pending = [(root, validator)]
+    while pending:
+        resource, inherited = pending.pop()
+        contents = resource.contents
+        if isinstance(contents, bool):
+            continue
+        current = dialect(contents, inherited)
+        for keyword in ("$ref", "$dynamicRef", "$recursiveRef"):
+            if keyword in current.VALIDATORS and keyword in contents:
+                reference = contents[keyword]
+                if not isinstance(reference, str) or not reference.startswith("#"):
                     raise ValueError()
-                local_references(item)
-        elif isinstance(value, list):
-            for item in value:
-                local_references(item)
-
-    local_references(schema)
-    validator_for(schema).check_schema(schema)
+        pending.extend((child, current) for child in resource.subresources())
 
 
 def main():

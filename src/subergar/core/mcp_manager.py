@@ -65,17 +65,8 @@ def tool_identity(tool: dict) -> tuple:
 def check_schema(schema: dict) -> None:
     if not isinstance(schema, dict) or len(json.dumps(schema).encode()) > 65536:
         raise ValueError("Invalid tool schema")
-    def walk(value):
-        if isinstance(value, dict):
-            for key, item in value.items():
-                if key in {"$ref", "$dynamicRef", "$recursiveRef"} and (not isinstance(item, str) or not item.startswith("#")):
-                    raise ValueError("External schema reference")
-                walk(item)
-        elif isinstance(value, list):
-            for item in value:
-                walk(item)
-    walk(schema)
-    # Full JSON Schema checks run in the terminating worker, not this loop.
+    # All schema semantics, including dialect-aware reference locations, run
+    # in the terminating worker. Keyword-looking instance data is not a schema.
 
 
 def discovered_tools(resource_id: str, discovered: list, previous: list[dict]) -> list[dict]:
