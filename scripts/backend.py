@@ -25,10 +25,38 @@ def directory(path: Path) -> Path:
     return resolved
 
 
+def checkout(path: Path) -> Path:
+    """Accept only this root or an actual project-local registered worktree."""
+    cwd = inside(path)
+    if cwd == ROOT:
+        return cwd
+    pointer = cwd / ".git"
+    try:
+        if pointer.is_symlink() or not pointer.is_file():
+            raise ValueError("cwd must be the project root or a registered worktree")
+        text = pointer.read_text(encoding="utf-8").strip()
+        if not text.startswith("gitdir: "):
+            raise ValueError("invalid worktree registration")
+        admin = Path(text[len("gitdir: "):])
+        if not admin.is_absolute():
+            admin = cwd / admin
+        admin = inside(admin)
+        if admin.parent != inside(ROOT / ".git/worktrees"):
+            raise ValueError("worktree belongs to a different project")
+        backlink = Path((admin / "gitdir").read_text(encoding="utf-8").strip())
+        if not backlink.is_absolute():
+            backlink = admin / backlink
+        if inside(backlink) != pointer.resolve():
+            raise ValueError("worktree registration does not match cwd")
+    except (OSError, UnicodeError):
+        raise ValueError("cwd must be the project root or a registered worktree") from None
+    return cwd
+
+
 def environment(scope: str, cwd: Path) -> dict[str, str]:
     if not re.fullmatch(r"[a-z0-9_-]+", scope):
         raise ValueError("invalid scope")
-    cwd = inside(cwd)
+    cwd = checkout(cwd)
     spec = importlib.util.spec_from_file_location("subergar_environment", ROOT / "p0/manage.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -51,7 +79,7 @@ def main() -> int:
     parser.add_argument("action", choices=["env", "lock", "sync", "run", "test"])
     parser.add_argument("arguments", nargs=argparse.REMAINDER)
     args = parser.parse_args()
-    cwd = inside(args.cwd)
+    cwd = checkout(args.cwd)
     env = environment(args.scope, cwd)
     python = ROOT / ".local/p0/venv/bin/python"
     # Validate the symlink target but execute the venv path: resolving the path
