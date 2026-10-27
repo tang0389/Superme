@@ -4,7 +4,7 @@ import json
 import os
 import socket
 import subprocess
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -158,17 +158,43 @@ def test_request_logs_use_route_templates_and_never_capture_user_values(client, 
 
 
 def test_log_rotation_bounds_size_and_retains_exactly_three_backups(runtime, data_dir):
-    # Fixed diagnostic events are generated locally; these are not user inputs.
-    padding = "R" * 4096
-    for index in range(1500):
-        runtime.log(f"p1b_rotation_{index}_{padding}")
+    # Use fixed diagnostic vocabulary and legal metadata. The byte count comes
+    # from actual writes, so sanitizing optional fields cannot fake the load.
+    active = data_dir / "logs/hub.jsonl"
+    initial_id = str(UUID(int=1))
+    final_id = None
+    rotations = 0
+    written = 0
+    fixed_frames = [
+        {"file": "p1b_rotation_probe.py", "function": "fixed_diagnostic_frame", "line": 1}
+        for _ in range(20)
+    ]
+    for index in range(50_000):
+        before = active.stat().st_size
+        final_id = str(UUID(int=index + 1))
+        runtime.log(
+            "http_error", request_id=final_id, method="GET", route="/health",
+            status_code=500, duration_ms=0, error_type="P1bRotationProbe", stack=fixed_frames,
+        )
+        after = active.stat().st_size
+        if after < before:
+            rotations += 1
+            written += after
+        else:
+            written += after - before
+        if rotations >= 4 and written >= 4 * 1024 * 1024:
+            break
+        if written > 8 * 1024 * 1024:
+            pytest.fail("Eight MiB of real diagnostic output did not produce four rotations")
+    else:
+        pytest.fail("50,000 diagnostic events did not reach the required rotation load")
     runtime.close()
     files, records = log_records(data_dir)
     assert (data_dir / "logs/hub.jsonl").is_file()
     assert len(files) == 4, [path.name for path in files]
     assert all(0 < path.stat().st_size <= 1024 * 1024 for path in files)
-    assert any(record.get("event", "").startswith("p1b_rotation_1499_") for record in records)
-    assert not any(record.get("event", "").startswith("p1b_rotation_0_") for record in records)
+    assert any(record.get("request_id") == final_id for record in records)
+    assert not any(record.get("request_id") == initial_id for record in records)
 
 
 def test_registration_cannot_trigger_network_shell_or_process_execution(client, monkeypatch):
