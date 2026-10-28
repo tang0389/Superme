@@ -182,8 +182,8 @@ class ClientMiddleware(Middleware):
             return True
 
     async def on_request(self, context, call_next):
-        # FastMCP 4.1 does not route `initialize` itself through middleware; every client
-        # follows the handshake with `server/discover` or `tools/list`, which do pass here.
+        # Over HTTP `initialize` passes through here; the in-memory transport skips it, and
+        # every client follows the handshake with `server/discover` or `tools/list` anyway.
         # tools/list and tools/call are registered by their own hooks below.
         if context.method not in {"tools/call", "tools/list"}:
             await self._touch(context, call=False)

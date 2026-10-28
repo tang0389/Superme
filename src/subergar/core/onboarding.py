@@ -99,7 +99,8 @@ async function close() {
   if (sessionId) {
     try { await fetch(url, { method: "DELETE", headers: { "mcp-session-id": sessionId }, signal: AbortSignal.timeout(2000) }); } catch {}
   }
-  process.exit(0);
+  // Pipe writes are asynchronous; let the last response drain before exiting.
+  process.stdout.write("", () => process.exit(0));
 }
 reader.on("close", () => { chain.then(close, close); });
 '''
