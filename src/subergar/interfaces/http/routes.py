@@ -354,3 +354,14 @@ async def onboarding_chatgpt(request: Request):
 async def onboarding_skills(request: Request):
     ready_runtime(request)
     return _attachment(await run_in_threadpool(lambda: onboarding.skills_bundle(_enabled_skills(request))), "subergar-skills.zip")
+
+
+@router.post("/api/v1/shutdown", status_code=202)
+async def shutdown(request: Request):
+    # The callback is injected by `python -m subergar`; an embedded app has nothing to stop.
+    stop = getattr(request.app.state, "stop_server", None)
+    if stop is None:
+        raise HubError("shutdown_unavailable", "Shutdown is not available in this process.", status_code=503)
+    await run_in_threadpool(request.app.state.runtime.log, "shutdown_requested")
+    stop()
+    return {"status": "stopping"}

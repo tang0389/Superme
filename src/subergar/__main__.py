@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import os
 from pathlib import Path
 import signal
@@ -52,6 +53,22 @@ class _ShutdownSignals:
             signal.signal(signum, previous)
 
 
+def _write_server_file(paths, host: str, port: int, instance_id: str) -> None:
+    """Tell the window where this backend listens; `/health` remains the source of truth."""
+    authority = f"[{host}]" if ":" in host else host
+    text = json.dumps({"url": f"http://{authority}:{port}", "pid": os.getpid(), "instance_id": instance_id})
+    fd = paths.open_file(paths.server, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
+    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        stream.write(text)
+
+
+def _remove_server_file(paths) -> None:
+    try:
+        os.unlink(paths.server)
+    except OSError:
+        pass
+
+
 async def _serve(app, port_override: int | None) -> None:
     app.state.listen_port_override = port_override
     # Uvicorn 0.54 replays captured signals before serve() returns. The outer
@@ -91,24 +108,32 @@ async def _serve(app, port_override: int | None) -> None:
             # the runtime without proceeding to bind a new listener.
             if shutdown.requested:
                 return
+            runtime = app.state.runtime
+            _write_server_file(runtime.paths, config.host, config.port, runtime.instance_id)
+            app.state.stop_server = lambda: setattr(server, "should_exit", True)
             try:
                 await server.serve()
             except (Exception, SystemExit) as exc:
                 await safe_log(app.state.runtime, "startup_failed", **diagnostic_fields(exc))
                 raise
+            finally:
+                _remove_server_file(runtime.paths)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=os.environ.get("SUBERGAR_DATA_DIR"))
     parser.add_argument("--port", type=_port, default=None, help="override the port for this run")
+    parser.add_argument("--ui-dir", type=Path, default=os.environ.get("SUBERGAR_UI_DIR") or None,
+                        help="serve the built Web UI from this directory (default: SUBERGAR_UI_DIR)")
     args = parser.parse_args(argv)
     if args.data_dir is None:
         parser.error("--data-dir or SUBERGAR_DATA_DIR is required")
     try:
         # Keep symlink validation in the core path guard; only make a relative
         # CLI spelling absolute against the selected worktree's current cwd.
-        app = create_app(Path(args.data_dir).absolute())
+        app = create_app(Path(args.data_dir).absolute(),
+                         ui_dir=Path(args.ui_dir).absolute() if args.ui_dir else None)
         asyncio.run(_serve(app, args.port))
     except KeyboardInterrupt:
         return 130

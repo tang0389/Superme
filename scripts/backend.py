@@ -72,6 +72,8 @@ def environment(scope: str, cwd: Path) -> dict[str, str]:
         # (credential saves fail loudly); SUBERGAR_KEYRING_BACKEND selects the project's
         # in-memory backend for previews: subergar.core.credentials.MemoryKeyring
         "PYTHON_KEYRING_BACKEND": os.environ.get("SUBERGAR_KEYRING_BACKEND", "keyring.backends.null.Keyring"),
+        # The backend serves the built Web UI from here; the window and the browser share it.
+        "SUBERGAR_UI_DIR": os.environ.get("SUBERGAR_UI_DIR", str(ROOT / "frontend/dist")),
         "UV_PYTHON_DOWNLOADS": "never",
         "UV_OFFLINE": "true",
     })

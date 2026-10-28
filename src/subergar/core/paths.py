@@ -57,6 +57,10 @@ class RuntimePaths:
     def lock(self) -> Path:
         return self.data / "instance.lock"
 
+    @property
+    def server(self) -> Path:
+        return self.data / "server.json"
+
     def check(self, path: Path, *, directory: bool = False) -> None:
         try:
             if not path.is_absolute() or not path.is_relative_to(self.root):
@@ -88,7 +92,7 @@ class RuntimePaths:
     def validate(self) -> None:
         for path in (self.data, self.data / "config", self.data / "state", self.data / "logs"):
             self.check(path, directory=True)
-        files = [self.config, self.database, self.lock, self.log]
+        files = [self.config, self.database, self.lock, self.log, self.server]
         files.extend(Path(str(self.database) + suffix) for suffix in ("-wal", "-shm", "-journal"))
         files.extend(Path(str(self.log) + f".{index}") for index in range(1, 4))
         # Include unexpected old rotation names, without following directories.

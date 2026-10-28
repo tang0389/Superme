@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "The window shows the local backend origin and uses no Tauri IPC.",
+  "windows": ["main"],
+  "permissions": []
+}

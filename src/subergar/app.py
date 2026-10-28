@@ -22,14 +22,16 @@ from subergar.core.memory import MemoryStore
 from subergar.core.skills import SkillManager
 from subergar.interfaces.http.boundary import ManagementBoundaryMiddleware, error_response
 from subergar.interfaces.http.routes import router
+from subergar.interfaces.http.ui import BackendPrefix, install_ui
 from subergar.interfaces.mcp import ClientMiddleware, GatewayProvider
 
 
-def create_app(data_dir: Path, *, keyring=None, transport=None) -> FastAPI:
+def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | None = None) -> FastAPI:
     """Construct the runtime without taking its instance lock or starting stores.
 
     keyring: a keyring backend instance; the default follows PYTHON_KEYRING_BACKEND.
     transport: an httpx2 transport for API requests; the default is the real network.
+    ui_dir: a built Web UI to serve at `/`; None keeps every unknown path a JSON 404.
     """
 
     runtime = HubRuntime(data_dir)
@@ -71,11 +73,15 @@ def create_app(data_dir: Path, *, keyring=None, transport=None) -> FastAPI:
     app.state.memory = memory
     app.state.clients = clients
     app.state.mcp = mcp
+    app.state.stop_server = None  # `python -m subergar` injects the graceful-exit callback
     app.include_router(router)
     # Preserve the FastMCP ASGI middleware and the exact /mcp path, while
     # letting FastAPI retain its uniform errors for other unknown routes.
     app.add_route("/mcp", mcp_http, methods=["GET", "POST", "DELETE", "OPTIONS"])
+    if ui_dir is not None:
+        install_ui(app, ui_dir)
     app.add_middleware(ManagementBoundaryMiddleware, runtime_getter=lambda: app.state.runtime)
+    app.add_middleware(BackendPrefix)
 
     @app.exception_handler(HubError)
     async def hub_error(request: Request, exc: HubError):
