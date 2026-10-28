@@ -153,6 +153,11 @@ class SkillManager:
     def _directory(self, resource_id: str, suffix: str = "") -> Path:
         return self.runtime.paths.data / "skills" / (resource_id + suffix)
 
+    def enabled_copies(self) -> list[tuple[str, Path]]:
+        """(skill name, copy directory) for every enabled skill; used by the onboarding exports."""
+        return [(item["skill_name"], self._directory(item["id"]) / item["skill_name"])
+                for item in self.list() if item["enabled"]]
+
     def _current(self, connection, resource_id: str) -> tuple[dict, dict]:
         resource = connection.execute(select(resources).where(resources.c.id == resource_id)).mappings().first()
         skill = connection.execute(select(skills).where(skills.c.resource_id == resource_id)).mappings().first()

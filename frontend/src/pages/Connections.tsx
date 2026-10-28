@@ -8,7 +8,7 @@ import { displayError } from '../api/mcp'
 // Contract §4: every export is a download or a snippet plus 2–4 steps; the software never writes a client's configuration.
 const downloads = [
   { title: 'Claude Desktop 扩展', label: '.mcpb', href: exportFiles.mcpb, steps: ['下载 .mcpb 文件', '双击 .mcpb，在 Claude Desktop 中确认安装', '需要 Node 18+（Claude Desktop 自带）'] },
-  { title: 'ChatGPT 本地插件', label: 'zip', href: exportFiles.chatgpt, steps: ['下载 zip', '解压到 ~/.agents/plugins/（已有 marketplace.json 则合并 plugins 条目）', '在 ChatGPT 桌面端的本地市场安装', '需要本机 Node 18+'] },
+  { title: 'ChatGPT 本地插件', label: 'zip', href: exportFiles.chatgpt, steps: ['下载 zip', '解压到用户主目录 ~（得到 .agents/plugins/marketplace.json 与 .codex/plugins/subergar/；已有 marketplace.json 则合并 plugins 条目）', '重启 ChatGPT 桌面端后在本地市场安装', '需要本机 Node 18+'] },
   { title: 'Skills', label: 'zip', href: exportFiles.skills, steps: ['下载 zip', '解压并复制到 ~/.claude/skills/ 或 ~/.codex/skills/'] },
 ]
 const snippets = (guide: Onboarding) => [

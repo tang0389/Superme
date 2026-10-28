@@ -52,19 +52,19 @@ def test_chatgpt_plugin_zip_layout_fields_readme_and_bridge_parity(client, data_
     copies = copy_tree(data_dir, alpha)
     assert sorted(copies) == ['SKILL.md', 'assets/sub/data.json', 'references/参考.md', 'scripts/run.py']
     archive = download(client, 'chatgpt-plugin.zip')
-    fixed = ['README.txt', 'marketplace.json', 'subergar/mcp.json', 'subergar/plugin.json', 'subergar/server/bridge.mjs']
-    assert archive.files == sorted(fixed + [f'subergar/skills/alpha-skill/{relative}' for relative in copies])
-    assert archive.under('subergar/skills/alpha-skill/') == copies
-    plugin = archive.json('subergar/plugin.json')
+    fixed = ['.agents/plugins/marketplace.json', '.codex/plugins/subergar/mcp.json', '.codex/plugins/subergar/plugin.json', '.codex/plugins/subergar/server/bridge.mjs', 'README.txt']
+    assert archive.files == sorted(fixed + [f'.codex/plugins/subergar/skills/alpha-skill/{relative}' for relative in copies])
+    assert archive.under('.codex/plugins/subergar/skills/alpha-skill/') == copies
+    plugin = archive.json('.codex/plugins/subergar/plugin.json')
     assert set(plugin) == PLUGIN_FIELDS and plugin['name'] == 'subergar' and plugin['version'] == subergar.__version__, plugin
     assert 'agent-plugins' in plugin['$schema'] and '1.0.0' in plugin['$schema'] and plugin['description'].strip() and plugin['author']
-    mcp = archive.json('subergar/mcp.json')
+    mcp = archive.json('.codex/plugins/subergar/mcp.json')
     assert set(mcp) == {'$schema', 'mcpServers'} and isinstance(mcp['$schema'], str) and mcp['$schema']
     assert mcp['mcpServers'] == {'subergar': {'type': 'stdio', 'command': 'node', 'args': ['${PLUGIN_ROOT}/server/bridge.mjs', MCP_URL]}}
-    assert archive.json('marketplace.json') == MARKETPLACE
+    assert archive.json('.agents/plugins/marketplace.json') == MARKETPLACE
     readme = archive.text('README.txt')
     assert '~/.agents/plugins/' in readme and 'marketplace.json' in readme and '18' in readme
-    script = bridge(archive.read('subergar/server/bridge.mjs'), forbidden=(str(sandbox),))
+    script = bridge(archive.read('.codex/plugins/subergar/server/bridge.mjs'), forbidden=(str(sandbox),))
     assert script == download(client, 'claude-desktop.mcpb').text('server/bridge.mjs')
 
 def test_skills_zip_contains_only_enabled_skills_byte_identical(client, data_dir, sandbox):
@@ -84,7 +84,7 @@ def test_skills_zip_contains_only_enabled_skills_byte_identical(client, data_dir
     assert archive.files == sorted(['README.txt'] + [f'beta-skill/{r}' for r in copy_tree(data_dir, beta)] + [f'gamma-skill/{r}' for r in copy_tree(data_dir, gamma)])
     assert archive.under('beta-skill/') == copy_tree(data_dir, beta) and 'alpha-skill' not in ''.join(archive.names)
     chat = download(client, 'chatgpt-plugin.zip')
-    assert {name for name in chat.files if name.startswith('subergar/skills/')} == {f'subergar/skills/{name}' for name in archive.files if name != 'README.txt'}
+    assert {name for name in chat.files if name.startswith('.codex/plugins/subergar/skills/')} == {f'.codex/plugins/subergar/skills/{name}' for name in archive.files if name != 'README.txt'}
     for item in (switch(client, beta, False), switch(client, gamma, False)):
         assert item['enabled'] is False
     assert download(client, 'skills.zip').files == ['README.txt'] and onboarding(client)['skills'] == []

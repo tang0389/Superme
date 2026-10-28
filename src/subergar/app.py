@@ -41,7 +41,9 @@ def create_app(data_dir: Path, *, keyring=None, transport=None) -> FastAPI:
     mcp = FastMCP("Subergar", providers=[GatewayProvider(manager, gateway, memory)],
                   middleware=[ClientMiddleware(clients)], mask_error_details=True,
                   strict_input_validation=False, dereference_schemas=False, tasks=False)
-    mcp_http = mcp.http_app(path="/mcp", transport="streamable-http", stateless_http=True)
+    # Stateful sessions keep the client's clientInfo across requests (needed for per-client
+    # attribution and the enable switch); the SDK reaps idle sessions after 30 minutes.
+    mcp_http = mcp.http_app(path="/mcp", transport="streamable-http", stateless_http=False, session_idle_timeout=1800)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):

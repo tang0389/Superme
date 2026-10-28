@@ -25,6 +25,7 @@ if (!url) {
   process.exit(2);
 }
 let protocolVersion = null;
+let sessionId = null;
 const write = (message) => process.stdout.write(JSON.stringify(message) + "\n");
 const isRequest = (message) => Array.isArray(message)
   ? message.some((item) => item && item.id !== undefined && item.id !== null)
@@ -60,6 +61,7 @@ async function readEvents(response) {
 async function forward(message) {
   const headers = { "content-type": "application/json", accept: "application/json, text/event-stream" };
   if (protocolVersion) headers["mcp-protocol-version"] = protocolVersion;
+  if (sessionId) headers["mcp-session-id"] = sessionId;
   let response;
   try {
     response = await fetch(url, { method: "POST", headers, body: JSON.stringify(message) });
@@ -67,6 +69,8 @@ async function forward(message) {
     if (isRequest(message)) fail(message, "Subergar is not reachable.");
     return;
   }
+  const issued = response.headers.get("mcp-session-id");
+  if (issued) sessionId = issued;
   if (response.status === 202 || response.status === 204) return;
   if (!response.ok) {
     if (isRequest(message)) fail(message, "Subergar returned HTTP " + response.status + ".");
@@ -91,18 +95,26 @@ reader.on("line", (line) => {
   try { message = JSON.parse(line); } catch { return; }
   chain = chain.then(() => forward(message));
 });
-reader.on("close", () => { chain.then(() => process.exit(0)); });
+async function close() {
+  if (sessionId) {
+    try { await fetch(url, { method: "DELETE", headers: { "mcp-session-id": sessionId }, signal: AbortSignal.timeout(2000) }); } catch {}
+  }
+  process.exit(0);
+}
+reader.on("close", () => { chain.then(close, close); });
 '''
 
 CHATGPT_README = """Subergar · ChatGPT 桌面端本地插件
 
-1. 把本压缩包解压到 ~/.agents/plugins/ ，得到 marketplace.json 和 subergar/ 两项。
-   若该目录已有 marketplace.json，把本包 marketplace.json 里 plugins 的条目合并进去。
-2. 打开 ChatGPT 桌面端 → 插件 / 市场 → 本地市场 "Subergar" → 安装 subergar。
+1. 把本压缩包解压到你的用户主目录 ~ ，得到 ~/.agents/plugins/marketplace.json 与 ~/.codex/plugins/subergar/ 。
+   若 ~/.agents/plugins/marketplace.json 已存在，把本包里 plugins 的条目合并进去（source.path 相对主目录）。
+2. 重启 ChatGPT 桌面端 → 插件 / 市场 → 本地市场 "Subergar" → 安装 subergar。
 3. 需要本机已安装 Node 18+（插件通过 server/bridge.mjs 把 stdio 转到本机 {mcp_url}）。
 4. 保持 Subergar 后台运行；关闭后台时客户端会看到连接失败。
-Subergar 不会写入你的任何客户端配置；重新导出即可更新。
+Subergar 不会写入你的任何客户端配置；重新导出并覆盖同一位置即可更新。
 """
+PLUGIN_DIR = ".codex/plugins/subergar/"
+MARKETPLACE_FILE = ".agents/plugins/marketplace.json"
 
 SKILLS_README = """Subergar · 已启用的技能
 
@@ -153,8 +165,8 @@ def _mcp_json(url: str) -> dict:
 
 def _marketplace() -> dict:
     return {"name": "subergar-local", "interface": {"displayName": "Subergar"},
-            "plugins": [{"name": "subergar", "source": {"source": "local", "path": "./subergar"},
-                         "policy": {"installation": "AVAILABLE"}, "category": "productivity"}]}
+            "plugins": [{"name": "subergar", "source": {"source": "local", "path": "./" + PLUGIN_DIR.rstrip("/")},
+                         "policy": {"installation": "AVAILABLE"}, "category": "Productivity"}]}
 
 
 def _dump(value: dict) -> str:
@@ -185,12 +197,12 @@ def mcpb_bundle(url: str) -> bytes:
 
 def chatgpt_bundle(url: str, skills: list[tuple[str, Path]]) -> bytes:
     def build(archive):
-        archive.writestr("marketplace.json", _dump(_marketplace()))
-        archive.writestr("subergar/plugin.json", _dump(_plugin()))
-        archive.writestr("subergar/mcp.json", _dump(_mcp_json(url)))
-        archive.writestr("subergar/server/bridge.mjs", BRIDGE_MJS)
+        archive.writestr(MARKETPLACE_FILE, _dump(_marketplace()))
+        archive.writestr(PLUGIN_DIR + "plugin.json", _dump(_plugin()))
+        archive.writestr(PLUGIN_DIR + "mcp.json", _dump(_mcp_json(url)))
+        archive.writestr(PLUGIN_DIR + "server/bridge.mjs", BRIDGE_MJS)
         for name, directory in skills:
-            _add_tree(archive, f"subergar/skills/{name}/", directory)
+            _add_tree(archive, f"{PLUGIN_DIR}skills/{name}/", directory)
         archive.writestr("README.txt", CHATGPT_README.format(mcp_url=url))
     return _zip(build)
 

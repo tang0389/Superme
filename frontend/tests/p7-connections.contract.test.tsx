@@ -59,7 +59,7 @@ describe('P7 frozen connections page with strict HTTP/DTO fixtures', () => {
       expect(link).toHaveAttribute('href', `${onboardingRoot}/${file}`)
       expect(link).toHaveAttribute('download')
     }
-    for (const step of [/双击 \.mcpb/, /Node 18\+（Claude Desktop 自带）/, /解压到 ~\/\.agents\/plugins\/（已有 marketplace\.json 则合并 plugins 条目）/, /本地市场安装/, /~\/\.claude\/skills\/ 或 ~\/\.codex\/skills\//, /~\/\.codex\/config\.toml/, /放入项目根目录的 \.mcp\.json/]) expect(exports().getByText(step)).toBeVisible()
+    for (const step of [/双击 \.mcpb/, /Node 18\+（Claude Desktop 自带）/, /解压到用户主目录 ~（得到 \.agents\/plugins\/marketplace\.json 与 \.codex\/plugins\/subergar\/；已有 marketplace\.json 则合并 plugins 条目）/, /本地市场安装/, /~\/\.claude\/skills\/ 或 ~\/\.codex\/skills\//, /~\/\.codex\/config\.toml/, /放入项目根目录的 \.mcp\.json/]) expect(exports().getByText(step)).toBeVisible()
     const guide = onboarding()
     const write = vi.spyOn(navigator.clipboard, 'writeText')
     await user.click(exports().getByRole('button', { name: '复制 Codex 片段' }))

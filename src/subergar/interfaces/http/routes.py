@@ -323,9 +323,7 @@ def _mcp_url(request: Request) -> str:
 
 
 def _enabled_skills(request: Request) -> list[tuple[str, Path]]:
-    manager = request.app.state.skills
-    return [(item["skill_name"], manager._directory(item["id"]) / item["skill_name"])
-            for item in manager.list() if item["enabled"]]
+    return request.app.state.skills.enabled_copies()
 
 
 def _attachment(data: bytes, filename: str) -> Response:

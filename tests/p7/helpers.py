@@ -22,7 +22,7 @@ SNIPPETS = {'codex_toml', 'codex_command', 'claude_code_command', 'claude_code_m
 MANIFEST_FIELDS = {'manifest_version', 'name', 'version', 'description', 'author', 'server', 'compatibility'}
 PLUGIN_FIELDS = {'$schema', 'name', 'version', 'description', 'author'}
 MARKETPLACE = {'name': 'subergar-local', 'interface': {'displayName': 'Subergar'},
-               'plugins': [{'name': 'subergar', 'source': {'source': 'local', 'path': './subergar'}, 'policy': {'installation': 'AVAILABLE'}, 'category': 'productivity'}]}
+               'plugins': [{'name': 'subergar', 'source': {'source': 'local', 'path': './.codex/plugins/subergar'}, 'policy': {'installation': 'AVAILABLE'}, 'category': 'Productivity'}]}
 EXPORTS = ('claude-desktop.mcpb', 'chatgpt-plugin.zip', 'skills.zip')
 FILES = {'scripts/run.py': b'print("fixture")\n', 'references/参考.md': '# 参考\n'.encode(), 'assets/sub/data.json': b'{"k": [1, 2]}\n'}
 
