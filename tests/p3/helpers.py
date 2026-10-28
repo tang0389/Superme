@@ -120,4 +120,4 @@ def gateway_name(item, name):
 
 async def gateway_tools(client):
     """Upstream tools only; the hub's two fixed memory tools (P5) are excluded."""
-    return [tool for tool in await client.list_tools() if not tool.name.startswith('memory_')]
+    return [tool for tool in await client.list_tools() if tool.name not in {'memory_remember', 'memory_recall'}]
