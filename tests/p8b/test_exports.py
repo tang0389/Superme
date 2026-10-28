@@ -26,7 +26,7 @@ def exports(active, data_dir):
 def test_exports_and_snippets_embed_this_data_dir_token(client, data_dir, sandbox, start):
     token, snippets, archives = exports(client, data_dir)
     assert snippets['codex_toml'] == f'[mcp_servers.subergar]\nurl = "{MCP_URL}"\nhttp_headers = {{ Authorization = "Bearer {token}" }}'
-    assert snippets['codex_command'] == f'codex mcp add subergar --url {MCP_URL}  # 再把片段里的 http_headers 行加进 ~/.codex/config.toml'
+    assert snippets['codex_command'] == f'codex mcp add subergar --url {MCP_URL}  # then add the http_headers line from the snippet to ~/.codex/config.toml'  # P8c: English literal
     assert snippets['claude_code_command'] == f'claude mcp add --transport http --scope user subergar {MCP_URL} --header "Authorization: Bearer {token}"'
     assert json.loads(snippets['claude_code_mcp_json']) == {'mcpServers': {'subergar': {'type': 'http', 'url': MCP_URL, 'headers': {'Authorization': f'Bearer {token}'}}}}
     for archive in archives.values():  # the bridge takes the token from env: no member other than the two configs carries it

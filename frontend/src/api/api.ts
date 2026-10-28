@@ -56,30 +56,31 @@ const connection = reader(isConnection)
 const credential = reader(isCredential)
 
 const codeText: Record<string, string> = {
-  version_conflict: '配置已更新，请刷新后重试',
-  credential_in_use: '该凭据正被 API 连接引用，请先修改或删除相关连接。',
-  api_not_tested: '请先测试端点，并至少暴露一个端点。',
-  credential_store_unavailable: '系统钥匙串不可用，凭据未保存。',
-  upstream_status: '上游返回错误状态，请检查服务地址、认证与示例请求。',
-  upstream_redirect: '服务地址发生重定向，请填写最终地址。',
-  upstream_too_large: '上游响应过大，无法缓冲。',
-  upstream_timeout: '端点测试超时，请检查服务地址后重试。',
-  credential_missing: '凭据不可用，请重新保存凭据后再测试。',
+  version_conflict: 'Configuration has changed. Refresh and retry.',
+  credential_in_use: 'This credential is referenced by an API connection. Edit or delete that connection first.',
+  api_not_tested: 'Test an endpoint first and expose at least one.',
+  credential_store_unavailable: 'The system keychain is unavailable; the credential was not saved.',
+  upstream_status: 'Upstream returned an error status. Check the address, authentication and sample request.',
+  upstream_redirect: 'The service address redirects. Enter the final address.',
+  upstream_too_large: 'The upstream response is too large to buffer.',
+  upstream_timeout: 'Endpoint test timed out. Check the service address and retry.',
+  credential_missing: 'The credential is unavailable. Save it again before testing.',
 }
 export function safeTestError(error: { code: string; message: string } | null): string {
   if (!error) return ''
   const status = error.code === 'upstream_status' ? /\b[1-5]\d\d\b/.exec(error.message)?.[0] : undefined
-  return (codeText[error.code] ?? '最近一次端点测试失败，请检查配置后重试。') + (status ? `（HTTP ${status}）` : '')
+  const text = codeText[error.code] ?? 'The last endpoint test failed. Check the configuration and retry.'
+  return status ? `${text.replace(/\.$/, '')} (HTTP ${status}).` : text
 }
 function errorMessage(status: number, code: string, testing: boolean): string {
   if (status === 401) return tokenRequired
   if (codeText[code]) return codeText[code]
   if (status === 409) return codeText.version_conflict
-  if (status === 404) return '记录已不存在，请刷新列表。'
-  if (status === 422) return testing ? '该端点没有示例请求，请先编辑连接补充。' : '配置未通过校验，请检查名称、服务地址、认证、请求头与端点字段。'
-  if (status === 502 && testing) return '端点测试失败，请检查配置后重试。'
-  if (status === 503) return '后台尚未就绪，请稍后重试。'
-  return '请求失败，请稍后重试。'
+  if (status === 404) return 'This record no longer exists. Refresh the list.'
+  if (status === 422) return testing ? 'This endpoint has no sample request. Edit the connection to add one.' : 'Configuration failed validation. Check the name, address, authentication, headers and endpoint fields.'
+  if (status === 502 && testing) return 'Endpoint test failed. Check the configuration and retry.'
+  if (status === 503) return 'Backend is not ready yet. Try again later.'
+  return 'Request failed. Try again later.'
 }
 async function request<T>(path: string, parse: (value: unknown) => T, method = 'GET', body?: unknown, testing = false): Promise<T> {
   const writing = method !== 'GET'
@@ -89,20 +90,20 @@ async function request<T>(path: string, parse: (value: unknown) => T, method = '
     let response: Response
     try {
       response = await fetch(`/backend/api/v1${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: body === undefined ? authHeaders() : { ...authHeaders(), 'Content-Type': 'application/json' }, credentials: 'omit', cache: 'no-store', signal: controller.signal })
-    } catch { throw new APIError(writing ? '请求中断，操作结果未知。请刷新列表核对后再重试。' : '无法读取后台数据，请确认后台已启动后重试。', 0, writing) }
+    } catch { throw new APIError(writing ? 'Request interrupted; the outcome is unknown. Refresh the list to check before retrying.' : 'Could not read backend data. Make sure the backend is running and retry.', 0, writing) }
     if (!response.ok) {
       let code = '', message = ''
       try { const payload: unknown = await response.json(); if (isObject(payload) && isObject(payload.error)) { if (typeof payload.error.code === 'string') code = payload.error.code; if (typeof payload.error.message === 'string') message = payload.error.message } } catch { /* never render untrusted error text */ }
       const definite = (testing && [502, 504].includes(response.status)) || code === 'credential_store_unavailable'
       const uncertain = writing && response.status >= 500 && !definite
-      throw new APIError(uncertain ? '后台未能确认操作结果。请刷新列表核对后再重试。' : testing && definite ? safeTestError({ code, message }) : errorMessage(response.status, code, testing), response.status, uncertain)
+      throw new APIError(uncertain ? 'The backend did not confirm the outcome. Refresh the list to check before retrying.' : testing && definite ? safeTestError({ code, message }) : errorMessage(response.status, code, testing), response.status, uncertain)
     }
     try { return parse(response.status === 204 ? null : await response.json()) }
-    catch { throw new APIError(writing ? '后台响应无法确认，操作结果未知。请刷新列表核对后再重试。' : '后台响应格式不正确，请重试。', response.status, writing) }
+    catch { throw new APIError(writing ? 'The backend response could not be verified; the outcome is unknown. Refresh the list to check before retrying.' : 'Backend response has an unexpected shape. Retry.', response.status, writing) }
   }
   try {
     return await Promise.race([work(), new Promise<never>((_, reject) => {
-      timer = setTimeout(() => { controller.abort(); reject(new APIError(writing ? '请求超时，操作结果未知。请刷新列表核对后再重试。' : '读取超时，请重试。', 0, writing)) }, testing ? 35000 : 10000)
+      timer = setTimeout(() => { controller.abort(); reject(new APIError(writing ? 'Request timed out; the outcome is unknown. Refresh the list to check before retrying.' : 'Read timed out. Retry.', 0, writing)) }, testing ? 35000 : 10000)
     })])
   } finally { if (timer !== undefined) clearTimeout(timer) }
 }
@@ -123,9 +124,9 @@ export const connectionsAPI = {
   enabled: (id: string, version: number, enabled: boolean) => request(`/api/connections/${encode(id)}/enabled`, connection.one, 'PUT', { expected_version: version, enabled }),
   remove: (id: string, version: number) => request(`/api/connections/${encode(id)}?expected_version=${version}`, () => undefined, 'DELETE'),
 }
-export const connectionStatus = (item: APIConnection) => ({ unconfigured: '待测试', failed: '测试失败', ready: '已启用', stopped: '已关闭' })[item.status]
-export const disabledReason = (item: APIConnection) => !item.tested ? '请先测试端点' : !item.endpoints.some(endpoint => endpoint.enabled) ? '请先至少暴露一个端点' : ''
-export const authLabel = (auth: Auth) => auth.type === 'none' ? '无认证' : auth.type === 'bearer' ? 'Bearer 令牌' : `请求头 ${auth.name}`
+export const connectionStatus = (item: APIConnection) => ({ unconfigured: 'Not tested', failed: 'Test failed', ready: 'Enabled', stopped: 'Disabled' })[item.status]
+export const disabledReason = (item: APIConnection) => !item.tested ? 'Test an endpoint first' : !item.endpoints.some(endpoint => endpoint.enabled) ? 'Expose at least one endpoint first' : ''
+export const authLabel = (auth: Auth) => auth.type === 'none' ? 'No authentication' : auth.type === 'bearer' ? 'Bearer token' : `Header ${auth.name}`
 export function useConnections() {
   return useQuery({ queryKey: connectionKeys.all, queryFn: connectionsAPI.list, networkMode: 'always', retry: false, refetchOnMount: 'always' })
 }

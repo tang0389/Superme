@@ -12,13 +12,13 @@ export async function getBackendHealth(): Promise<HealthResult> {
     try {
       response = await fetch('/backend/health', { method: 'GET', signal: controller.signal, cache: 'no-store', credentials: 'omit' })
     } catch {
-      throw new Error('无法连接本地后台，请确认服务已启动后重试。')
+      throw new Error('Backend unreachable. Make sure the service is running and retry.')
     }
-    if (!response.ok) throw new Error(`健康检查返回 HTTP ${response.status}，请重试。`)
+    if (!response.ok) throw new Error(`Health check returned HTTP ${response.status}. Retry.`)
     let payload: unknown
-    try { payload = await response.json() } catch { throw new Error('健康响应不是有效的 JSON，请重试。') }
+    try { payload = await response.json() } catch { throw new Error('Health response is not valid JSON. Retry.') }
     if (!payload || typeof payload !== 'object' || !('status' in payload) || payload.status !== 'ok' || !('instance_id' in payload) || typeof payload.instance_id !== 'string') {
-      throw new Error('健康响应格式不正确，请重试。')
+      throw new Error('Health response has an unexpected shape. Retry.')
     }
     return { payload: { status: 'ok', instance_id: payload.instance_id }, httpStatus: response.status, checkedAt: new Date().toLocaleTimeString() }
   }
@@ -26,7 +26,7 @@ export async function getBackendHealth(): Promise<HealthResult> {
     return await Promise.race([
       request(),
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => { reject(new Error('健康检查超时，请确认服务已启动后重试。')); controller.abort() }, 4500)
+        timer = setTimeout(() => { reject(new Error('Health check timed out. Make sure the service is running and retry.')); controller.abort() }, 4500)
       }),
     ])
   } finally {

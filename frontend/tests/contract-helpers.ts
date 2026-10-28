@@ -3,7 +3,7 @@ import { screen, within } from '@testing-library/react'
 import type { UserEvent } from '@testing-library/user-event'
 import { expect, vi } from 'vitest'
 
-export const pages = ['资源库', '资料库', '记忆', '接入', '设置'] as const
+export const pages = ['Resources', 'Library', 'Memory', 'Clients', 'Settings'] as const
 export type PageName = (typeof pages)[number]
 
 export function entry(name: PageName): HTMLElement {
@@ -21,23 +21,23 @@ export async function navigate(user: UserEvent, name: PageName) {
 
 export function expectPageSources(name: PageName) {
   const main = within(screen.getByRole('main'))
-  if (name === '资源库') {
-    expect(within(main.getByRole('region', { name: 'Tools' })).getByText('示例', { exact: true })).toBeVisible()
+  if (name === 'Resources') {
+    expect(within(main.getByRole('region', { name: 'Tools' })).getByText('Sample', { exact: true })).toBeVisible()
     for (const category of ['API', 'Skills']) {
-      expect(within(main.getByRole('region', { name: category })).queryByText('示例', { exact: true })).not.toBeInTheDocument()
+      expect(within(main.getByRole('region', { name: category })).queryByText('Sample', { exact: true })).not.toBeInTheDocument()
     }
-    expect(main.getByText(/MCP.*本地后台/)).toBeVisible()
-  } else if (name === '资料库') {
-    expect(main.getByText('示例资料库', { exact: true })).toBeVisible()
-  } else if (name === '记忆') {
-    expect(main.getByRole('complementary', { name: '记忆列表' })).toBeVisible()
-    expect(main.queryByText('示例记忆', { exact: true })).not.toBeInTheDocument()
-  } else if (name === '接入') {
-    expect(main.getByRole('region', { name: '已连接的客户端' })).toBeVisible()
-    expect(main.getByRole('region', { name: '导出接入' })).toBeVisible()
-    expect(main.queryByText('待验证', { exact: true })).not.toBeInTheDocument()
+    expect(main.getByText(/MCP.*local backend/)).toBeVisible()
+  } else if (name === 'Library') {
+    expect(main.getByText('Sample library', { exact: true })).toBeVisible()
+  } else if (name === 'Memory') {
+    expect(main.getByRole('complementary', { name: 'Memory list' })).toBeVisible()
+    expect(main.queryByText('Sample memory', { exact: true })).not.toBeInTheDocument()
+  } else if (name === 'Clients') {
+    expect(main.getByRole('region', { name: 'Connected clients' })).toBeVisible()
+    expect(main.getByRole('region', { name: 'Client exports' })).toBeVisible()
+    expect(main.queryByText('Pending verification', { exact: true })).not.toBeInTheDocument()
   } else {
-    expect(main.getByText(/真实 MCP 配置不受影响/)).toBeVisible()
+    expect(main.getByText(/Real MCP configuration is unaffected/)).toBeVisible()
   }
 }
 
@@ -125,7 +125,7 @@ export function expectNonEmptyValidation(
   field: HTMLInputElement | HTMLTextAreaElement,
   submit: HTMLElement,
 ) {
-  const visibleError = screen.queryAllByText(/不能为空|不可为空|请输入|必填|至少.*(?:字符|内容)|非空/)
+  const visibleError = screen.queryAllByText(/cannot be empty|must not be empty|Enter |required|at least .*(?:characters|content)|non-empty/)
     .some((element) => element.textContent?.trim())
   const disabled = submit.hasAttribute('disabled') || submit.getAttribute('aria-disabled') === 'true'
   expect(disabled || !field.checkValidity() || field.getAttribute('aria-invalid') === 'true' || visibleError)
@@ -146,12 +146,12 @@ export function contentEntries(): HTMLElement[] {
   return controls.filter((control) => {
     const name = accessibleName(control).trim()
     return name && !pages.includes(name as PageName) &&
-      !/^(添加|保存|固定|取消固定|删除|取消|关闭|连接|重试|重新|重置|全部|已固定|跟随系统|浅色|深色|安装|启用)/.test(name)
+      !/^(Add|Save|Pin|Unpin|Delete|Cancel|Close|Connect|Retry|Reimport|Reload|Reset|All|Pinned|System|Light|Dark|Install|Enable)\b/.test(name)
   })
 }
 
 export function readablePreview(): HTMLElement {
-  const regions = screen.queryAllByRole('region', { name: /预览|阅读/ })
+  const regions = screen.queryAllByRole('region', { name: /preview|reading/ })
   const articles = screen.queryAllByRole('article')
   const candidates = regions.length ? regions : articles
   expect(candidates.length, 'a readable preview exposed as an article or named reading/preview region')

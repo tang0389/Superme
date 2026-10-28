@@ -27,7 +27,7 @@ REMEMBER_SCHEMA = {"type": "object", "required": ["title", "approach", "scope"],
     "title": {"type": "string", "description": "Short name of the experience (1-120 chars)."},
     "approach": {"type": "string", "description": "What was done and how (1-4000 chars)."},
     "outcome": {"type": "string", "description": "Result or lesson (up to 4000 chars)."},
-    "scope": {"type": "string", "description": "Where it applies: project, task type or '通用' (1-200 chars)."},
+    "scope": {"type": "string", "description": "Where it applies: project, task type or 'general' (1-200 chars)."},
     "tags": _TAGS, "verified": {"type": "boolean", "description": "True only when the outcome was observed."},
     "allow_similar": {"type": "boolean", "description": "Create even when entries with a similar title exist."}}}
 RECALL_SCHEMA = {"type": "object", "properties": {

@@ -55,23 +55,23 @@ function readItems(value: unknown): MCPServer[] {
 }
 export function safeTestError(code?: string): string {
   switch (code) {
-    case 'unsupported_launcher': return '请使用已安装的 MCP 命令或项目内脚本。'
-    case 'upstream_auth_required': return '该服务需要认证，当前阶段支持无需认证的服务。'
-    case 'upstream_redirect': return '服务地址发生重定向，请填写最终 MCP 地址。'
-    default: return '最近一次连接测试失败，请检查配置后重试。'
+    case 'unsupported_launcher': return 'Use an installed MCP command or a script inside the project.'
+    case 'upstream_auth_required': return 'This server requires authentication; only servers without authentication are supported at this stage.'
+    case 'upstream_redirect': return 'The server address redirects. Enter the final MCP address.'
+    default: return 'The last connection test failed. Check the configuration and retry.'
   }
 }
 function errorMessage(status: number, testing: boolean, code: string): string {
   if (['unsupported_launcher', 'upstream_auth_required', 'upstream_redirect'].includes(code)) return safeTestError(code)
-  if (status === 409) return '配置已更新，请刷新后重试'
-  if (status === 404) return '服务已不存在，请刷新服务列表。'
-  if (status === 422) return '配置未通过校验，请检查名称、连接信息和支持的字段。'
+  if (status === 409) return 'Configuration has changed. Refresh and retry.'
+  if (status === 404) return 'This server no longer exists. Refresh the server list.'
+  if (status === 422) return 'Configuration failed validation. Check the name, connection details and supported fields.'
   if (status === 401) return tokenRequired
-  if (status === 403) return '连接被拒绝，请检查访问权限。本阶段不支持认证连接。'
-  if (status === 502 && testing) return '连接测试失败，请检查配置后重试。'
-  if (status === 504 && testing) return '连接测试超时，请检查配置后重试。'
-  if (status === 503) return '后台尚未就绪，请稍后重试。'
-  return '请求失败，请稍后重试。'
+  if (status === 403) return 'Connection refused. Check access permissions; authenticated connections are not supported at this stage.'
+  if (status === 502 && testing) return 'Connection test failed. Check the configuration and retry.'
+  if (status === 504 && testing) return 'Connection test timed out. Check the configuration and retry.'
+  if (status === 503) return 'Backend is not ready yet. Try again later.'
+  return 'Request failed. Try again later.'
 }
 async function request<T>(path: string, parse: (value: unknown) => T, method = 'GET', body?: unknown, testing = false): Promise<T> {
   const writing = method !== 'GET'
@@ -81,19 +81,19 @@ async function request<T>(path: string, parse: (value: unknown) => T, method = '
     let response: Response
     try {
       response = await fetch(`${base}${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: body === undefined ? authHeaders() : { ...authHeaders(), 'Content-Type': 'application/json' }, credentials: 'omit', cache: 'no-store', signal: controller.signal })
-    } catch { throw new MCPError(writing ? '请求中断，操作结果未知。请刷新服务列表核对后再重试。' : '无法读取 MCP 服务，请确认后台已启动后重试。', 0, writing) }
+    } catch { throw new MCPError(writing ? 'Request interrupted; the outcome is unknown. Refresh the server list to check before retrying.' : 'Could not read MCP servers. Make sure the backend is running and retry.', 0, writing) }
     if (!response.ok) {
       let code = ''
       try { const payload: unknown = await response.json(); if (object(payload) && object(payload.error) && typeof payload.error.code === 'string') code = payload.error.code } catch { /* never render untrusted error text */ }
       const uncertain = writing && response.status >= 500 && !(testing && [502, 504].includes(response.status))
-      throw new MCPError(uncertain ? '后台未能确认操作结果。请刷新服务列表核对后再重试。' : errorMessage(response.status, testing, code), response.status, uncertain)
+      throw new MCPError(uncertain ? 'The backend did not confirm the outcome. Refresh the server list to check before retrying.' : errorMessage(response.status, testing, code), response.status, uncertain)
     }
     try { return parse(response.status === 204 ? null : await response.json()) }
-    catch { throw new MCPError(writing ? '后台响应无法确认，操作结果未知。请刷新服务列表核对后再重试。' : 'MCP 服务响应格式不正确，请重试。', response.status, writing) }
+    catch { throw new MCPError(writing ? 'The backend response could not be verified; the outcome is unknown. Refresh the server list to check before retrying.' : 'MCP server response has an unexpected shape. Retry.', response.status, writing) }
   }
   try {
     return await Promise.race([work(), new Promise<never>((_, reject) => {
-      timer = setTimeout(() => { controller.abort(); reject(new MCPError(writing ? '请求超时，操作结果未知。请刷新服务列表核对后再重试。' : '读取 MCP 服务超时，请重试。', 0, writing)) }, testing ? 17000 : 10000)
+      timer = setTimeout(() => { controller.abort(); reject(new MCPError(writing ? 'Request timed out; the outcome is unknown. Refresh the server list to check before retrying.' : 'Reading MCP servers timed out. Retry.', 0, writing)) }, testing ? 17000 : 10000)
     })])
   } finally { if (timer !== undefined) clearTimeout(timer) }
 }
@@ -109,12 +109,12 @@ export const mcpAPI = {
   enabled: (id: string, version: number, enabled: boolean) => request(`/servers/${encodeURIComponent(id)}/enabled`, readServer, 'PUT', { expected_version: version, enabled }),
   remove: (id: string, version: number) => request(`/servers/${encodeURIComponent(id)}?expected_version=${version}`, () => undefined, 'DELETE'),
 }
-export const displayError = (error: unknown) => error instanceof MCPError ? error.message : '操作失败，请重试。'
+export const displayError = (error: unknown) => error instanceof MCPError ? error.message : 'Operation failed. Retry.'
 export function serverStatus(server: MCPServer): string {
-  return server.status === 'failed' || server.last_error ? '连接失败' : !server.tested ? '待测试' : server.enabled ? '已启用' : '已关闭'
+  return server.status === 'failed' || server.last_error ? 'Connection failed' : !server.tested ? 'Not tested' : server.enabled ? 'Enabled' : 'Disabled'
 }
 export function disabledReason(server: MCPServer): string {
-  return !server.tested ? '请先测试连接' : !server.tools.some(tool => tool.selected) ? '请先选择并保存至少一个工具' : ''
+  return !server.tested ? 'Test the connection first' : !server.tools.some(tool => tool.selected) ? 'Select and save at least one tool first' : ''
 }
 export function useMCPServers() {
   return useQuery({ queryKey: serverKeys.all, queryFn: mcpAPI.list, networkMode: 'always', retry: false, refetchOnMount: 'always' })

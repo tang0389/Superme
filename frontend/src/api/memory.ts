@@ -35,18 +35,18 @@ const many = (value: unknown): MemoryEntry[] => { if (!isObject(value) || !Array
 
 // Fixed texts per contract §4: a refusal carries only its code, and the UI never renders the backend message.
 const codeText: Record<string, string> = {
-  memory_exists: '已有内容相同的记忆',
-  version_conflict: '记忆已被更新，请刷新后重试',
+  memory_exists: 'A memory with the same content already exists.',
+  version_conflict: 'This memory was updated elsewhere. Refresh and retry.',
 }
-export const limitsText = '字段未通过校验（标题 1–120、做法 1–4000、结果 ≤4000、适用范围 1–200、标签 ≤10 个各 ≤32 字）'
+export const limitsText = 'Fields failed validation (title 1–120, approach 1–4000, outcome ≤4000, scope 1–200, up to 10 tags of ≤32 characters each).'
 function errorMessage(status: number, code: string): string {
   if (status === 401) return tokenRequired
   if (codeText[code]) return codeText[code]
   if (status === 409) return codeText.version_conflict
-  if (status === 404) return '记忆已不存在，请刷新列表。'
+  if (status === 404) return 'This memory no longer exists. Refresh the list.'
   if (status === 422) return limitsText
-  if (status === 503) return '后台尚未就绪，请稍后重试。'
-  return '请求失败，请稍后重试。'
+  if (status === 503) return 'Backend is not ready yet. Try again later.'
+  return 'Request failed. Try again later.'
 }
 async function request<T>(path: string, parse: (value: unknown) => T, method = 'GET', body?: unknown): Promise<T> {
   const writing = method !== 'GET'
@@ -56,19 +56,19 @@ async function request<T>(path: string, parse: (value: unknown) => T, method = '
     let response: Response
     try {
       response = await fetch(`/backend/api/v1/memory/entries${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: body === undefined ? authHeaders() : { ...authHeaders(), 'Content-Type': 'application/json' }, credentials: 'omit', cache: 'no-store', signal: controller.signal })
-    } catch { throw new MemoryError(writing ? '请求中断，操作结果未知。请刷新列表核对后再重试。' : '无法读取后台数据，请确认后台已启动后重试。', 0, writing) }
+    } catch { throw new MemoryError(writing ? 'Request interrupted; the outcome is unknown. Refresh the list to check before retrying.' : 'Could not read backend data. Make sure the backend is running and retry.', 0, writing) }
     if (!response.ok) {
       let code = ''
       try { const payload: unknown = await response.json(); if (isObject(payload) && isObject(payload.error) && typeof payload.error.code === 'string') code = payload.error.code } catch { /* never render untrusted error text */ }
       const uncertain = writing && response.status >= 500
-      throw new MemoryError(uncertain ? '后台未能确认操作结果。请刷新列表核对后再重试。' : errorMessage(response.status, code), response.status, uncertain)
+      throw new MemoryError(uncertain ? 'The backend did not confirm the outcome. Refresh the list to check before retrying.' : errorMessage(response.status, code), response.status, uncertain)
     }
     try { return parse(response.status === 204 ? null : await response.json()) }
-    catch { throw new MemoryError(writing ? '后台响应无法确认，操作结果未知。请刷新列表核对后再重试。' : '后台响应格式不正确，请重试。', response.status, writing) }
+    catch { throw new MemoryError(writing ? 'The backend response could not be verified; the outcome is unknown. Refresh the list to check before retrying.' : 'Backend response has an unexpected shape. Retry.', response.status, writing) }
   }
   try {
     return await Promise.race([work(), new Promise<never>((_, reject) => {
-      timer = setTimeout(() => { controller.abort(); reject(new MemoryError(writing ? '请求超时，操作结果未知。请刷新列表核对后再重试。' : '读取超时，请重试。', 0, writing)) }, 10000)
+      timer = setTimeout(() => { controller.abort(); reject(new MemoryError(writing ? 'Request timed out; the outcome is unknown. Refresh the list to check before retrying.' : 'Read timed out. Retry.', 0, writing)) }, 10000)
     })])
   } finally { if (timer !== undefined) clearTimeout(timer) }
 }
@@ -92,8 +92,9 @@ export const memoryAPI = {
   edit: (id: string, body: MemoryPatch) => request(`/${encode(id)}`, one, 'PATCH', body),
   remove: (id: string, version: number) => request(`/${encode(id)}?expected_version=${version}`, () => undefined, 'DELETE'),
 }
-export const sourceLabel = (entry: MemoryEntry) => entry.source_client && entry.source_client !== 'user' ? entry.source_client : '用户'
-export const parseTags = (text: string) => [...new Set(text.split(/[,，]/).map(tag => tag.trim()).filter(Boolean))]
+export const sourceLabel = (entry: MemoryEntry) => entry.source_client && entry.source_client !== 'user' ? entry.source_client : 'User'
+// Tags split on the ASCII comma and the full-width comma (U+FF0C) alike, so CJK input keeps working.
+export const parseTags = (text: string) => [...new Set(text.split(/[,\uFF0C]/).map(tag => tag.trim()).filter(Boolean))]
 /** Keeps every loaded list consistent: a changed entry stays in place where it still belongs, joins at the top when new, and leaves lists it no longer matches. */
 export function placeEntry(client: QueryClient, id: string, entry: MemoryEntry | undefined) {
   if (entry) client.setQueryData(memoryKeys.detail(id), entry)

@@ -17,7 +17,7 @@ export function Modal({ open, onOpenChange, title, description, children, classN
     <Dialog.Portal>
       <Dialog.Overlay className="dialog-overlay" />
       <Dialog.Content className={`dialog-content ${className}`} onOpenAutoFocus={() => { returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null }} onCloseAutoFocus={event => { event.preventDefault(); if (returnFocus.current?.isConnected) returnFocus.current.focus() }}>
-        <div className="dialog-heading"><Dialog.Title>{title}</Dialog.Title><Dialog.Close asChild><button type="button" className="icon-button" aria-label={`关闭${title}`} title="关闭"><X size={18} /></button></Dialog.Close></div>
+        <div className="dialog-heading"><Dialog.Title>{title}</Dialog.Title><Dialog.Close asChild><button type="button" className="icon-button" aria-label={`Close ${title}`} title="Close"><X size={18} /></button></Dialog.Close></div>
         <Dialog.Description className="dialog-description">{description}</Dialog.Description>
         {children}
       </Dialog.Content>
@@ -26,7 +26,7 @@ export function Modal({ open, onOpenChange, title, description, children, classN
 }
 
 export function SearchField({ value, onChange, placeholder, label }: { value: string; onChange: (value: string) => void; placeholder: string; label: string }) {
-  return <div className="search-field"><Search size={17} aria-hidden="true" /><input type="search" aria-label={label} value={value} onChange={event => onChange(event.target.value)} placeholder={placeholder} />{value && <IconButton label="清除搜索" onClick={() => onChange('')}><X size={15} /></IconButton>}</div>
+  return <div className="search-field"><Search size={17} aria-hidden="true" /><input type="search" aria-label={label} value={value} onChange={event => onChange(event.target.value)} placeholder={placeholder} />{value && <IconButton label="Clear search" onClick={() => onChange('')}><X size={15} /></IconButton>}</div>
 }
 
 export function EmptyState({ title, detail, icon: Icon = Inbox }: { title: string; detail?: string; icon?: LucideIcon }) {

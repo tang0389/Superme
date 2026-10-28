@@ -1,7 +1,7 @@
 // P8b contract §4: the macOS window (or the user, once) opens the UI at /#token=<value>; the page keeps the value in
 // localStorage and sends it as a Bearer header with every /backend/api/v1 request. /health needs no token.
 const key = 'subergar.token'
-export const tokenRequired = "需要访问令牌：请从 Subergar 窗口菜单'在浏览器中打开'进入，或在地址后加 #token=<数据目录>/config/token 的内容。"
+export const tokenRequired = 'Access token required: open this page from the Subergar window menu (Open in Browser), or append #token=<contents of <data dir>/config/token> to the address.'
 let fallback = ''
 function read(): string {
   try { return localStorage.getItem(key) ?? fallback } catch { return fallback }

@@ -67,12 +67,12 @@ pub fn run() {
 }
 
 fn install_menu(app: &AppHandle) -> tauri::Result<()> {
-    let open = MenuItemBuilder::with_id("open-browser", "在浏览器中打开").build(app)?;
-    let stop = MenuItemBuilder::with_id("stop-backend", "停止后台服务并退出").build(app)?;
+    let open = MenuItemBuilder::with_id("open-browser", "Open in Browser").build(app)?;
+    let stop = MenuItemBuilder::with_id("stop-backend", "Stop Backend and Quit").build(app)?;
     // macOS: the first submenu is the application menu. Its Quit item closes only the window.
     let application = SubmenuBuilder::new(app, "Subergar")
         .about(None).separator().item(&open).item(&stop).separator().quit().build()?;
-    let edit = SubmenuBuilder::new(app, "编辑")
+    let edit = SubmenuBuilder::new(app, "Edit")
         .undo().redo().separator().cut().copy().paste().select_all().build()?;
     let menu = MenuBuilder::new(app).item(&application).item(&edit).build()?;
     app.set_menu(menu)?;
@@ -91,28 +91,28 @@ fn connect(window: &WebviewWindow, shared: &SharedUrl) {
         .filter(|info| backend::healthy(&info.url, &info.instance_id))
         .map(|info| info.url);
     if url.is_none() {
-        show(window, "正在启动 Subergar 后台…");
-        let manual = format!("日志：{}\n可手工执行：\n{}", data_dir.join(backend::LOG_FILE).display(),
+        show(window, "Starting the Subergar backend…");
+        let manual = format!("Log: {}\nRun manually:\n{}", data_dir.join(backend::LOG_FILE).display(),
                              backend::command_line(&root, &data_dir));
         if let Err(message) = backend::spawn_backend(&root, &data_dir) {
-            return show(window, &format!("无法启动后台：{message}\n{manual}"));
+            return show(window, &format!("Could not start the backend: {message}\n{manual}"));
         }
         match backend::wait_for_backend(&data_dir, Instant::now() + STARTUP_TIMEOUT) {
             Ok(ready) => url = Some(ready),
-            Err(_) => return show(window, &format!("后台在 30 秒内没有就绪。\n{manual}")),
+            Err(_) => return show(window, &format!("The backend did not become ready within 30 seconds.\n{manual}")),
         }
     }
     let url = url.expect("resolved above");
     let token = match backend::read_token(&data_dir) {
         Ok(token) => token,
-        Err(message) => return show(window, &format!("无法读取访问令牌。\n{message}")),
+        Err(message) => return show(window, &format!("Could not read the access token.\n{message}")),
     };
     *shared.lock().expect("url lock") = Some((url.clone(), token.clone()));
     match backend::with_token(&url, &token).parse::<Url>() {
         Ok(target) => {
             let _ = window.navigate(target);
         }
-        Err(_) => show(window, "server.json 里的后台地址无效。"),
+        Err(_) => show(window, "The backend address in server.json is invalid."),
     }
 }
 

@@ -22,13 +22,13 @@ describe('P1a review additions frozen from contract 58e390c', () => {
     onlineManager.setOnline(false)
     const view = render(<App />)
     try {
-      expect(screen.queryByText('后台已连接', { exact: true })).not.toBeInTheDocument()
+      expect(screen.queryByText('Backend connected', { exact: true })).not.toBeInTheDocument()
       await waitFor(() => expect(fetchMock).toHaveBeenCalled())
-      expect(screen.queryByText('后台已连接', { exact: true })).not.toBeInTheDocument()
+      expect(screen.queryByText('Backend connected', { exact: true })).not.toBeInTheDocument()
       await act(async () => {
         resolveHealth(healthResponse({ status: 'ok', instance_id: 'p1a-offline-loopback-instance' }))
       })
-      expect(await screen.findByText('后台已连接', { exact: true })).toBeVisible()
+      expect(await screen.findByText('Backend connected', { exact: true })).toBeVisible()
       expect(document.body.textContent).not.toContain('p1a-offline-loopback-instance')
     } finally {
       // Release the deferred boundary before cleanup, including an assertion failure.

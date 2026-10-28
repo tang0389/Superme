@@ -36,20 +36,20 @@ const text = (value: unknown): string => { if (!isObject(value) || typeof value.
 
 // Fixed texts per contract §5: the backend never echoes the path or SKILL.md, and the UI never renders its message.
 const codeText: Record<string, string> = {
-  path_not_found: '路径不存在或不是目录',
-  skill_invalid: 'SKILL.md 头部无效（需要 name 与 description，且 name 等于目录名）',
-  skill_too_large: '技能目录超过体量上限',
-  skill_exists: '同名技能已存在',
-  version_conflict: '配置已更新，请刷新后重试',
+  path_not_found: 'Path does not exist or is not a directory.',
+  skill_invalid: 'Invalid SKILL.md frontmatter (name and description are required, and name must equal the directory name).',
+  skill_too_large: 'The skill directory exceeds the size limit.',
+  skill_exists: 'A skill with this name already exists.',
+  version_conflict: 'Configuration has changed. Refresh and retry.',
 }
 function errorMessage(status: number, code: string): string {
   if (status === 401) return tokenRequired
   if (codeText[code]) return codeText[code]
   if (status === 409) return codeText.version_conflict
-  if (status === 404) return '技能已不存在，请刷新列表。'
-  if (status === 422) return '请求未通过校验，请检查技能目录路径。'
-  if (status === 503) return '后台尚未就绪，请稍后重试。'
-  return '请求失败，请稍后重试。'
+  if (status === 404) return 'This skill no longer exists. Refresh the list.'
+  if (status === 422) return 'Request failed validation. Check the skill directory path.'
+  if (status === 503) return 'Backend is not ready yet. Try again later.'
+  return 'Request failed. Try again later.'
 }
 async function request<T>(path: string, parse: (value: unknown) => T, method = 'GET', body?: unknown): Promise<T> {
   const writing = method !== 'GET'
@@ -59,20 +59,20 @@ async function request<T>(path: string, parse: (value: unknown) => T, method = '
     let response: Response
     try {
       response = await fetch(`/backend/api/v1/skills${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: body === undefined ? authHeaders() : { ...authHeaders(), 'Content-Type': 'application/json' }, credentials: 'omit', cache: 'no-store', signal: controller.signal })
-    } catch { throw new SkillError(writing ? '请求中断，操作结果未知。请刷新列表核对后再重试。' : '无法读取后台数据，请确认后台已启动后重试。', 0, writing) }
+    } catch { throw new SkillError(writing ? 'Request interrupted; the outcome is unknown. Refresh the list to check before retrying.' : 'Could not read backend data. Make sure the backend is running and retry.', 0, writing) }
     if (!response.ok) {
       let code = ''
       try { const payload: unknown = await response.json(); if (isObject(payload) && isObject(payload.error) && typeof payload.error.code === 'string') code = payload.error.code } catch { /* never render untrusted error text */ }
       const uncertain = writing && response.status >= 500
-      throw new SkillError(uncertain ? '后台未能确认操作结果。请刷新列表核对后再重试。' : errorMessage(response.status, code), response.status, uncertain)
+      throw new SkillError(uncertain ? 'The backend did not confirm the outcome. Refresh the list to check before retrying.' : errorMessage(response.status, code), response.status, uncertain)
     }
     try { return parse(response.status === 204 ? null : await response.json()) }
-    catch { throw new SkillError(writing ? '后台响应无法确认，操作结果未知。请刷新列表核对后再重试。' : '后台响应格式不正确，请重试。', response.status, writing) }
+    catch { throw new SkillError(writing ? 'The backend response could not be verified; the outcome is unknown. Refresh the list to check before retrying.' : 'Backend response has an unexpected shape. Retry.', response.status, writing) }
   }
   try {
     // Imports copy a directory in the backend thread pool, so writes get the connection-test budget rather than the read budget.
     return await Promise.race([work(), new Promise<never>((_, reject) => {
-      timer = setTimeout(() => { controller.abort(); reject(new SkillError(writing ? '请求超时，操作结果未知。请刷新列表核对后再重试。' : '读取超时，请重试。', 0, writing)) }, writing ? 35000 : 10000)
+      timer = setTimeout(() => { controller.abort(); reject(new SkillError(writing ? 'Request timed out; the outcome is unknown. Refresh the list to check before retrying.' : 'Read timed out. Retry.', 0, writing)) }, writing ? 35000 : 10000)
     })])
   } finally { if (timer !== undefined) clearTimeout(timer) }
 }
@@ -87,7 +87,7 @@ export const skillsAPI = {
   enabled: (id: string, version: number, enabled: boolean) => request(`/${encode(id)}/enabled`, one, 'PUT', { expected_version: version, enabled }),
   remove: (id: string, version: number) => request(`/${encode(id)}?expected_version=${version}`, () => undefined, 'DELETE'),
 }
-export const skillStatus = (skill: Skill) => skill.status === 'ready' ? '已启用' : '已关闭'
+export const skillStatus = (skill: Skill) => skill.status === 'ready' ? 'Enabled' : 'Disabled'
 export const formatBytes = (bytes: number) => bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${(bytes / 1024).toFixed(1)} KiB` : `${(bytes / 1048576).toFixed(1)} MiB`
 export function useSkills() {
   return useQuery({ queryKey: skillKeys.all, queryFn: skillsAPI.list, networkMode: 'always', retry: false, refetchOnMount: 'always' })

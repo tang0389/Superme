@@ -35,9 +35,9 @@ const guide = (value: unknown): Onboarding => { if (!isOnboarding(value)) throw 
 // Fixed texts: a refusal body is never rendered, the status alone picks the message.
 function errorMessage(status: number): string {
   if (status === 401) return tokenRequired
-  if (status === 404) return '客户端记录已不存在，请刷新。'
-  if (status === 503) return '后台尚未就绪，请稍后重试。'
-  return '请求失败，请稍后重试。'
+  if (status === 404) return 'This client record no longer exists. Refresh.'
+  if (status === 503) return 'Backend is not ready yet. Try again later.'
+  return 'Request failed. Try again later.'
 }
 async function request<T>(path: string, parse: (value: unknown) => T, method = 'GET', body?: unknown): Promise<T> {
   const writing = method !== 'GET'
@@ -47,25 +47,25 @@ async function request<T>(path: string, parse: (value: unknown) => T, method = '
     let response: Response
     try {
       response = await fetch(`/backend/api/v1${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: body === undefined ? authHeaders() : { ...authHeaders(), 'Content-Type': 'application/json' }, credentials: 'omit', cache: 'no-store', signal: controller.signal })
-    } catch { throw new ClientError(writing ? '请求中断，操作结果未知。请刷新列表核对后再重试。' : '无法读取后台数据，请确认后台已启动后重试。', 0, writing) }
+    } catch { throw new ClientError(writing ? 'Request interrupted; the outcome is unknown. Refresh the list to check before retrying.' : 'Could not read backend data. Make sure the backend is running and retry.', 0, writing) }
     if (!response.ok) {
       const uncertain = writing && response.status >= 500
-      throw new ClientError(uncertain ? '后台未能确认操作结果。请刷新列表核对后再重试。' : errorMessage(response.status), response.status, uncertain)
+      throw new ClientError(uncertain ? 'The backend did not confirm the outcome. Refresh the list to check before retrying.' : errorMessage(response.status), response.status, uncertain)
     }
     try { return parse(response.status === 204 ? null : await response.json()) }
-    catch { throw new ClientError(writing ? '后台响应无法确认，操作结果未知。请刷新列表核对后再重试。' : '后台响应格式不正确，请重试。', response.status, writing) }
+    catch { throw new ClientError(writing ? 'The backend response could not be verified; the outcome is unknown. Refresh the list to check before retrying.' : 'Backend response has an unexpected shape. Retry.', response.status, writing) }
   }
   try {
     return await Promise.race([work(), new Promise<never>((_, reject) => {
-      timer = setTimeout(() => { controller.abort(); reject(new ClientError(writing ? '请求超时，操作结果未知。请刷新列表核对后再重试。' : '读取超时，请重试。', 0, writing)) }, 10000)
+      timer = setTimeout(() => { controller.abort(); reject(new ClientError(writing ? 'Request timed out; the outcome is unknown. Refresh the list to check before retrying.' : 'Read timed out. Retry.', 0, writing)) }, 10000)
     })])
   } finally { if (timer !== undefined) clearTimeout(timer) }
 }
 async function download(file: ExportFile): Promise<Blob> {
   let response: Response
-  try { response = await fetch(exportFiles[file].path, { headers: authHeaders(), credentials: 'omit', cache: 'no-store' }) } catch { throw new ClientError('无法读取后台数据，请确认后台已启动后重试。') }
+  try { response = await fetch(exportFiles[file].path, { headers: authHeaders(), credentials: 'omit', cache: 'no-store' }) } catch { throw new ClientError('Could not read backend data. Make sure the backend is running and retry.') }
   if (!response.ok) throw new ClientError(errorMessage(response.status), response.status)
-  try { return await response.blob() } catch { throw new ClientError('后台响应格式不正确，请重试。', response.status) }
+  try { return await response.blob() } catch { throw new ClientError('Backend response has an unexpected shape. Retry.', response.status) }
 }
 
 // Contract §2: the self-reported name is the key and travels URL-encoded in the path.

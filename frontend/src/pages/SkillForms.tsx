@@ -16,15 +16,15 @@ export function SkillForm({ onSaved, onCancel }: { onSaved: (skill: Skill) => vo
   function submit(event: FormEvent) {
     event.preventDefault()
     if (save.isPending || uncertain) return
-    if (!path.trim()) return setValidation('请输入技能目录的绝对路径。')
+    if (!path.trim()) return setValidation('Enter the absolute path of the skill directory.')
     setValidation(''); save.mutate(path.trim())
   }
   // The typed path stays in place after a refusal; only the fixed text for the refusal code is shown.
   return <form className="dialog-form mcp-form" onSubmit={submit} noValidate>
-    <label htmlFor="skill-path">技能目录</label><input id="skill-path" aria-invalid={failed} aria-describedby={failed ? 'skill-form-error' : 'skill-path-help'} value={path} onChange={event => { setPath(event.target.value); setValidation('') }} placeholder="/Users/me/skills/pdf-tools" autoComplete="off" spellCheck={false} />
-    <p id="skill-path-help" className="field-help">复制到本地后台，不会修改原目录。目录内须有 SKILL.md，其头部 name 必须等于目录名。</p>
+    <label htmlFor="skill-path">Skill directory</label><input id="skill-path" aria-invalid={failed} aria-describedby={failed ? 'skill-form-error' : 'skill-path-help'} value={path} onChange={event => { setPath(event.target.value); setValidation('') }} placeholder="/Users/me/skills/pdf-tools" autoComplete="off" spellCheck={false} />
+    <p id="skill-path-help" className="field-help">Copied to the local backend; the original directory is untouched. The directory must contain a SKILL.md whose frontmatter name equals the directory name.</p>
     {failed && <p id="skill-form-error" className="field-error" role="alert">{validation || displayError(save.error)}</p>}
-    {uncertain && <p className="field-help">请关闭对话框，刷新列表核对后再决定是否重新提交。</p>}
-    <div className="dialog-actions"><button type="button" className="button" onClick={onCancel}>取消</button><button type="submit" className="button primary" disabled={save.isPending || uncertain}>{save.isPending ? <LoaderCircle size={15} className="spin" /> : <FolderInput size={15} />}{save.isPending ? '导入中…' : '导入技能'}</button></div>
+    {uncertain && <p className="field-help">Close the dialog and refresh the list to check before deciding whether to resubmit.</p>}
+    <div className="dialog-actions"><button type="button" className="button" onClick={onCancel}>Cancel</button><button type="submit" className="button primary" disabled={save.isPending || uncertain}>{save.isPending ? <LoaderCircle size={15} className="spin" /> : <FolderInput size={15} />}{save.isPending ? 'Importing…' : 'Import skill'}</button></div>
   </form>
 }

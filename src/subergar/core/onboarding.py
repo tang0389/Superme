@@ -108,25 +108,28 @@ async function close() {
 reader.on("close", () => { chain.then(close, close); });
 '''
 
-CHATGPT_README = """Subergar · ChatGPT 桌面端本地插件
+CHATGPT_README = """Subergar - ChatGPT desktop local plugin
 
-1. 把本压缩包解压到你的用户主目录 ~ ，得到 ~/.agents/plugins/marketplace.json 与 ~/.codex/plugins/subergar/ 。
-   若 ~/.agents/plugins/marketplace.json 已存在，把本包里 plugins 的条目合并进去（source.path 相对主目录）。
-2. 重启 ChatGPT 桌面端 → 插件 / 市场 → 本地市场 "Subergar" → 安装 subergar。
-3. 需要本机已安装 Node 18+（插件通过 server/bridge.mjs 把 stdio 转到本机 {mcp_url}）。
-4. 保持 Subergar 后台运行；关闭后台时客户端会看到连接失败。
-5. 本机访问令牌已写在 mcp.json 的 env 里；在 Subergar 里轮换令牌（删除数据目录 config/token 后重启）后需重新导出。
-Subergar 不会写入你的任何客户端配置；重新导出并覆盖同一位置即可更新。
+1. Unzip this archive into your home directory (~). It provides ~/.agents/plugins/marketplace.json and
+   ~/.codex/plugins/subergar/. If ~/.agents/plugins/marketplace.json already exists, merge the "plugins"
+   entry from this archive into it (source.path is relative to the home directory).
+2. Restart the ChatGPT desktop app -> Plugins / Marketplace -> local marketplace "Subergar" -> install subergar.
+3. Node 18+ must be installed (the plugin forwards stdio to the local {mcp_url} through server/bridge.mjs).
+4. Keep the Subergar backend running; when it is stopped the client sees a connection failure.
+5. The local access token is embedded in mcp.json (env). After rotating the token in Subergar (delete
+   config/token in the data directory and restart), export again.
+Subergar never writes to any client configuration; export again and overwrite the same location to update.
 """
 PLUGIN_DIR = ".codex/plugins/subergar/"
 MARKETPLACE_FILE = ".agents/plugins/marketplace.json"
 
-SKILLS_README = """Subergar · 已启用的技能
+SKILLS_README = """Subergar - enabled skills
 
-把本压缩包里的每个目录整体复制到：
-  Claude Code：~/.claude/skills/<目录名>/
-  Codex：      ~/.codex/skills/<目录名>/
-目录名必须保持不变（等于 SKILL.md 头部的 name）。Subergar 不会替你写入这些位置。
+Copy each directory in this archive as a whole to:
+  Claude Code: ~/.claude/skills/<directory name>/
+  Codex:       ~/.codex/skills/<directory name>/
+The directory name must stay unchanged (it equals the name in the SKILL.md header).
+Subergar never writes to any client configuration or skills directory for you.
 """
 
 
@@ -138,7 +141,7 @@ def snippets(url: str, token: str) -> dict:
     bearer = f"Bearer {token}"
     return {
         "codex_toml": f'[mcp_servers.subergar]\nurl = "{url}"\nhttp_headers = {{ Authorization = "{bearer}" }}',
-        "codex_command": f"codex mcp add subergar --url {url}  # 再把片段里的 http_headers 行加进 ~/.codex/config.toml",
+        "codex_command": f"codex mcp add subergar --url {url}  # then add the http_headers line from the snippet to ~/.codex/config.toml",
         "claude_code_command": f'claude mcp add --transport http --scope user subergar {url} --header "Authorization: {bearer}"',
         "claude_code_mcp_json": json.dumps({"mcpServers": {"subergar": {
             "type": "http", "url": url, "headers": {"Authorization": bearer}}}}, indent=2),

@@ -22,15 +22,15 @@ export const resourceKinds: ResourceKind[] = ['MCP', 'Skills', 'API', 'Tools']
 
 export function initialResources(): Resource[] {
   return [
-    { id: 'tool-markdown', name: 'Markdown Formatter', kind: 'Tools', enabled: true, icon: 'code', summary: '文本格式化', detail: '文本处理工具的示例条目。开关不会执行脚本或启动进程。' },
-    { id: 'tool-citation', name: 'Citation Helper', kind: 'Tools', enabled: false, icon: 'search', summary: '引用整理', detail: '引用整理工具的示例条目。此预览不会读取本机资料或调用外部 API。' },
+    { id: 'tool-markdown', name: 'Markdown Formatter', kind: 'Tools', enabled: true, icon: 'code', summary: 'Text formatting', detail: 'A sample entry for a text-processing tool. The switch runs no script and starts no process.' },
+    { id: 'tool-citation', name: 'Citation Helper', kind: 'Tools', enabled: false, icon: 'search', summary: 'Citation cleanup', detail: 'A sample entry for a citation tool. This preview reads no local files and calls no external API.' },
   ]
 }
 
 export function initialLibrary(): LibraryItem[] {
   return [
-    { id: 'library-product', title: 'Subergar 产品笔记', collection: '产品', kind: 'Markdown', body: '一个安静的能力工作区\n\n将资源、资料与记忆放在同一个本地工作区，让不同 Agent 可以使用一致的能力。\n\n资源库\n按 MCP、Skills、API 与 Tools 组织能力。启用选择与实际运行状态分开呈现，细节在需要时打开。\n\n资料与记忆\nLibrary 用于阅读和管理资料；Memory 用于保留需要跨任务使用的信息。两者拥有独立的生命周期。\n\n这是一份用于界面预览的示例资料，不来自本机知识库。' },
-    { id: 'library-design', title: '界面设计原则', collection: '设计', kind: 'Markdown', body: '少一点打扰\n\n优先呈现名称、必要状态与主要操作。描述、配置和诊断在需要时展开。\n\n清楚的反馈\n启用一个示例开关后，立即反映当前选择。实际后台是否可用，由独立的只读健康检查说明。\n\n熟悉的桌面体验\n使用系统字体、舒适的列表间距与一致的键盘焦点。跟随系统明暗，也允许手动选择。' },
-    { id: 'library-reading', title: '研究阅读清单', collection: '研究', kind: '文本', body: '阅读清单\n\n记录值得继续阅读的主题，整理问题与来源，再逐步形成笔记。\n\n· 本地能力管理的交互方式\n· 资料引用与可追溯性\n· 用户对长期记忆的控制\n\n此列表仅用于预览，不包含外部文件或真实个人资料。' },
+    { id: 'library-product', title: 'Subergar product notes', collection: 'Product', kind: 'Markdown', body: 'A quiet workspace for capabilities\n\nResources, library items and memory live in one local workspace, so different Agents can use the same capabilities.\n\nResources\nCapabilities are organized by MCP, Skills, API and Tools. The enabled selection is shown apart from the actual run state, and details open when needed.\n\nLibrary and Memory\nLibrary is for reading and managing material; Memory keeps information needed across tasks. Each has its own lifecycle.\n\nThis is a sample item for the interface preview; it does not come from a local knowledge base.' },
+    { id: 'library-design', title: 'Interface design principles', collection: 'Design', kind: 'Markdown', body: 'Fewer interruptions\n\nShow the name, the necessary state and the main action first. Descriptions, configuration and diagnostics expand when needed.\n\nClear feedback\nA sample switch reflects the current selection at once. Whether the real backend is available is reported by a separate read-only health check.\n\nA familiar desktop feel\nSystem fonts, comfortable list spacing and consistent keyboard focus. Follows the system light and dark setting, with a manual choice as well.' },
+    { id: 'library-reading', title: 'Research reading list', collection: 'Research', kind: 'Text', body: 'Reading list\n\nTopics worth reading further, with questions and sources gathered before they turn into notes.\n\n· Interaction patterns for local capability management\n· Citations and traceability of material\n· User control over long-term memory\n\nThis list is for the preview only and contains no external files or real personal material.' },
   ]
 }
