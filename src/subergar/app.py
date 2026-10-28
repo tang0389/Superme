@@ -26,12 +26,15 @@ from subergar.interfaces.http.ui import BackendPrefix, install_ui
 from subergar.interfaces.mcp import ClientMiddleware, GatewayProvider
 
 
-def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | None = None) -> FastAPI:
+def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | None = None,
+               require_token: bool = True) -> FastAPI:
     """Construct the runtime without taking its instance lock or starting stores.
 
     keyring: a keyring backend instance; the default follows PYTHON_KEYRING_BACKEND.
     transport: an httpx2 transport for API requests; the default is the real network.
     ui_dir: a built Web UI to serve at `/`; None keeps every unknown path a JSON 404.
+    require_token: `/api/*` and `/mcp` need `Authorization: Bearer <data_dir>/config/token`;
+        False is for embedding and tests only (`python -m subergar` never passes it).
     """
 
     runtime = HubRuntime(data_dir)
@@ -80,7 +83,8 @@ def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | N
     app.add_route("/mcp", mcp_http, methods=["GET", "POST", "DELETE", "OPTIONS"])
     if ui_dir is not None:
         install_ui(app, ui_dir)
-    app.add_middleware(ManagementBoundaryMiddleware, runtime_getter=lambda: app.state.runtime)
+    app.add_middleware(ManagementBoundaryMiddleware, runtime_getter=lambda: app.state.runtime,
+                       require_token=require_token)
     app.add_middleware(BackendPrefix)
 
     @app.exception_handler(HubError)

@@ -2,20 +2,37 @@ import { useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Check, Copy, Download, LoaderCircle, Plug, RefreshCw, Trash2 } from 'lucide-react'
 import { EmptyState } from '../components'
-import { ClientError, clientKeys, clientsAPI, exportFiles, useClientMutation, useClients, useOnboarding, type Client, type Onboarding } from '../api/clients'
+import { ClientError, clientKeys, clientsAPI, exportFiles, useClientMutation, useClients, useOnboarding, type Client, type ExportFile, type Onboarding } from '../api/clients'
 import { displayError } from '../api/mcp'
 
 // Contract §4: every export is a download or a snippet plus 2–4 steps; the software never writes a client's configuration.
-const downloads = [
-  { title: 'Claude Desktop 扩展', label: '.mcpb', href: exportFiles.mcpb, steps: ['下载 .mcpb 文件', '双击 .mcpb，在 Claude Desktop 中确认安装', '需要 Node 18+（Claude Desktop 自带）'] },
-  { title: 'ChatGPT 本地插件', label: 'zip', href: exportFiles.chatgpt, steps: ['下载 zip', '解压到用户主目录 ~（得到 .agents/plugins/marketplace.json 与 .codex/plugins/subergar/；已有 marketplace.json 则合并 plugins 条目）', '重启 ChatGPT 桌面端后在本地市场安装', '需要本机 Node 18+'] },
-  { title: 'Skills', label: 'zip', href: exportFiles.skills, steps: ['下载 zip', '解压并复制到 ~/.claude/skills/ 或 ~/.codex/skills/'] },
+const downloads: Array<{ title: string; label: string; file: ExportFile; steps: string[] }> = [
+  { title: 'Claude Desktop 扩展', label: '.mcpb', file: 'mcpb', steps: ['下载 .mcpb 文件', '双击 .mcpb，在 Claude Desktop 中确认安装', '需要 Node 18+（Claude Desktop 自带）'] },
+  { title: 'ChatGPT 本地插件', label: 'zip', file: 'chatgpt', steps: ['下载 zip', '解压到用户主目录 ~（得到 .agents/plugins/marketplace.json 与 .codex/plugins/subergar/；已有 marketplace.json 则合并 plugins 条目）', '重启 ChatGPT 桌面端后在本地市场安装', '需要本机 Node 18+'] },
+  { title: 'Skills', label: 'zip', file: 'skills', steps: ['下载 zip', '解压并复制到 ~/.claude/skills/ 或 ~/.codex/skills/'] },
 ]
 const snippets = (guide: Onboarding) => [
   { title: 'Codex 片段', text: `${guide.snippets.codex_toml}\n\n${guide.snippets.codex_command}`, steps: ['把 TOML 片段加入 ~/.codex/config.toml', '或在终端运行 codex mcp add 命令（二选一）', '重新打开 Codex 后即可使用'] },
   { title: 'Claude Code', text: `${guide.snippets.claude_code_command}\n\n${guide.snippets.claude_code_mcp_json}`, steps: ['在终端运行 claude mcp add 命令', '或把 JSON 放入项目根目录的 .mcp.json（二选一）', '重新打开 Claude Code 后即可使用'] },
 ]
 const Steps = ({ steps }: { steps: string[] }) => <ol className="export-steps">{steps.map(step => <li key={step}>{step}</li>)}</ol>
+
+// P8b: the archive travels with the token, so the button fetches it and hands the browser a Blob under the fixed filename.
+function Archive({ title, label, file, steps }: (typeof downloads)[number]) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function save() {
+    setBusy(true); setError('')
+    try {
+      const url = URL.createObjectURL(await clientsAPI.download(file))
+      const anchor = Object.assign(document.createElement('a'), { href: url, download: exportFiles[file].filename })
+      document.body.append(anchor); anchor.click(); anchor.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (failure) { setError(displayError(failure)) }
+    setBusy(false)
+  }
+  return <div className="export-item"><div className="tools-heading"><h3>{title}</h3><button type="button" className="button compact" aria-label={`下载 ${title}（${label}）`} disabled={busy} onClick={() => { void save() }}>{busy ? <LoaderCircle size={13} className="spin" /> : <Download size={13} />}下载 {label}</button></div>{error && <p className="field-error" role="alert">{error}</p>}<Steps steps={steps} /></div>
+}
 
 function Snippet({ title, text, steps }: { title: string; text: string; steps: string[] }) {
   const block = useRef<HTMLPreElement>(null)
@@ -62,7 +79,7 @@ export default function ConnectionsPage() {
       {guide.isPending ? <div className="mcp-loading" role="status"><LoaderCircle size={17} className="spin" />正在读取导出信息…</div> : guide.isError ? <div className="mcp-load-error"><p role="alert">{displayError(guide.error)}</p>{retry(guide)}</div> : <>
         <div className="detail-facts"><div><span>本机 MCP 地址</span><strong>{guide.data.mcp_url}</strong></div><div><span>随导出附带</span><strong>已启用技能 {guide.data.skills.length} 个</strong></div><div><span>导出版本</span><strong>{guide.data.version}</strong></div></div>
         <div className="export-grid">
-          {downloads.map(item => <div className="export-item" key={item.href}><div className="tools-heading"><h3>{item.title}</h3><a className="button compact" href={item.href} download aria-label={`下载 ${item.title}（${item.label}）`}><Download size={13} />下载 {item.label}</a></div><Steps steps={item.steps} /></div>)}
+          {downloads.map(item => <Archive key={item.file} {...item} />)}
           {snippets(guide.data).map(item => <Snippet key={item.title} {...item} />)}
         </div>
       </>}

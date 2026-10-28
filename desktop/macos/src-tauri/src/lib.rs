@@ -3,25 +3,45 @@
 
 pub mod backend;
 
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
+use tauri::webview::DownloadEvent;
 use tauri::{AppHandle, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
 
-type SharedUrl = Arc<Mutex<Option<String>>>;
+/// Backend address and access token once the backend is reachable.
+type SharedUrl = Arc<Mutex<Option<(String, String)>>>;
 
 pub fn run() {
     let shared: SharedUrl = Arc::new(Mutex::new(None));
     let menu_url = shared.clone();
     tauri::Builder::default()
         .setup(move |app| {
+            // WKWebView cancels downloads unless a handler exists. wry already proposes
+            // ~/Downloads/<suggested name> (deduplicated); accept it and reveal the file in Finder (library call).
+            let last_download: Arc<Mutex<Option<PathBuf>>> = Arc::new(Mutex::new(None));
             let window = WebviewWindowBuilder::new(app.handle(), "main", WebviewUrl::App("index.html".into()))
                 .title("Subergar")
                 .inner_size(1180.0, 760.0)
                 .min_inner_size(900.0, 600.0)
+                .on_download(move |_, event| {
+                    match event {
+                        DownloadEvent::Requested { destination, .. } => {
+                            *last_download.lock().expect("download lock") = Some(destination.clone());
+                        }
+                        DownloadEvent::Finished { success: true, .. } => {
+                            if let Some(path) = last_download.lock().expect("download lock").take() {
+                                reveal_in_finder(&path);
+                            }
+                        }
+                        _ => {}
+                    }
+                    true
+                })
                 .build()?;
             install_menu(app.handle())?;
             let worker = shared.clone();
@@ -30,13 +50,13 @@ pub fn run() {
         })
         .on_menu_event(move |app, event| match event.id().0.as_str() {
             "open-browser" => {
-                if let Some(url) = current(&menu_url) {
-                    let _ = std::process::Command::new("/usr/bin/open").arg(url).spawn();
+                if let Some((url, token)) = current(&menu_url) {
+                    open_in_browser(&backend::with_token(&url, &token));
                 }
             }
             "stop-backend" => {
-                if let Some(url) = current(&menu_url) {
-                    backend::request_shutdown(&url);
+                if let Some((url, token)) = current(&menu_url) {
+                    backend::request_shutdown(&url, &token);
                 }
                 app.exit(0);
             }
@@ -83,8 +103,12 @@ fn connect(window: &WebviewWindow, shared: &SharedUrl) {
         }
     }
     let url = url.expect("resolved above");
-    *shared.lock().expect("url lock") = Some(url.clone());
-    match url.parse::<Url>() {
+    let token = match backend::read_token(&data_dir) {
+        Ok(token) => token,
+        Err(message) => return show(window, &format!("无法读取访问令牌。\n{message}")),
+    };
+    *shared.lock().expect("url lock") = Some((url.clone(), token.clone()));
+    match backend::with_token(&url, &token).parse::<Url>() {
         Ok(target) => {
             let _ = window.navigate(target);
         }
@@ -92,11 +116,28 @@ fn connect(window: &WebviewWindow, shared: &SharedUrl) {
     }
 }
 
+/// Default browser via NSWorkspace: no subprocess, so the token-bearing URL never appears in argv.
+fn open_in_browser(url: &str) {
+    use objc2_app_kit::NSWorkspace;
+    use objc2_foundation::{NSString, NSURL};
+    if let Some(target) = NSURL::URLWithString(&NSString::from_str(url)) {
+        NSWorkspace::sharedWorkspace().openURL(&target);
+    }
+}
+
+/// Finder reveal via NSWorkspace (library call, no subprocess).
+fn reveal_in_finder(path: &std::path::Path) {
+    use objc2_app_kit::NSWorkspace;
+    use objc2_foundation::NSString;
+    let full = NSString::from_str(&path.display().to_string());
+    NSWorkspace::sharedWorkspace().selectFile_inFileViewerRootedAtPath(Some(&full), &NSString::from_str(""));
+}
+
 fn show(window: &WebviewWindow, message: &str) {
     let text = serde_json::to_string(message).unwrap_or_default();
     let _ = window.eval(format!("window.subergarStatus && window.subergarStatus({text})"));
 }
 
-fn current(shared: &SharedUrl) -> Option<String> {
+fn current(shared: &SharedUrl) -> Option<(String, String)> {
     shared.lock().ok().and_then(|guard| guard.clone())
 }

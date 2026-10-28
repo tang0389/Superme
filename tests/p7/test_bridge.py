@@ -28,14 +28,18 @@ async def session(app_factory, data_dir, sandbox):
     node = shutil.which('node')
     if node is None:
         pytest.skip('node runtime not found on PATH: the bridge loopback cannot run')
-    async with serve(app_factory(data_dir)) as url:
-        async with httpx.AsyncClient(base_url=url, trust_env=False, timeout=15) as admin:
+    app = app_factory(data_dir, require_token=True)  # P8b: the real hub requires the token; the bridge gets it from the manifest
+    async with serve(app) as url:
+        headers = {'Authorization': f'Bearer {app.state.runtime.token}'}
+        async with httpx.AsyncClient(base_url=url, trust_env=False, timeout=15, headers=headers) as admin:
             response = await admin.get(f'{ONBOARDING}/claude-desktop.mcpb')
             assert response.status_code == 200, response.text
+            archive = Archive(response.content)
             script = sandbox / 'bridge/bridge.mjs'
             script.parent.mkdir()
-            script.write_bytes(Archive(response.content).read('server/bridge.mjs'))
-            env = {'PATH': os.environ['PATH'], 'TMPDIR': str(sandbox / 'temp')}  # no HOME, no secrets: the script needs neither
+            script.write_bytes(archive.read('server/bridge.mjs'))
+            env = {'PATH': os.environ['PATH'], 'TMPDIR': str(sandbox / 'temp'),  # no HOME: the script needs neither
+                   **json.loads(archive.read('manifest.json'))['server']['mcp_config']['env']}  # SUBERGAR_TOKEN, as Claude Desktop would set it
             process = await asyncio.create_subprocess_exec(node, str(script), f'{url}/mcp', stdin=PIPE, stdout=PIPE, stderr=PIPE, env=env, cwd=str(script.parent))
             replies = []
             try:

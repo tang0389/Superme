@@ -56,7 +56,7 @@ def ui_dir(sandbox):
 @pytest.fixture
 def app_factory():
     from subergar.app import create_app
-    return lambda path, **kwargs: create_app(data_dir=inside(path), **kwargs)
+    return lambda path, **kwargs: create_app(data_dir=inside(path), **{'require_token': False, **kwargs})
 
 @pytest.fixture
 def open_client(app_factory, data_dir):

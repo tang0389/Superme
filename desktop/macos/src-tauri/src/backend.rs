@@ -15,6 +15,7 @@ pub const PYTHON3: &str = env!("SUBERGAR_DESKTOP_PYTHON3");
 pub const UV: &str = env!("SUBERGAR_DESKTOP_UV");
 pub const DEFAULT_DATA_DIR: &str = ".local/backend/state/desktop";
 pub const LOG_FILE: &str = "logs/desktop-backend.log";
+pub const TOKEN_FILE: &str = "config/token";
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -39,6 +40,23 @@ pub fn data_dir(env_value: Option<&str>, repo_root: &Path) -> Result<PathBuf, St
 
 pub fn server_file(data_dir: &Path) -> PathBuf {
     data_dir.join("server.json")
+}
+
+/// The local access token the backend created: 64 hex characters, surrounding whitespace ignored.
+pub fn read_token(data_dir: &Path) -> Result<String, String> {
+    let path = data_dir.join(TOKEN_FILE);
+    let text = std::fs::read_to_string(&path).map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+    let token = text.trim();
+    if token.len() == 64 && token.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        Ok(token.to_string())
+    } else {
+        Err(format!("{} does not contain a valid token", path.display()))
+    }
+}
+
+/// The page address carrying the token in the fragment; the UI stores it and sends it as a header.
+pub fn with_token(url: &str, token: &str) -> String {
+    format!("{}/#token={token}", url.trim_end_matches('/'))
 }
 
 pub fn parse_server_file(text: &str) -> Option<ServerInfo> {
@@ -94,14 +112,15 @@ fn authority(url: &str) -> Option<&str> {
 }
 
 /// One loopback HTTP/1.1 exchange without a client library: status code and body.
-pub fn http_request(method: &str, url: &str, path: &str, timeout: Duration) -> Result<(u16, String), String> {
+pub fn http_request(method: &str, url: &str, path: &str, timeout: Duration, token: Option<&str>) -> Result<(u16, String), String> {
     let authority = authority(url).ok_or("backend url is not http://host:port")?;
     let address = authority.to_socket_addrs().map_err(|error| error.to_string())?
         .next().ok_or("backend host does not resolve")?;
     let mut stream = TcpStream::connect_timeout(&address, timeout).map_err(|error| error.to_string())?;
     stream.set_read_timeout(Some(timeout)).and_then(|_| stream.set_write_timeout(Some(timeout)))
         .map_err(|error| error.to_string())?;
-    write!(stream, "{method} {path} HTTP/1.1\r\nHost: {authority}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
+    let auth = token.map(|value| format!("Authorization: Bearer {value}\r\n")).unwrap_or_default();
+    write!(stream, "{method} {path} HTTP/1.1\r\nHost: {authority}\r\nConnection: close\r\nContent-Length: 0\r\n{auth}\r\n")
         .map_err(|error| error.to_string())?;
     let mut raw = Vec::new();
     stream.read_to_end(&mut raw).map_err(|error| error.to_string())?;
@@ -113,7 +132,7 @@ pub fn http_request(method: &str, url: &str, path: &str, timeout: Duration) -> R
 
 /// True only when `/health` answers 200 with the expected instance id.
 pub fn healthy(url: &str, instance_id: &str) -> bool {
-    match http_request("GET", url, "/health", PROBE_TIMEOUT) {
+    match http_request("GET", url, "/health", PROBE_TIMEOUT, None) {
         Ok((200, body)) => serde_json::from_str::<serde_json::Value>(&body).ok()
             .and_then(|value| value.get("instance_id")?.as_str().map(|id| id == instance_id))
             .unwrap_or(false),
@@ -122,8 +141,8 @@ pub fn healthy(url: &str, instance_id: &str) -> bool {
 }
 
 /// Ask the backend to stop; true when it accepted (202).
-pub fn request_shutdown(url: &str) -> bool {
-    matches!(http_request("POST", url, "/api/v1/shutdown", PROBE_TIMEOUT), Ok((202, _)))
+pub fn request_shutdown(url: &str, token: &str) -> bool {
+    matches!(http_request("POST", url, "/api/v1/shutdown", PROBE_TIMEOUT, Some(token)), Ok((202, _)))
 }
 
 /// Poll server.json and /health until the backend is healthy or the deadline passes.

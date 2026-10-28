@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { MCPError } from './mcp'
+import { authHeaders, tokenRequired } from './token'
 
 export interface Credential { id: string; name: string; created_at: string; updated_at: string }
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
@@ -71,6 +72,7 @@ export function safeTestError(error: { code: string; message: string } | null): 
   return (codeText[error.code] ?? '最近一次端点测试失败，请检查配置后重试。') + (status ? `（HTTP ${status}）` : '')
 }
 function errorMessage(status: number, code: string, testing: boolean): string {
+  if (status === 401) return tokenRequired
   if (codeText[code]) return codeText[code]
   if (status === 409) return codeText.version_conflict
   if (status === 404) return '记录已不存在，请刷新列表。'
@@ -86,7 +88,7 @@ async function request<T>(path: string, parse: (value: unknown) => T, method = '
   const work = async () => {
     let response: Response
     try {
-      response = await fetch(`/backend/api/v1${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: body === undefined ? undefined : { 'Content-Type': 'application/json' }, credentials: 'omit', cache: 'no-store', signal: controller.signal })
+      response = await fetch(`/backend/api/v1${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: body === undefined ? authHeaders() : { ...authHeaders(), 'Content-Type': 'application/json' }, credentials: 'omit', cache: 'no-store', signal: controller.signal })
     } catch { throw new APIError(writing ? '请求中断，操作结果未知。请刷新列表核对后再重试。' : '无法读取后台数据，请确认后台已启动后重试。', 0, writing) }
     if (!response.ok) {
       let code = '', message = ''

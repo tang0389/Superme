@@ -1,0 +1,38 @@
+"""Contract §3/§5: both bridge packages carry the token in env.SUBERGAR_TOKEN (never in args) and the four snippets carry this data_dir's token exactly
+as written; the token appears nowhere else in the exports or the logs, and another data_dir exports its own token."""
+from __future__ import annotations
+
+import json
+
+from .conftest import MCP_URL, ONBOARDING, bearer, download, log_text, token_of
+
+FIELDS = {'mcp_url', 'version', 'node_required', 'skills', 'snippets'}
+CARRIERS = {'manifest.json', '.codex/plugins/subergar/mcp.json'}
+
+def exports(active, data_dir):
+    """GET onboarding and the three downloads with this data_dir's token; returns (token, snippets, {filename: ZipFile})."""
+    token = token_of(data_dir)
+    response = active.get(ONBOARDING, headers=bearer(token))
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert set(body) == FIELDS and body['mcp_url'] == MCP_URL, body  # §3: the onboarding fields are unchanged
+    archives = {name: download(active, name, bearer(token)) for name in ('claude-desktop.mcpb', 'chatgpt-plugin.zip', 'skills.zip')}
+    member = lambda archive, name: json.loads(archives[archive].read(name))
+    manifest, plugin = member('claude-desktop.mcpb', 'manifest.json')['server']['mcp_config'], member('chatgpt-plugin.zip', '.codex/plugins/subergar/mcp.json')['mcpServers']['subergar']
+    assert manifest['args'] == ['${__dirname}/server/bridge.mjs', MCP_URL] and manifest['env'] == {'SUBERGAR_TOKEN': token}
+    assert plugin['args'] == ['${PLUGIN_ROOT}/server/bridge.mjs', MCP_URL] and plugin['env'] == {'SUBERGAR_TOKEN': token}
+    return token, body['snippets'], archives
+
+def test_exports_and_snippets_embed_this_data_dir_token(client, data_dir, sandbox, start):
+    token, snippets, archives = exports(client, data_dir)
+    assert snippets['codex_toml'] == f'[mcp_servers.subergar]\nurl = "{MCP_URL}"\nhttp_headers = {{ Authorization = "Bearer {token}" }}'
+    assert snippets['codex_command'] == f'codex mcp add subergar --url {MCP_URL}  # 再把片段里的 http_headers 行加进 ~/.codex/config.toml'
+    assert snippets['claude_code_command'] == f'claude mcp add --transport http --scope user subergar {MCP_URL} --header "Authorization: Bearer {token}"'
+    assert json.loads(snippets['claude_code_mcp_json']) == {'mcpServers': {'subergar': {'type': 'http', 'url': MCP_URL, 'headers': {'Authorization': f'Bearer {token}'}}}}
+    for archive in archives.values():  # the bridge takes the token from env: no member other than the two configs carries it
+        for name in archive.namelist():
+            assert (token.encode() in archive.read(name)) is (name in CARRIERS), name
+    assert token not in log_text(data_dir)
+    other = sandbox / 'other'  # a second data_dir has its own token and its exports carry that one, never a token from elsewhere
+    with start(other) as alternate:
+        assert exports(alternate, other)[0] != token

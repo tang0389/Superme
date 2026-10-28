@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../src/App'
 import { mcpUrl, navigate, onboarding } from './contract-helpers'
-import { clientsRoot, dto, expectNoContractViolations, expectNoServerText, mockClients, onboardingRoot } from './p7-clients-fixture'
+import { clientsRoot, dto, expectNoContractViolations, expectNoServerText, mockClients } from './p7-clients-fixture'
 
 beforeEach(() => window.history.replaceState({}, '', '/connections'))
 afterEach(expectNoContractViolations)
@@ -47,18 +47,15 @@ describe('P7 frozen connections page with strict HTTP/DTO fixtures', () => {
     expect(fixture.state.clients).toHaveLength(0)
   })
 
-  it('shows the MCP address, the enabled skill count, three download anchors and two copyable snippets without fetching any archive', async () => {
+  it('shows the MCP address, the enabled skill count, three download buttons and two copyable snippets without fetching any archive', async () => {
     const fixture = mockClients({ skills: ['pdf-tools', 'notes'] })
     const user = userEvent.setup()
     render(<App />)
     expect(await exports().findByText(mcpUrl, { exact: true })).toBeVisible()
     expect(exports().getByText('已启用技能 2 个', { exact: true })).toBeVisible()
     expect(exports().getByText(/软件不会写入任何客户端配置，只提供下载与步骤/)).toBeVisible()
-    for (const [name, file] of [['下载 Claude Desktop 扩展（.mcpb）', 'claude-desktop.mcpb'], ['下载 ChatGPT 本地插件（zip）', 'chatgpt-plugin.zip'], ['下载 Skills（zip）', 'skills.zip']]) {
-      const link = exports().getByRole('link', { name })
-      expect(link).toHaveAttribute('href', `${onboardingRoot}/${file}`)
-      expect(link).toHaveAttribute('download')
-    }
+    // P8b: the archives are fetched with the token on click, so the exports are buttons and nothing is fetched until one is pressed.
+    for (const name of ['下载 Claude Desktop 扩展（.mcpb）', '下载 ChatGPT 本地插件（zip）', '下载 Skills（zip）']) expect(exports().getByRole('button', { name })).toBeEnabled()
     for (const step of [/双击 \.mcpb/, /Node 18\+（Claude Desktop 自带）/, /解压到用户主目录 ~（得到 \.agents\/plugins\/marketplace\.json 与 \.codex\/plugins\/subergar\/；已有 marketplace\.json 则合并 plugins 条目）/, /本地市场安装/, /~\/\.claude\/skills\/ 或 ~\/\.codex\/skills\//, /~\/\.codex\/config\.toml/, /放入项目根目录的 \.mcp\.json/]) expect(exports().getByText(step)).toBeVisible()
     const guide = onboarding()
     const write = vi.spyOn(navigator.clipboard, 'writeText')

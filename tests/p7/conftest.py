@@ -42,7 +42,7 @@ def data_dir(sandbox):
 @pytest.fixture
 def app_factory():
     from subergar.app import create_app
-    return lambda path: create_app(data_dir=inside(path))
+    return lambda path, **kwargs: create_app(data_dir=inside(path), **{'require_token': False, **kwargs})
 
 @pytest.fixture
 def client(app_factory, data_dir):

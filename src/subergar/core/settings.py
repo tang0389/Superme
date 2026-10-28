@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import re
+import secrets
 from typing import Literal
 
 import yaml
@@ -65,3 +67,29 @@ def load_settings(paths: RuntimePaths) -> StartupSettings:
         raise
     except (OSError, ValueError, TypeError, yaml.YAMLError, ValidationError):
         raise HubError("invalid_settings", "Startup settings are invalid.", 400) from None
+
+
+_TOKEN = re.compile(r"[0-9a-f]{64}\Z")
+
+
+def load_token(paths: RuntimePaths) -> str:
+    """The local access token: created once per data directory (0600); rotate by deleting the file."""
+    try:
+        if not paths.token.exists():
+            fd = paths.open_file(paths.token, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+            token = secrets.token_hex(32)
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                stream.write(token + "\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            return token
+        fd = paths.open_file(paths.token, os.O_RDONLY)
+        with os.fdopen(fd, "r", encoding="utf-8") as stream:
+            token = stream.read(4096).strip()
+        if not _TOKEN.fullmatch(token):
+            raise ValueError("Invalid token")
+        return token
+    except HubError:
+        raise
+    except (OSError, ValueError):
+        raise HubError("invalid_token_file", "Access token file is invalid.", 400) from None

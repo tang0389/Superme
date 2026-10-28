@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { authHeaders, tokenRequired } from './token'
 
 export type MCPConfig = { transport: 'stdio'; command: string; args: string[]; cwd?: string } | { transport: 'streamable-http'; url: string }
 export interface MCPTool {
@@ -65,7 +66,8 @@ function errorMessage(status: number, testing: boolean, code: string): string {
   if (status === 409) return '配置已更新，请刷新后重试'
   if (status === 404) return '服务已不存在，请刷新服务列表。'
   if (status === 422) return '配置未通过校验，请检查名称、连接信息和支持的字段。'
-  if (status === 401 || status === 403) return '连接被拒绝，请检查访问权限。本阶段不支持认证连接。'
+  if (status === 401) return tokenRequired
+  if (status === 403) return '连接被拒绝，请检查访问权限。本阶段不支持认证连接。'
   if (status === 502 && testing) return '连接测试失败，请检查配置后重试。'
   if (status === 504 && testing) return '连接测试超时，请检查配置后重试。'
   if (status === 503) return '后台尚未就绪，请稍后重试。'
@@ -78,7 +80,7 @@ async function request<T>(path: string, parse: (value: unknown) => T, method = '
   const work = async () => {
     let response: Response
     try {
-      response = await fetch(`${base}${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: body === undefined ? undefined : { 'Content-Type': 'application/json' }, credentials: 'omit', cache: 'no-store', signal: controller.signal })
+      response = await fetch(`${base}${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: body === undefined ? authHeaders() : { ...authHeaders(), 'Content-Type': 'application/json' }, credentials: 'omit', cache: 'no-store', signal: controller.signal })
     } catch { throw new MCPError(writing ? '请求中断，操作结果未知。请刷新服务列表核对后再重试。' : '无法读取 MCP 服务，请确认后台已启动后重试。', 0, writing) }
     if (!response.ok) {
       let code = ''

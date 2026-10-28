@@ -79,12 +79,12 @@ finally:
     assert child.process.wait(timeout=8) == 0
 
 
-def local_http(opener, base, path, *, payload=None):
+def local_http(opener, base, path, *, payload=None, token=None):
     data = None if payload is None else json.dumps(payload).encode("utf-8")
-    request = urllib.request.Request(
-        base + path, data=data,
-        headers={} if data is None else {"Content-Type": "application/json"},
-    )
+    headers = {} if data is None else {"Content-Type": "application/json"}
+    if token:  # P8b: /api/* requires the data directory's access token
+        headers["Authorization"] = f"Bearer {token}"
+    request = urllib.request.Request(base + path, data=data, headers=headers)
     with opener.open(request, timeout=2) as response:
         return response.status, json.load(response), dict(response.headers)
 
@@ -123,9 +123,10 @@ def test_real_uvicorn_cli_start_stop_restart_and_port_override(data_dir, childre
         pytest.fail("CLI did not become ready on the selected loopback port")
 
     first, ready = start()
+    token = (data_dir / "config/token").read_text(encoding="utf-8").strip()
     status, item, headers = local_http(
         opener, base, "/api/v1/resources",
-        payload={"type": "api", "name": "TCP durable fixture", "capabilities": ["embed"]},
+        payload={"type": "api", "name": "TCP durable fixture", "capabilities": ["embed"]}, token=token,
     )
     assert status == 201
     assert any(key.lower() == "x-request-id" for key in headers)
@@ -140,7 +141,7 @@ def test_real_uvicorn_cli_start_stop_restart_and_port_override(data_dir, childre
     assert settings_path.read_bytes() == original
     second, restarted = start()
     assert restarted["instance_id"] != ready["instance_id"]
-    status, found, _ = local_http(opener, base, f"/api/v1/resources/{item['id']}")
+    status, found, _ = local_http(opener, base, f"/api/v1/resources/{item['id']}", token=token)
     assert status == 200
     assert found == item
     second.process.terminate()

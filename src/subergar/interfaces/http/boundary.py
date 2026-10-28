@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import hmac
 from pathlib import Path
 import re
 import time
@@ -18,7 +19,7 @@ _AUTHORITY = re.compile(r"(localhost|127\.0\.0\.1|\[::1\])(?::([0-9]{1,5}))?", r
 _ORIGIN = re.compile(r"(https?)://(localhost|127\.0\.0\.1|\[::1\])(?::([0-9]{1,5}))?", re.I)
 _METHODS = frozenset({"GET", "HEAD", "POST", "PATCH", "DELETE", "PUT", "OPTIONS"})
 _CORS_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE"})
-_CORS_HEADERS = frozenset({"content-type"})
+_CORS_HEADERS = frozenset({"content-type", "authorization"})
 
 
 def error_response(code: str, message: str, request_id: str, status_code: int):
@@ -50,6 +51,17 @@ def _allowed_origin(origin: str, host: tuple[str, int], scheme: str) -> bool:
     )
 
 
+def _authorized(values: list[bytes], token: str) -> bool:
+    """Exactly one `Authorization: Bearer <token>` header, compared in constant time."""
+    if len(values) != 1:
+        return False
+    try:
+        scheme, _, candidate = values[0].decode("ascii").strip().partition(" ")
+    except UnicodeDecodeError:
+        return False
+    return scheme.lower() == "bearer" and hmac.compare_digest(candidate.strip().encode(), token.encode())
+
+
 def diagnostic_fields(exc: BaseException) -> dict[str, Any]:
     """Keep code locations, excluding exception text, source, and local values."""
     stack = []
@@ -72,9 +84,10 @@ async def safe_log(runtime: Any, event: str, **fields: Any) -> None:
 
 
 class ManagementBoundaryMiddleware:
-    def __init__(self, app: ASGIApp, runtime_getter: Callable[[], Any]):
+    def __init__(self, app: ASGIApp, runtime_getter: Callable[[], Any], require_token: bool = True):
         self.app = app
         self.runtime_getter = runtime_getter
+        self.require_token = require_token
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -169,12 +182,26 @@ class ManagementBoundaryMiddleware:
                     status_code=204,
                     headers={
                         "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE",
-                        "Access-Control-Allow-Headers": "Content-Type",
+                        "Access-Control-Allow-Headers": "Content-Type, Authorization",
                     },
                 )(scope, receive, correlated_send)
                 return
 
-            if scope.get("path") in {"/mcp", "/mcp/"} and not self.runtime_getter().started:
+            path = scope.get("path", "")
+            if self.require_token and (path.startswith("/api/") or path in {"/mcp", "/mcp/"}):
+                token = getattr(self.runtime_getter(), "token", None)
+                if token is None:
+                    await error_response("not_ready", "Backend is not ready.", request_id, 503)(
+                        scope, receive, correlated_send
+                    )
+                    return
+                if not _authorized(headers.get(b"authorization", []), token):
+                    response = error_response("unauthorized", "Access token is required.", request_id, 401)
+                    response.headers["WWW-Authenticate"] = "Bearer"
+                    await response(scope, receive, correlated_send)
+                    return
+
+            if path in {"/mcp", "/mcp/"} and not self.runtime_getter().started:
                 await error_response("not_ready", "Backend is not ready.", request_id, 503)(
                     scope, receive, correlated_send
                 )

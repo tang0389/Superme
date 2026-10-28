@@ -11,7 +11,7 @@ from .locking import InstanceLock
 from .logging import StructuredLogger
 from .paths import RuntimePaths
 from .registry import ResourceRegistry
-from .settings import StartupSettings, load_settings
+from .settings import StartupSettings, load_settings, load_token
 from .store import SQLiteStore
 
 
@@ -21,6 +21,7 @@ class HubRuntime:
         self.started = False
         self.schema_version: int | None = None
         self.settings = StartupSettings()
+        self.token: str | None = None
         self.paths = RuntimePaths.from_data_dir(data_dir)
         self._lock = InstanceLock(self.paths)
         self._store: SQLiteStore | None = None
@@ -42,6 +43,7 @@ class HubRuntime:
                 self.paths.prepare()
                 self._lock.acquire()
                 self.settings = load_settings(self.paths)
+                self.token = load_token(self.paths)
                 self._store = SQLiteStore(self.paths)
                 self.schema_version = self._store.migrate()
                 self._logger = StructuredLogger(self.paths, self.instance_id, self.settings.log_level)
@@ -61,6 +63,7 @@ class HubRuntime:
     def _cleanup(self) -> None:
         self.started = False
         self.schema_version = None
+        self.token = None
         self._registry = None
         logger, self._logger = self._logger, None
         store, self._store = self._store, None

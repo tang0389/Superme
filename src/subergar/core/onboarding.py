@@ -16,14 +16,17 @@ MCP_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"
 
 BRIDGE_MJS = r'''#!/usr/bin/env node
 // Subergar stdio bridge: forwards newline-delimited JSON-RPC from stdin to the local
-// Streamable HTTP endpoint given as the first argument. Node 18+, no dependencies, no credentials.
+// Streamable HTTP endpoint given as the first argument; the local access token comes from the
+// SUBERGAR_TOKEN environment variable (never an argument: other accounts can list arguments).
 import { createInterface } from "node:readline";
 
 const url = process.argv[2];
+const token = process.env.SUBERGAR_TOKEN || "";
 if (!url) {
-  process.stderr.write("usage: bridge.mjs <mcp_url>\n");
+  process.stderr.write("usage: SUBERGAR_TOKEN=<token> bridge.mjs <mcp_url>\n");
   process.exit(2);
 }
+const auth = token ? { authorization: `Bearer ${token}` } : {};
 let protocolVersion = null;
 let sessionId = null;
 const write = (message) => process.stdout.write(JSON.stringify(message) + "\n");
@@ -59,7 +62,7 @@ async function readEvents(response) {
   if (buffer.trim()) flush(buffer);
 }
 async function forward(message) {
-  const headers = { "content-type": "application/json", accept: "application/json, text/event-stream" };
+  const headers = { "content-type": "application/json", accept: "application/json, text/event-stream", ...auth };
   if (protocolVersion) headers["mcp-protocol-version"] = protocolVersion;
   if (sessionId) headers["mcp-session-id"] = sessionId;
   let response;
@@ -97,7 +100,7 @@ reader.on("line", (line) => {
 });
 async function close() {
   if (sessionId) {
-    try { await fetch(url, { method: "DELETE", headers: { "mcp-session-id": sessionId }, signal: AbortSignal.timeout(2000) }); } catch {}
+    try { await fetch(url, { method: "DELETE", headers: { "mcp-session-id": sessionId, ...auth }, signal: AbortSignal.timeout(2000) }); } catch {}
   }
   // Pipe writes are asynchronous; let the last response drain before exiting.
   process.stdout.write("", () => process.exit(0));
@@ -112,6 +115,7 @@ CHATGPT_README = """Subergar · ChatGPT 桌面端本地插件
 2. 重启 ChatGPT 桌面端 → 插件 / 市场 → 本地市场 "Subergar" → 安装 subergar。
 3. 需要本机已安装 Node 18+（插件通过 server/bridge.mjs 把 stdio 转到本机 {mcp_url}）。
 4. 保持 Subergar 后台运行；关闭后台时客户端会看到连接失败。
+5. 本机访问令牌已写在 mcp.json 的 env 里；在 Subergar 里轮换令牌（删除数据目录 config/token 后重启）后需重新导出。
 Subergar 不会写入你的任何客户端配置；重新导出并覆盖同一位置即可更新。
 """
 PLUGIN_DIR = ".codex/plugins/subergar/"
@@ -130,26 +134,29 @@ def mcp_url(host: str, port: int) -> str:
     return f"http://{'[' + host + ']' if ':' in host else host}:{port}/mcp"
 
 
-def snippets(url: str) -> dict:
+def snippets(url: str, token: str) -> dict:
+    bearer = f"Bearer {token}"
     return {
-        "codex_toml": f'[mcp_servers.subergar]\nurl = "{url}"',
-        "codex_command": f"codex mcp add subergar --url {url}",
-        "claude_code_command": f"claude mcp add --transport http --scope user subergar {url}",
-        "claude_code_mcp_json": json.dumps({"mcpServers": {"subergar": {"type": "http", "url": url}}}, indent=2),
+        "codex_toml": f'[mcp_servers.subergar]\nurl = "{url}"\nhttp_headers = {{ Authorization = "{bearer}" }}',
+        "codex_command": f"codex mcp add subergar --url {url}  # 再把片段里的 http_headers 行加进 ~/.codex/config.toml",
+        "claude_code_command": f'claude mcp add --transport http --scope user subergar {url} --header "Authorization: {bearer}"',
+        "claude_code_mcp_json": json.dumps({"mcpServers": {"subergar": {
+            "type": "http", "url": url, "headers": {"Authorization": bearer}}}}, indent=2),
     }
 
 
-def info(url: str, skills: list[tuple[str, Path]]) -> dict:
+def info(url: str, skills: list[tuple[str, Path]], token: str) -> dict:
     return {"mcp_url": url, "version": __version__, "node_required": True,
-            "skills": [name for name, _ in skills], "snippets": snippets(url)}
+            "skills": [name for name, _ in skills], "snippets": snippets(url, token)}
 
 
-def _manifest(url: str) -> dict:
+def _manifest(url: str, token: str) -> dict:
     return {
         "manifest_version": "0.3", "name": "subergar", "version": __version__, "description": DESCRIPTION,
         "author": {"name": "Subergar"},
         "server": {"type": "node", "entry_point": "server/bridge.mjs",
-                   "mcp_config": {"command": "node", "args": ["${__dirname}/server/bridge.mjs", url]}},
+                   "mcp_config": {"command": "node", "args": ["${__dirname}/server/bridge.mjs", url],
+                                  "env": {"SUBERGAR_TOKEN": token}}},
         "compatibility": {"platforms": ["darwin"], "runtimes": {"node": ">=18"}},
     }
 
@@ -159,9 +166,10 @@ def _plugin() -> dict:
             "author": {"name": "Subergar"}}
 
 
-def _mcp_json(url: str) -> dict:
+def _mcp_json(url: str, token: str) -> dict:
     return {"$schema": MCP_SCHEMA, "mcpServers": {"subergar": {
-        "type": "stdio", "command": "node", "args": ["${PLUGIN_ROOT}/server/bridge.mjs", url]}}}
+        "type": "stdio", "command": "node", "args": ["${PLUGIN_ROOT}/server/bridge.mjs", url],
+        "env": {"SUBERGAR_TOKEN": token}}}}
 
 
 def _marketplace() -> dict:
@@ -189,18 +197,18 @@ def _zip(build) -> bytes:
     return buffer.getvalue()
 
 
-def mcpb_bundle(url: str) -> bytes:
+def mcpb_bundle(url: str, token: str) -> bytes:
     def build(archive):
-        archive.writestr("manifest.json", _dump(_manifest(url)))
+        archive.writestr("manifest.json", _dump(_manifest(url, token)))
         archive.writestr("server/bridge.mjs", BRIDGE_MJS)
     return _zip(build)
 
 
-def chatgpt_bundle(url: str, skills: list[tuple[str, Path]]) -> bytes:
+def chatgpt_bundle(url: str, skills: list[tuple[str, Path]], token: str) -> bytes:
     def build(archive):
         archive.writestr(MARKETPLACE_FILE, _dump(_marketplace()))
         archive.writestr(PLUGIN_DIR + "plugin.json", _dump(_plugin()))
-        archive.writestr(PLUGIN_DIR + "mcp.json", _dump(_mcp_json(url)))
+        archive.writestr(PLUGIN_DIR + "mcp.json", _dump(_mcp_json(url, token)))
         archive.writestr(PLUGIN_DIR + "server/bridge.mjs", BRIDGE_MJS)
         for name, directory in skills:
             _add_tree(archive, f"{PLUGIN_DIR}skills/{name}/", directory)

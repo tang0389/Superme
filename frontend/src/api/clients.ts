@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { isObject } from './api'
 import { MCPError } from './mcp'
+import { authHeaders, tokenRequired } from './token'
 
 export interface Client {
   name: string
@@ -16,8 +17,9 @@ export interface Onboarding { mcp_url: string; version: string; node_required: b
 export class ClientError extends MCPError {}
 
 export const clientKeys = { all: ['clients'] as const, onboarding: ['onboarding'] as const }
-// The three archives are browser downloads (contract §3): plain anchors, never fetched by the UI.
-export const exportFiles = { mcpb: '/backend/api/v1/onboarding/claude-desktop.mcpb', chatgpt: '/backend/api/v1/onboarding/chatgpt-plugin.zip', skills: '/backend/api/v1/onboarding/skills.zip' }
+// P8b §4: the archives need the token like every API request, so the UI fetches them and saves the Blob under a fixed name.
+export const exportFiles = { mcpb: { path: '/backend/api/v1/onboarding/claude-desktop.mcpb', filename: 'subergar.mcpb' }, chatgpt: { path: '/backend/api/v1/onboarding/chatgpt-plugin.zip', filename: 'subergar-chatgpt-plugin.zip' }, skills: { path: '/backend/api/v1/onboarding/skills.zip', filename: 'subergar-skills.zip' } }
+export type ExportFile = keyof typeof exportFiles
 const snippetKeys: Array<keyof Snippets> = ['codex_toml', 'codex_command', 'claude_code_command', 'claude_code_mcp_json']
 const stringArray = (value: unknown): value is string[] => Array.isArray(value) && value.every(item => typeof item === 'string')
 function isClient(value: unknown): value is Client {
@@ -32,6 +34,7 @@ const guide = (value: unknown): Onboarding => { if (!isOnboarding(value)) throw 
 
 // Fixed texts: a refusal body is never rendered, the status alone picks the message.
 function errorMessage(status: number): string {
+  if (status === 401) return tokenRequired
   if (status === 404) return '客户端记录已不存在，请刷新。'
   if (status === 503) return '后台尚未就绪，请稍后重试。'
   return '请求失败，请稍后重试。'
@@ -43,7 +46,7 @@ async function request<T>(path: string, parse: (value: unknown) => T, method = '
   const work = async () => {
     let response: Response
     try {
-      response = await fetch(`/backend/api/v1${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: body === undefined ? undefined : { 'Content-Type': 'application/json' }, credentials: 'omit', cache: 'no-store', signal: controller.signal })
+      response = await fetch(`/backend/api/v1${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: body === undefined ? authHeaders() : { ...authHeaders(), 'Content-Type': 'application/json' }, credentials: 'omit', cache: 'no-store', signal: controller.signal })
     } catch { throw new ClientError(writing ? '请求中断，操作结果未知。请刷新列表核对后再重试。' : '无法读取后台数据，请确认后台已启动后重试。', 0, writing) }
     if (!response.ok) {
       const uncertain = writing && response.status >= 500
@@ -58,6 +61,12 @@ async function request<T>(path: string, parse: (value: unknown) => T, method = '
     })])
   } finally { if (timer !== undefined) clearTimeout(timer) }
 }
+async function download(file: ExportFile): Promise<Blob> {
+  let response: Response
+  try { response = await fetch(exportFiles[file].path, { headers: authHeaders(), credentials: 'omit', cache: 'no-store' }) } catch { throw new ClientError('无法读取后台数据，请确认后台已启动后重试。') }
+  if (!response.ok) throw new ClientError(errorMessage(response.status), response.status)
+  try { return await response.blob() } catch { throw new ClientError('后台响应格式不正确，请重试。', response.status) }
+}
 
 // Contract §2: the self-reported name is the key and travels URL-encoded in the path.
 const encode = encodeURIComponent
@@ -66,6 +75,7 @@ export const clientsAPI = {
   enabled: (name: string, enabled: boolean) => request(`/clients/${encode(name)}/enabled`, one, 'PUT', { enabled }),
   remove: (name: string) => request(`/clients/${encode(name)}`, () => undefined, 'DELETE'),
   onboarding: () => request('/onboarding', guide),
+  download,
 }
 export function useClients() {
   return useQuery({ queryKey: clientKeys.all, queryFn: clientsAPI.list, networkMode: 'always', retry: false, refetchOnMount: 'always' })

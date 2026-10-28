@@ -23,8 +23,9 @@ def free_port():
         probe.bind(('127.0.0.1', 0))
         return probe.getsockname()[1]
 
-def http(url, method='GET'):
-    with OPENER.open(urllib.request.Request(url, method=method), timeout=5) as response:
+def http(url, method='GET', token=None):
+    headers = {'Authorization': f'Bearer {token}'} if token else {}  # P8b: /api/* needs the data_dir's token
+    with OPENER.open(urllib.request.Request(url, method=method, headers=headers), timeout=5) as response:
         return response.status, json.load(response)
 
 class Backend:
@@ -38,6 +39,9 @@ class Backend:
 
     def stderr(self):
         return self.err.read_text(encoding='utf-8', errors='replace')
+
+    def token(self):
+        return (self.data_dir / 'config/token').read_text(encoding='utf-8').strip()
 
     def wait_ready(self, timeout=30):
         """server.json appears and GET <url>/health answers 200 with the same instance_id; returns the parsed server.json."""
@@ -84,12 +88,12 @@ def test_server_file_lock_shutdown_and_restart(data_dir, backends):
     assert json.loads(server.read_text(encoding='utf-8')) == info, 'a refused duplicate must leave the live address file alone'
     assert http(first.url + '/health')[1]['instance_id'] == info['instance_id']
 
-    assert http(first.url + '/api/v1/shutdown', method='POST') == (202, {'status': 'stopping'})
+    assert http(first.url + '/api/v1/shutdown', method='POST', token=first.token()) == (202, {'status': 'stopping'})
     assert first.process.wait(timeout=15) == 0, first.stderr()[-2000:]
     assert not server.exists()
 
     third = backends()  # the lock is free again
     fresh = third.wait_ready()
     assert fresh['instance_id'] != info['instance_id'] and fresh['url'] == third.url
-    assert http(third.url + '/api/v1/shutdown', method='POST')[0] == 202
+    assert http(third.url + '/api/v1/shutdown', method='POST', token=third.token())[0] == 202
     assert third.process.wait(timeout=15) == 0 and not server.exists()

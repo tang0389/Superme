@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { isObject } from './api'
 import { MCPError } from './mcp'
+import { authHeaders, tokenRequired } from './token'
 
 export interface Skill {
   id: string
@@ -42,6 +43,7 @@ const codeText: Record<string, string> = {
   version_conflict: '配置已更新，请刷新后重试',
 }
 function errorMessage(status: number, code: string): string {
+  if (status === 401) return tokenRequired
   if (codeText[code]) return codeText[code]
   if (status === 409) return codeText.version_conflict
   if (status === 404) return '技能已不存在，请刷新列表。'
@@ -56,7 +58,7 @@ async function request<T>(path: string, parse: (value: unknown) => T, method = '
   const work = async () => {
     let response: Response
     try {
-      response = await fetch(`/backend/api/v1/skills${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: body === undefined ? undefined : { 'Content-Type': 'application/json' }, credentials: 'omit', cache: 'no-store', signal: controller.signal })
+      response = await fetch(`/backend/api/v1/skills${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: body === undefined ? authHeaders() : { ...authHeaders(), 'Content-Type': 'application/json' }, credentials: 'omit', cache: 'no-store', signal: controller.signal })
     } catch { throw new SkillError(writing ? '请求中断，操作结果未知。请刷新列表核对后再重试。' : '无法读取后台数据，请确认后台已启动后重试。', 0, writing) }
     if (!response.ok) {
       let code = ''

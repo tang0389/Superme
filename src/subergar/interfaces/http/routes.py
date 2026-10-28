@@ -326,6 +326,10 @@ def _enabled_skills(request: Request) -> list[tuple[str, Path]]:
     return request.app.state.skills.enabled_copies()
 
 
+def _token(request: Request) -> str:
+    return request.app.state.runtime.token
+
+
 def _attachment(data: bytes, filename: str) -> Response:
     return Response(content=data, media_type="application/zip",
                     headers={"Content-Disposition": f'attachment; filename="{filename}"'})
@@ -334,19 +338,19 @@ def _attachment(data: bytes, filename: str) -> Response:
 @router.get("/api/v1/onboarding")
 async def onboarding_info(request: Request):
     ready_runtime(request)
-    return await run_in_threadpool(lambda: onboarding.info(_mcp_url(request), _enabled_skills(request)))
+    return await run_in_threadpool(lambda: onboarding.info(_mcp_url(request), _enabled_skills(request), _token(request)))
 
 
 @router.get("/api/v1/onboarding/claude-desktop.mcpb")
 async def onboarding_mcpb(request: Request):
     ready_runtime(request)
-    return _attachment(await run_in_threadpool(onboarding.mcpb_bundle, _mcp_url(request)), "subergar.mcpb")
+    return _attachment(await run_in_threadpool(onboarding.mcpb_bundle, _mcp_url(request), _token(request)), "subergar.mcpb")
 
 
 @router.get("/api/v1/onboarding/chatgpt-plugin.zip")
 async def onboarding_chatgpt(request: Request):
     ready_runtime(request)
-    data = await run_in_threadpool(lambda: onboarding.chatgpt_bundle(_mcp_url(request), _enabled_skills(request)))
+    data = await run_in_threadpool(lambda: onboarding.chatgpt_bundle(_mcp_url(request), _enabled_skills(request), _token(request)))
     return _attachment(data, "subergar-chatgpt-plugin.zip")
 
 

@@ -74,6 +74,7 @@ h1, h2, h3, p { margin: 0; }
 .nav-item.active::before { content: ''; position: absolute; left: -9px; width: 3px; height: 22px; background: var(--accent); border-radius: 0 3px 3px 0; }
 .rail-bottom { margin-top: auto; }
 .workspace { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+.token-banner { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 8px 32px; border-bottom: 1px solid var(--line); background: var(--accent-soft); color: var(--accent-text); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
 .workspace-topbar { height: 61px; flex: 0 0 61px; padding: 0 32px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); background: var(--bg); gap: 20px; }
 .workspace-wordmark { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 650; letter-spacing: -.02em; }
 .workspace-wordmark > svg { color: var(--muted); }
@@ -202,6 +203,7 @@ h1, h2, h3, p { margin: 0; }
 .export-item { display: flex; flex-direction: column; gap: 12px; min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; background: var(--surface); }
 .export-item .tools-heading h3 { font-size: 12px; }
 .export-item .diagnostic-result { max-height: 170px; overflow: auto; }
+.export-item .field-error { margin: 0; }
 .export-steps { margin: 0; padding-left: 18px; color: var(--muted); font-size: 11px; line-height: 1.8; }
 .settings-content { max-width: 750px; }
 .appearance-fieldset { border: 0; margin: 0; padding: 0 0 35px; }
