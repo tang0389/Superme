@@ -86,9 +86,9 @@ def test_restart_restores_list_content_and_schema(app_factory, data_dir, skills)
     with TestClient(app_factory(data_dir), base_url='http://localhost') as active:
         assert listed(active) == [demo, linked] == listed(active, '/api/v1/resources')
         assert get(active, demo) == demo and get(active, linked) == linked and content(active, demo) == text
-        assert active.get('/ready').json()['schema_version'] == 5
+        assert active.get('/ready').json()['schema_version'] == 6
     with sqlite3.connect(data_dir / 'state/subergar.sqlite') as db:
-        assert db.execute('PRAGMA user_version').fetchone() == (5,) and db.execute('PRAGMA foreign_key_check').fetchall() == []
+        assert db.execute('PRAGMA user_version').fetchone() == (6,) and db.execute('PRAGMA foreign_key_check').fetchall() == []
 
 def test_generic_resources_project_same_dto_and_refuse_writes(client, data_dir, skills):
     item = write(client, imported(client, data_dir, skills.demo), 'enabled', {'enabled': True})

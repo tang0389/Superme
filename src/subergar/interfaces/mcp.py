@@ -9,12 +9,14 @@ from typing import Any
 
 from fastmcp.exceptions import ToolError
 from fastmcp.server.dependencies import get_context
+from fastmcp.server.middleware import Middleware
 from fastmcp.server.providers import Provider
 from fastmcp.tools import Tool, ToolResult
 from mcp.types import TextContent
 from pydantic import PrivateAttr
 
 from subergar.core.api_gateway import APIGateway
+from subergar.core.clients import ClientRegistry, client_name, client_version
 from subergar.core.errors import HubError
 from subergar.core.mcp_manager import MCPManager, tool_identity
 from subergar.core.memory import MemoryStore
@@ -148,3 +150,50 @@ class GatewayProvider(Provider):
             if tool.name == name and (version is None or version.matches(tool.version)):
                 return tool
         return None
+
+
+class ClientMiddleware(Middleware):
+    """Registers self-reported clients and enforces the per-client enable switch."""
+
+    DISABLED = "Client is disabled in Subergar."
+
+    def __init__(self, registry: ClientRegistry):
+        self.registry = registry
+
+    @staticmethod
+    def _identity(context) -> tuple[str, str | None]:
+        info = None
+        try:
+            info = context.fastmcp_context.session.client_params.client_info
+        except Exception:
+            pass
+        if info is None:
+            try:
+                info = context.message.params.client_info
+            except Exception:
+                info = None
+        return client_name(getattr(info, "name", None)), client_version(getattr(info, "version", None))
+
+    async def _touch(self, context, *, call: bool) -> bool:
+        name, version = self._identity(context)
+        try:
+            return await asyncio.to_thread(self.registry.touch, name, version, call=call)
+        except Exception:
+            return True
+
+    async def on_request(self, context, call_next):
+        # FastMCP 4.1 does not route `initialize` itself through middleware; every client
+        # follows the handshake with `server/discover` or `tools/list`, which do pass here.
+        if context.method != "tools/call":
+            await self._touch(context, call=False)
+        return await call_next(context)
+
+    async def on_list_tools(self, context, call_next):
+        if not await self._touch(context, call=False):
+            return []
+        return await call_next(context)
+
+    async def on_call_tool(self, context, call_next):
+        if not await self._touch(context, call=True):
+            raise ToolError(self.DISABLED)
+        return await call_next(context)

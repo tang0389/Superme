@@ -17,7 +17,7 @@ from .errors import HubError
 from .paths import RuntimePaths
 
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 metadata = MetaData()
 resources = Table(
     "resources", metadata,
@@ -106,6 +106,16 @@ memory_entries = Table(
     Column("title_search", Text, nullable=False),
 )
 
+clients = Table(
+    "clients", metadata,
+    Column("name", String(64), primary_key=True),
+    Column("version", String(32), nullable=True),
+    Column("first_seen", String(32), nullable=False),
+    Column("last_seen", String(32), nullable=False),
+    Column("calls", Integer, nullable=False),
+    Column("enabled", Boolean, nullable=False),
+)
+
 # Fixed gateway tool names of the memory module; MCP tools and API endpoints never take them.
 RESERVED_GATEWAY_NAMES = frozenset({"memory_remember", "memory_recall"})
 
@@ -158,7 +168,12 @@ def _migration_5(connection: Connection) -> None:
         connection.exec_driver_sql(statement)
 
 
-MIGRATIONS = ((1, _migration_1), (2, _migration_2), (3, _migration_3), (4, _migration_4), (5, _migration_5))
+def _migration_6(connection: Connection) -> None:
+    clients.create(connection, checkfirst=False)
+
+
+MIGRATIONS = ((1, _migration_1), (2, _migration_2), (3, _migration_3), (4, _migration_4), (5, _migration_5),
+              (6, _migration_6))
 
 
 class SQLiteStore:
@@ -205,7 +220,7 @@ class SQLiteStore:
                         current = version
                 # Detect a version marker without its expected table/columns.
                 connection.execute(resources.select().limit(0))
-                for table in (mcp_servers, credentials, api_connections, skills, memory_entries):
+                for table in (mcp_servers, credentials, api_connections, skills, memory_entries, clients):
                     connection.execute(table.select().limit(0))
                 connection.exec_driver_sql("SELECT rowid FROM memory_fts LIMIT 0")
             return current

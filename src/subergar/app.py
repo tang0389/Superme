@@ -13,6 +13,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 
 from subergar.core.api_gateway import APIGateway
+from subergar.core.clients import ClientRegistry
 from subergar.core.credentials import CredentialStore
 from subergar.core.errors import HubError
 from subergar.core.runtime import HubRuntime
@@ -21,7 +22,7 @@ from subergar.core.memory import MemoryStore
 from subergar.core.skills import SkillManager
 from subergar.interfaces.http.boundary import ManagementBoundaryMiddleware, error_response
 from subergar.interfaces.http.routes import router
-from subergar.interfaces.mcp import GatewayProvider
+from subergar.interfaces.mcp import ClientMiddleware, GatewayProvider
 
 
 def create_app(data_dir: Path, *, keyring=None, transport=None) -> FastAPI:
@@ -36,7 +37,9 @@ def create_app(data_dir: Path, *, keyring=None, transport=None) -> FastAPI:
     credentials = CredentialStore(runtime, keyring if keyring is not None else keyring_backends.get_keyring())
     gateway = APIGateway(runtime, credentials, transport)
     memory = MemoryStore(runtime)
-    mcp = FastMCP("Subergar", providers=[GatewayProvider(manager, gateway, memory)], mask_error_details=True,
+    clients = ClientRegistry(runtime)
+    mcp = FastMCP("Subergar", providers=[GatewayProvider(manager, gateway, memory)],
+                  middleware=[ClientMiddleware(clients)], mask_error_details=True,
                   strict_input_validation=False, dereference_schemas=False, tasks=False)
     mcp_http = mcp.http_app(path="/mcp", transport="streamable-http", stateless_http=True)
 
@@ -64,6 +67,7 @@ def create_app(data_dir: Path, *, keyring=None, transport=None) -> FastAPI:
     app.state.credentials = credentials
     app.state.skills = SkillManager(runtime)
     app.state.memory = memory
+    app.state.clients = clients
     app.state.mcp = mcp
     app.include_router(router)
     # Preserve the FastMCP ASGI middleware and the exact /mcp path, while

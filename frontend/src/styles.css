@@ -188,19 +188,21 @@ h1, h2, h3, p { margin: 0; }
 .editor-note { display: flex; align-items: center; gap: 7px; border-top: 1px solid var(--line-soft); color: var(--muted); margin-top: 28px; padding-top: 17px; font-size: 10px; line-height: 1.7; }
 .connections-page, .settings-page { max-width: 1000px; }
 .heading-decoration { color: var(--muted); margin-right: 7px; }
-.client-section-heading { display: flex; justify-content: space-between; padding: 6px 0 13px; font-size: 10px; color: var(--muted); }
-.client-section-heading span:last-child { padding-right: 101px; }
 .client-list { border-top: 1px solid var(--line); }
-.client-row { display: flex; align-items: center; gap: 17px; min-height: 105px; border-bottom: 1px solid var(--line-soft); }
+.client-row { display: flex; align-items: center; gap: 17px; min-height: 78px; border-bottom: 1px solid var(--line-soft); }
 .client-icon { display: inline-flex; align-items: center; justify-content: center; width: 48px; height: 48px; background: var(--surface-soft); border: 1px solid var(--line); border-radius: 12px; color: var(--secondary); flex-shrink: 0; }
 .client-name { flex: 1; }
-.client-name h2 { font-size: 14px; font-weight: 550; }
+.client-name h3 { font-size: 13px; font-weight: 550; }
 .client-name p { font-size: 11px; color: var(--muted); margin-top: 7px; }
-.pending-badge { font-size: 10px; display: flex; align-items: center; gap: 6px; color: var(--muted); margin-right: 14px; white-space: nowrap; }
-.verification-note { margin-top: 27px; display: flex; gap: 11px; color: var(--muted); padding: 17px 0; }
-.verification-note > svg { margin-top: 2px; flex-shrink: 0; }
-.verification-note h3 { font-size: 12px; font-weight: 500; color: var(--secondary); }
-.verification-note p { font-size: 11px; margin-top: 7px; line-height: 1.7; }
+.client-row + .row-help, .client-row ~ .row-error { margin-left: 65px; }
+.editor-actions .button.danger { background: #ba4a55; border-color: #ba4a55; }
+.editor-actions .button.danger:hover { background: #a33e48; }
+.connections-page .settings-section + .settings-section { margin-top: 30px; }
+.export-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; margin-top: 22px; }
+.export-item { display: flex; flex-direction: column; gap: 12px; min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; background: var(--surface); }
+.export-item .tools-heading h3 { font-size: 12px; }
+.export-item .diagnostic-result { max-height: 170px; overflow: auto; }
+.export-steps { margin: 0; padding-left: 18px; color: var(--muted); font-size: 11px; line-height: 1.8; }
 .settings-content { max-width: 750px; }
 .appearance-fieldset { border: 0; margin: 0; padding: 0 0 35px; }
 .appearance-fieldset legend, .settings-section h2 { padding: 0; font-weight: 550; font-size: 13px; }

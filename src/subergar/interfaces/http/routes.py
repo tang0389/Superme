@@ -5,14 +5,16 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, Query, Request, Response
+from pathlib import Path
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
+from subergar.core import onboarding
 from subergar.core.errors import HubError
 
 from .models import (APICreate, APIPatch, APITest, CredentialCreate, CredentialPatch, MCPCreate, MCPEnabled,
-                     MCPImport, MCPPatch, MCPTools, MCPVersion, MemoryCreate, MemoryPatch, QueryVersion,
-                     ResourceCreate, ResourcePatch, SkillCreate)
+                     ClientEnabled, MCPImport, MCPPatch, MCPTools, MCPVersion, MemoryCreate, MemoryPatch,
+                     QueryVersion, ResourceCreate, ResourcePatch, SkillCreate)
 
 
 router = APIRouter()
@@ -291,3 +293,66 @@ async def patch_memory(request: Request, id: str, payload: MemoryPatch):
 async def delete_memory(request: Request, id: str, expected_version: Annotated[QueryVersion, Query()]):
     await run_in_threadpool(ready_memory(request).delete, id, expected_version)
     return Response(status_code=204)
+
+
+def ready_clients(request: Request):
+    ready_runtime(request)
+    return request.app.state.clients
+
+
+@router.get("/api/v1/clients")
+async def list_clients(request: Request):
+    return {"items": await run_in_threadpool(ready_clients(request).list)}
+
+
+@router.put("/api/v1/clients/{name:path}/enabled")
+async def enable_client(request: Request, name: str, payload: ClientEnabled):
+    return await run_in_threadpool(ready_clients(request).set_enabled, name, payload.enabled)
+
+
+@router.delete("/api/v1/clients/{name:path}", status_code=204)
+async def forget_client(request: Request, name: str):
+    await run_in_threadpool(ready_clients(request).forget, name)
+    return Response(status_code=204)
+
+
+def _mcp_url(request: Request) -> str:
+    runtime = request.app.state.runtime
+    port = getattr(request.app.state, "listen_port_override", None)
+    return onboarding.mcp_url(runtime.settings.host, runtime.settings.port if port is None else port)
+
+
+def _enabled_skills(request: Request) -> list[tuple[str, Path]]:
+    manager = request.app.state.skills
+    return [(item["skill_name"], manager._directory(item["id"]) / item["skill_name"])
+            for item in manager.list() if item["enabled"]]
+
+
+def _attachment(data: bytes, filename: str) -> Response:
+    return Response(content=data, media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+@router.get("/api/v1/onboarding")
+async def onboarding_info(request: Request):
+    ready_runtime(request)
+    return await run_in_threadpool(lambda: onboarding.info(_mcp_url(request), _enabled_skills(request)))
+
+
+@router.get("/api/v1/onboarding/claude-desktop.mcpb")
+async def onboarding_mcpb(request: Request):
+    ready_runtime(request)
+    return _attachment(await run_in_threadpool(onboarding.mcpb_bundle, _mcp_url(request)), "subergar.mcpb")
+
+
+@router.get("/api/v1/onboarding/chatgpt-plugin.zip")
+async def onboarding_chatgpt(request: Request):
+    ready_runtime(request)
+    data = await run_in_threadpool(lambda: onboarding.chatgpt_bundle(_mcp_url(request), _enabled_skills(request)))
+    return _attachment(data, "subergar-chatgpt-plugin.zip")
+
+
+@router.get("/api/v1/onboarding/skills.zip")
+async def onboarding_skills(request: Request):
+    ready_runtime(request)
+    return _attachment(await run_in_threadpool(lambda: onboarding.skills_bundle(_enabled_skills(request))), "subergar-skills.zip")

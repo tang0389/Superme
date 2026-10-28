@@ -151,21 +151,6 @@ describe('P1a frozen user behavior contract', () => {
     expect(screen.queryByText('P1a 独立资料条目 6ed847a2', { exact: true })).not.toBeInTheDocument()
   })
 
-  it('shows all clients as pending verification and disables installation or connection', async () => {
-    const user = userEvent.setup()
-    render(<App />)
-    await navigate(user, '接入')
-    for (const name of ['ChatGPT', 'Claude Code', 'Codex']) {
-      expect(screen.getByText(name, { exact: true })).toBeVisible()
-    }
-    expect(screen.getAllByText('待验证', { exact: true })).toHaveLength(3)
-    const connectionActions = screen.getAllByRole('button', { name: /安装|连接/ })
-      .filter((button) => !/诊断/.test(accessibleName(button)))
-    expect(connectionActions.length).toBeGreaterThanOrEqual(3)
-    for (const action of connectionActions) expect(action).toBeDisabled()
-    expect(screen.getAllByText(/待.*实机|实机.*验收/).length).toBeGreaterThan(0)
-  })
-
   it('offers the system, light, and dark appearance choices', async () => {
     const user = userEvent.setup()
     render(<App />)

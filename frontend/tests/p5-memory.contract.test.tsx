@@ -145,7 +145,7 @@ describe('P5 frozen memory user flow with strict HTTP/DTO fixtures', () => {
     await user.click(screen.getByRole('button', { name: '新建记忆' }))
     expect(screen.getByText(/只有 Agent 显式调用 recall 才会读到记忆/)).toBeVisible()
     expect(screen.queryByText('示例记忆', { exact: true })).not.toBeInTheDocument()
-    expect(screen.getByText(/MCP、API、Skills 与记忆/)).toBeVisible()
+    expect(screen.getByText(/MCP、API、Skills、记忆与接入/)).toBeVisible()
     await navigate(user, '设置')
     expect(screen.queryByText(/记忆示例/)).not.toBeInTheDocument()
     expect(screen.getByText(/记忆、API 连接、凭据与 Skills 也不受影响/)).toBeVisible()

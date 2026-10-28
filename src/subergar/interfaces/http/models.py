@@ -163,3 +163,9 @@ class MemoryPatch(MCPVersion):
     verified: bool | None = None
     pinned: bool | None = None
     suppressed: bool | None = None
+
+
+class ClientEnabled(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    enabled: bool

@@ -1,0 +1,120 @@
+"""Frozen export acceptance: onboarding fields and snippets, the three zip downloads, their manifests, skill copies, zero writes."""
+from __future__ import annotations
+
+import json
+import os
+import socket
+import subprocess
+
+from fastapi.testclient import TestClient
+import subergar
+
+from .helpers import (EXPORTS, FILES, MANIFEST_FIELDS, MARKETPLACE, MCP_URL, PLUGIN_FIELDS, PROBE, agent, bridge, clients, copy_tree, download,
+                      enabled, forget, onboarding, skill, skill_source, snapshot, switch)
+
+def test_onboarding_fields_snippets_and_enabled_skill_names(client, sandbox, app_factory):
+    body = onboarding(client)
+    assert body['mcp_url'] == MCP_URL and body['version'] == subergar.__version__ and body['node_required'] is True and body['skills'] == []
+    snippets = body['snippets']
+    assert snippets['codex_command'] == f'codex mcp add subergar --url {MCP_URL}'
+    assert snippets['claude_code_command'] == f'claude mcp add --transport http --scope user subergar {MCP_URL}'
+    assert json.loads(snippets['claude_code_mcp_json']) == {'mcpServers': {'subergar': {'type': 'http', 'url': MCP_URL}}}
+    alpha = skill(client, skill_source(sandbox / 'sources', 'alpha-skill'), True)
+    skill(client, skill_source(sandbox / 'sources', 'beta-skill'), False)
+    skill(client, skill_source(sandbox / 'sources', 'gamma-skill'), True)
+    assert sorted(onboarding(client)['skills']) == ['alpha-skill', 'gamma-skill']
+    switch(client, alpha, False)
+    assert onboarding(client)['skills'] == ['gamma-skill']
+    other = sandbox / 'other'  # contract §1: the address follows settings.host / port, not the request's Host header
+    (other / 'config').mkdir(parents=True)
+    (other / 'config/settings.yaml').write_text('schema_version: 1\nhost: localhost\nport: 9123\nlog_level: INFO\n', encoding='utf-8')
+    with TestClient(app_factory(other), base_url='http://127.0.0.1:8766') as alternate:
+        assert onboarding(alternate)['mcp_url'] == 'http://localhost:9123/mcp'
+        assert download(alternate, 'claude-desktop.mcpb').json('manifest.json')['server']['mcp_config']['args'][1] == 'http://localhost:9123/mcp'
+    assert snippets['codex_toml'] == f'[mcp_servers.subergar]\nurl = "{MCP_URL}"'  # contract §3 literal; asserted last so the rest still runs
+
+def test_claude_desktop_mcpb_manifest_and_bridge(client, sandbox):
+    archive = download(client, 'claude-desktop.mcpb')
+    assert archive.files == ['manifest.json', 'server/bridge.mjs']
+    manifest = archive.json('manifest.json')
+    assert set(manifest) == MANIFEST_FIELDS, manifest
+    assert manifest['manifest_version'] == '0.3' and manifest['name'] == 'subergar' and manifest['version'] == subergar.__version__
+    assert isinstance(manifest['description'], str) and manifest['description'].strip() and manifest['author'] == {'name': 'Subergar'}
+    assert manifest['server'] == {'type': 'node', 'entry_point': 'server/bridge.mjs',
+                                  'mcp_config': {'command': 'node', 'args': ['${__dirname}/server/bridge.mjs', MCP_URL]}}
+    assert manifest['compatibility'] == {'platforms': ['darwin'], 'runtimes': {'node': '>=18'}}
+    bridge(archive.read('server/bridge.mjs'), forbidden=(str(sandbox),))
+    assert archive.read('server/bridge.mjs') == download(client, 'claude-desktop.mcpb').read('server/bridge.mjs')
+
+def test_chatgpt_plugin_zip_layout_fields_readme_and_bridge_parity(client, data_dir, sandbox):
+    alpha = skill(client, skill_source(sandbox / 'sources', 'alpha-skill', FILES), True)
+    skill(client, skill_source(sandbox / 'sources', 'beta-skill', FILES), False)
+    copies = copy_tree(data_dir, alpha)
+    assert sorted(copies) == ['SKILL.md', 'assets/sub/data.json', 'references/参考.md', 'scripts/run.py']
+    archive = download(client, 'chatgpt-plugin.zip')
+    fixed = ['README.txt', 'marketplace.json', 'subergar/mcp.json', 'subergar/plugin.json', 'subergar/server/bridge.mjs']
+    assert archive.files == sorted(fixed + [f'subergar/skills/alpha-skill/{relative}' for relative in copies])
+    assert archive.under('subergar/skills/alpha-skill/') == copies
+    plugin = archive.json('subergar/plugin.json')
+    assert set(plugin) == PLUGIN_FIELDS and plugin['name'] == 'subergar' and plugin['version'] == subergar.__version__, plugin
+    assert 'agent-plugins' in plugin['$schema'] and '1.0.0' in plugin['$schema'] and plugin['description'].strip() and plugin['author']
+    mcp = archive.json('subergar/mcp.json')
+    assert set(mcp) == {'$schema', 'mcpServers'} and isinstance(mcp['$schema'], str) and mcp['$schema']
+    assert mcp['mcpServers'] == {'subergar': {'type': 'stdio', 'command': 'node', 'args': ['${PLUGIN_ROOT}/server/bridge.mjs', MCP_URL]}}
+    assert archive.json('marketplace.json') == MARKETPLACE
+    readme = archive.text('README.txt')
+    assert '~/.agents/plugins/' in readme and 'marketplace.json' in readme and '18' in readme
+    script = bridge(archive.read('subergar/server/bridge.mjs'), forbidden=(str(sandbox),))
+    assert script == download(client, 'claude-desktop.mcpb').text('server/bridge.mjs')
+
+def test_skills_zip_contains_only_enabled_skills_byte_identical(client, data_dir, sandbox):
+    alpha = skill(client, skill_source(sandbox / 'sources', 'alpha-skill', FILES), True)
+    beta = skill(client, skill_source(sandbox / 'sources', 'beta-skill', FILES), False)
+    gamma = skill(client, skill_source(sandbox / 'sources', 'gamma-skill'), True)
+    (sandbox / 'sources/alpha-skill/SKILL.md').write_text('# changed after import; the export reads the data copy\n', encoding='utf-8')
+    expected = ['README.txt'] + [f'alpha-skill/{r}' for r in copy_tree(data_dir, alpha)] + [f'gamma-skill/{r}' for r in copy_tree(data_dir, gamma)]
+    archive = download(client, 'skills.zip')
+    assert archive.files == sorted(expected) and 'beta-skill' not in ''.join(archive.names)
+    assert archive.under('alpha-skill/') == copy_tree(data_dir, alpha) and archive.under('gamma-skill/') == copy_tree(data_dir, gamma)
+    readme = archive.text('README.txt')
+    assert '~/.claude/skills/' in readme and '~/.codex/skills/' in readme
+    beta = switch(client, beta, True)
+    alpha = switch(client, alpha, False)
+    archive = download(client, 'skills.zip')
+    assert archive.files == sorted(['README.txt'] + [f'beta-skill/{r}' for r in copy_tree(data_dir, beta)] + [f'gamma-skill/{r}' for r in copy_tree(data_dir, gamma)])
+    assert archive.under('beta-skill/') == copy_tree(data_dir, beta) and 'alpha-skill' not in ''.join(archive.names)
+    chat = download(client, 'chatgpt-plugin.zip')
+    assert {name for name in chat.files if name.startswith('subergar/skills/')} == {f'subergar/skills/{name}' for name in archive.files if name != 'README.txt'}
+    for item in (switch(client, beta, False), switch(client, gamma, False)):
+        assert item['enabled'] is False
+    assert download(client, 'skills.zip').files == ['README.txt'] and onboarding(client)['skills'] == []
+
+def test_exports_write_nothing_new_inside_data_dir_and_nothing_outside(client, data_dir, sandbox):
+    skill(client, skill_source(sandbox / 'sources', 'alpha-skill', FILES), True)
+    names = set(snapshot(data_dir))
+    outside = {k: v for k, v in snapshot(sandbox.parent).items() if not k.startswith('boundary/data/')}
+    for _ in range(2):
+        for filename in EXPORTS:
+            download(client, filename)
+        onboarding(client)
+    assert set(snapshot(data_dir)) == names
+    assert {k: v for k, v in snapshot(sandbox.parent).items() if not k.startswith('boundary/data/')} == outside
+
+async def test_no_subprocess_or_network_during_registration_or_export(client, sandbox, monkeypatch):
+    skill(client, skill_source(sandbox / 'sources', 'alpha-skill', FILES), True)
+    attempts = []
+    def forbidden(*args, **kwargs):
+        attempts.append(True)
+        raise AssertionError('Onboarding touched process/network')
+    for owner, name in [(subprocess, 'Popen'), (socket.socket, 'connect'), (socket, 'create_connection'), (os, 'system')]:
+        monkeypatch.setattr(owner, name, forbidden)
+    async with agent(client) as gateway:
+        await gateway.call_tool('memory_recall', {'scope': 'probe'})
+        enabled(client, PROBE, False)
+        assert await gateway.list_tools() == []
+        enabled(client, PROBE, True)
+    onboarding(client)
+    for filename in EXPORTS:
+        assert download(client, filename).files
+    forget(client, PROBE)
+    assert clients(client) == {} and not attempts

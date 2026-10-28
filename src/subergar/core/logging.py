@@ -31,6 +31,9 @@ _ROUTES = {
     "/api/v1/skills", "/api/v1/skills/{id}", "/api/v1/skills/{id}/content",
     "/api/v1/skills/{id}/reimport", "/api/v1/skills/{id}/enabled",
     "/api/v1/memory/entries", "/api/v1/memory/entries/{id}",
+    "/api/v1/clients", "/api/v1/clients/{name:path}", "/api/v1/clients/{name:path}/enabled",
+    "/api/v1/onboarding", "/api/v1/onboarding/claude-desktop.mcpb",
+    "/api/v1/onboarding/chatgpt-plugin.zip", "/api/v1/onboarding/skills.zip",
 }
 _LEVELS = {"DEBUG": 10, "INFO": 20, "WARNING": 30, "ERROR": 40, "CRITICAL": 50}
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,79}\Z")

@@ -1,0 +1,203 @@
+"""Export-only client onboarding: bundles and snippets built in memory; nothing is written to user directories."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+from pathlib import Path
+import zipfile
+
+from subergar import __version__
+
+DESCRIPTION = "Subergar local capability hub: MCP tools, API endpoints, skills and memory from one local gateway."
+PLUGIN_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
+MCP_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"
+
+BRIDGE_MJS = r'''#!/usr/bin/env node
+// Subergar stdio bridge: forwards newline-delimited JSON-RPC from stdin to the local
+// Streamable HTTP endpoint given as the first argument. Node 18+, no dependencies, no credentials.
+import { createInterface } from "node:readline";
+
+const url = process.argv[2];
+if (!url) {
+  process.stderr.write("usage: bridge.mjs <mcp_url>\n");
+  process.exit(2);
+}
+let protocolVersion = null;
+const write = (message) => process.stdout.write(JSON.stringify(message) + "\n");
+const isRequest = (message) => Array.isArray(message)
+  ? message.some((item) => item && item.id !== undefined && item.id !== null)
+  : Boolean(message && message.id !== undefined && message.id !== null && message.method !== undefined);
+const fail = (message, text) => {
+  const ids = Array.isArray(message) ? message.map((item) => item && item.id) : [message.id];
+  for (const id of ids) if (id !== undefined && id !== null) write({ jsonrpc: "2.0", id, error: { code: -32000, message: text } });
+};
+function emit(parsed) {
+  for (const item of Array.isArray(parsed) ? parsed : [parsed]) {
+    if (item && item.result && typeof item.result.protocolVersion === "string") protocolVersion = item.result.protocolVersion;
+    write(item);
+  }
+}
+async function readEvents(response) {
+  const decoder = new TextDecoder();
+  let buffer = "";
+  const flush = (block) => {
+    const data = block.split(/\r?\n/).filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trimStart()).join("\n");
+    if (data) emit(JSON.parse(data));
+  };
+  for await (const chunk of response.body) {
+    buffer += decoder.decode(chunk, { stream: true });
+    let index;
+    while ((index = buffer.search(/\r?\n\r?\n/)) >= 0) {
+      const block = buffer.slice(0, index);
+      buffer = buffer.slice(index).replace(/^\r?\n\r?\n/, "");
+      flush(block);
+    }
+  }
+  if (buffer.trim()) flush(buffer);
+}
+async function forward(message) {
+  const headers = { "content-type": "application/json", accept: "application/json, text/event-stream" };
+  if (protocolVersion) headers["mcp-protocol-version"] = protocolVersion;
+  let response;
+  try {
+    response = await fetch(url, { method: "POST", headers, body: JSON.stringify(message) });
+  } catch {
+    if (isRequest(message)) fail(message, "Subergar is not reachable.");
+    return;
+  }
+  if (response.status === 202 || response.status === 204) return;
+  if (!response.ok) {
+    if (isRequest(message)) fail(message, "Subergar returned HTTP " + response.status + ".");
+    return;
+  }
+  const type = (response.headers.get("content-type") || "").toLowerCase();
+  try {
+    if (type.includes("text/event-stream")) await readEvents(response);
+    else {
+      const text = await response.text();
+      if (text.trim()) emit(JSON.parse(text));
+    }
+  } catch {
+    if (isRequest(message)) fail(message, "Subergar sent an unreadable response.");
+  }
+}
+const reader = createInterface({ input: process.stdin, crlfDelay: Infinity });
+let chain = Promise.resolve();
+reader.on("line", (line) => {
+  if (!line.trim()) return;
+  let message;
+  try { message = JSON.parse(line); } catch { return; }
+  chain = chain.then(() => forward(message));
+});
+reader.on("close", () => { chain.then(() => process.exit(0)); });
+'''
+
+CHATGPT_README = """Subergar · ChatGPT 桌面端本地插件
+
+1. 把本压缩包解压到 ~/.agents/plugins/ ，得到 marketplace.json 和 subergar/ 两项。
+   若该目录已有 marketplace.json，把本包 marketplace.json 里 plugins 的条目合并进去。
+2. 打开 ChatGPT 桌面端 → 插件 / 市场 → 本地市场 "Subergar" → 安装 subergar。
+3. 需要本机已安装 Node 18+（插件通过 server/bridge.mjs 把 stdio 转到本机 {mcp_url}）。
+4. 保持 Subergar 后台运行；关闭后台时客户端会看到连接失败。
+Subergar 不会写入你的任何客户端配置；重新导出即可更新。
+"""
+
+SKILLS_README = """Subergar · 已启用的技能
+
+把本压缩包里的每个目录整体复制到：
+  Claude Code：~/.claude/skills/<目录名>/
+  Codex：      ~/.codex/skills/<目录名>/
+目录名必须保持不变（等于 SKILL.md 头部的 name）。Subergar 不会替你写入这些位置。
+"""
+
+
+def mcp_url(host: str, port: int) -> str:
+    return f"http://{'[' + host + ']' if ':' in host else host}:{port}/mcp"
+
+
+def snippets(url: str) -> dict:
+    return {
+        "codex_toml": f'[mcp_servers.subergar]\nurl = "{url}"',
+        "codex_command": f"codex mcp add subergar --url {url}",
+        "claude_code_command": f"claude mcp add --transport http --scope user subergar {url}",
+        "claude_code_mcp_json": json.dumps({"mcpServers": {"subergar": {"type": "http", "url": url}}}, indent=2),
+    }
+
+
+def info(url: str, skills: list[tuple[str, Path]]) -> dict:
+    return {"mcp_url": url, "version": __version__, "node_required": True,
+            "skills": [name for name, _ in skills], "snippets": snippets(url)}
+
+
+def _manifest(url: str) -> dict:
+    return {
+        "manifest_version": "0.3", "name": "subergar", "version": __version__, "description": DESCRIPTION,
+        "author": {"name": "Subergar"},
+        "server": {"type": "node", "entry_point": "server/bridge.mjs",
+                   "mcp_config": {"command": "node", "args": ["${__dirname}/server/bridge.mjs", url]}},
+        "compatibility": {"platforms": ["darwin"], "runtimes": {"node": ">=18"}},
+    }
+
+
+def _plugin() -> dict:
+    return {"$schema": PLUGIN_SCHEMA, "name": "subergar", "version": __version__, "description": DESCRIPTION,
+            "author": {"name": "Subergar"}}
+
+
+def _mcp_json(url: str) -> dict:
+    return {"$schema": MCP_SCHEMA, "mcpServers": {"subergar": {
+        "type": "stdio", "command": "node", "args": ["${PLUGIN_ROOT}/server/bridge.mjs", url]}}}
+
+
+def _marketplace() -> dict:
+    return {"name": "subergar-local", "interface": {"displayName": "Subergar"},
+            "plugins": [{"name": "subergar", "source": {"source": "local", "path": "./subergar"},
+                         "policy": {"installation": "AVAILABLE"}, "category": "productivity"}]}
+
+
+def _dump(value: dict) -> str:
+    return json.dumps(value, ensure_ascii=False, indent=2) + "\n"
+
+
+def _add_tree(archive: zipfile.ZipFile, prefix: str, directory: Path) -> None:
+    for root, _, names in os.walk(directory):
+        for name in sorted(names):
+            path = Path(root) / name
+            if path.is_file():
+                archive.write(path, prefix + path.relative_to(directory).as_posix())
+
+
+def _zip(build) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        build(archive)
+    return buffer.getvalue()
+
+
+def mcpb_bundle(url: str) -> bytes:
+    def build(archive):
+        archive.writestr("manifest.json", _dump(_manifest(url)))
+        archive.writestr("server/bridge.mjs", BRIDGE_MJS)
+    return _zip(build)
+
+
+def chatgpt_bundle(url: str, skills: list[tuple[str, Path]]) -> bytes:
+    def build(archive):
+        archive.writestr("marketplace.json", _dump(_marketplace()))
+        archive.writestr("subergar/plugin.json", _dump(_plugin()))
+        archive.writestr("subergar/mcp.json", _dump(_mcp_json(url)))
+        archive.writestr("subergar/server/bridge.mjs", BRIDGE_MJS)
+        for name, directory in skills:
+            _add_tree(archive, f"subergar/skills/{name}/", directory)
+        archive.writestr("README.txt", CHATGPT_README.format(mcp_url=url))
+    return _zip(build)
+
+
+def skills_bundle(skills: list[tuple[str, Path]]) -> bytes:
+    def build(archive):
+        for name, directory in skills:
+            _add_tree(archive, f"{name}/", directory)
+        archive.writestr("README.txt", SKILLS_README)
+    return _zip(build)

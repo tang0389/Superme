@@ -1,5 +1,6 @@
 /** Frozen P5 memory contract (docs/P5_TASK_CONTRACT.md §2, §4). Unexpected calls fail. */
 import { expect, vi } from 'vitest'
+import { onboarding } from './contract-helpers'
 import { failure, reply, type Recorded } from './p2a-mcp-fixture'
 
 export type Entry = {
@@ -73,8 +74,9 @@ export function mockMemory(initial: { entries?: Entry[] } = {}) {
     const path = url.pathname, query = Object.fromEntries(url.searchParams)
     state.calls.push({ method, path, query, body })
     if (path === '/backend/health' && method === 'GET') return reply({ status: 'ok', instance_id: 'p5-independent-ui' })
-    // The MCP, API, Skills and credential groups are real read-only lists elsewhere; they stay empty here.
-    if (method === 'GET' && ['/backend/api/v1/mcp/servers', '/backend/api/v1/api/connections', '/backend/api/v1/credentials', '/backend/api/v1/skills'].includes(path)) return reply({ items: [] })
+    // The MCP, API, Skills, credential and client groups are real read-only lists elsewhere; they stay empty here.
+    if (method === 'GET' && ['/backend/api/v1/mcp/servers', '/backend/api/v1/api/connections', '/backend/api/v1/credentials', '/backend/api/v1/skills', '/backend/api/v1/clients'].includes(path)) return reply({ items: [] })
+    if (path === '/backend/api/v1/onboarding' && method === 'GET') return reply(onboarding())
     if (path === memoryRoot && method === 'GET') {
       expect(Object.keys(query).every((key) => ['q', 'scope', 'tag', 'suppressed', 'limit'].includes(key))).toBe(true)
       if ('suppressed' in query) expect(['true', 'false']).toContain(query.suppressed)

@@ -33,7 +33,9 @@ export function expectPageSources(name: PageName) {
     expect(main.getByRole('complementary', { name: '记忆列表' })).toBeVisible()
     expect(main.queryByText('示例记忆', { exact: true })).not.toBeInTheDocument()
   } else if (name === '接入') {
-    expect(main.getAllByText('待验证', { exact: true }).length).toBeGreaterThan(0)
+    expect(main.getByRole('region', { name: '已连接的客户端' })).toBeVisible()
+    expect(main.getByRole('region', { name: '导出接入' })).toBeVisible()
+    expect(main.queryByText('待验证', { exact: true })).not.toBeInTheDocument()
   } else {
     expect(main.getByText(/真实 MCP 配置不受影响/)).toBeVisible()
   }
@@ -51,6 +53,12 @@ export function healthResponse(body: unknown, status = 200): Response {
   } as Response
 }
 
+export const mcpUrl = 'http://127.0.0.1:8766/mcp'
+// P7 contract §3: the onboarding document, with the four snippets spelled from mcp_url exactly as frozen.
+export const onboarding = (skills: string[] = []) => ({ mcp_url: mcpUrl, version: '0.1.0', node_required: true, skills, snippets: {
+  codex_toml: `[mcp_servers.subergar]\nurl = "${mcpUrl}"`, codex_command: `codex mcp add subergar --url ${mcpUrl}`,
+  claude_code_command: `claude mcp add --transport http --scope user subergar ${mcpUrl}`, claude_code_mcp_json: `{"mcpServers":{"subergar":{"type":"http","url":"${mcpUrl}"}}}` } })
+
 export function mockHealth(body: unknown = { status: 'ok', instance_id: 'p1a-test-instance' }) {
   const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(healthResponse(body))
   const mcpRequests: Array<[RequestInfo | URL, RequestInit | undefined]> = []
@@ -62,9 +70,9 @@ export function mockHealth(body: unknown = { status: 'ok', instance_id: 'p1a-tes
       mcpRequests.push([input, init])
       return Promise.resolve(healthResponse({ items: [] }))
     }
-    if (['/backend/api/v1/api/connections', '/backend/api/v1/credentials', '/backend/api/v1/skills', '/backend/api/v1/memory/entries'].includes(url.pathname)) {
+    if (['/backend/api/v1/api/connections', '/backend/api/v1/credentials', '/backend/api/v1/skills', '/backend/api/v1/memory/entries', '/backend/api/v1/clients', '/backend/api/v1/onboarding'].includes(url.pathname)) {
       apiRequests.push([input, init])
-      return Promise.resolve(healthResponse({ items: [] }))
+      return Promise.resolve(healthResponse(url.pathname.endsWith('/onboarding') ? onboarding() : { items: [] }))
     }
     return fetchMock(input, init)
   })
@@ -94,7 +102,7 @@ export function expectOnlyReadOnlyHealthRequests(fetchMock: ReturnType<typeof mo
     const request = typeof input === 'object' && 'url' in input ? input : undefined
     const url = new URL(request?.url ?? String(input), window.location.href)
     expect(url.origin).toBe(window.location.origin)
-    expect(['/backend/api/v1/api/connections', '/backend/api/v1/credentials', '/backend/api/v1/skills', '/backend/api/v1/memory/entries']).toContain(url.pathname + url.search)
+    expect(['/backend/api/v1/api/connections', '/backend/api/v1/credentials', '/backend/api/v1/skills', '/backend/api/v1/memory/entries', '/backend/api/v1/clients', '/backend/api/v1/onboarding']).toContain(url.pathname + url.search)
     expect((init?.method ?? request?.method ?? 'GET').toUpperCase()).toBe('GET')
     expect(init?.body ?? null).toBeNull()
   }
