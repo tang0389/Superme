@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 use tauri::webview::DownloadEvent;
-use tauri::{AppHandle, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -48,6 +48,14 @@ pub fn run() {
             std::thread::spawn(move || connect(&window, &worker));
             Ok(())
         })
+        // The close button only hides the window (macOS convention); Quit / Cmd+Q exits the window
+        // program; the backend keeps running in every case.
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
         .on_menu_event(move |app, event| match event.id().0.as_str() {
             "open-browser" => {
                 if let Some((url, token)) = current(&menu_url) {
@@ -62,8 +70,17 @@ pub fn run() {
             }
             _ => {}
         })
-        .run(tauri::generate_context!())
-        .expect("Subergar window failed to start");
+        .build(tauri::generate_context!())
+        .expect("Subergar window failed to start")
+        .run(|app, event| {
+            // Dock icon clicked while the window is hidden: bring it back.
+            if let RunEvent::Reopen { .. } = event {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            }
+        });
 }
 
 fn install_menu(app: &AppHandle) -> tauri::Result<()> {
@@ -74,7 +91,8 @@ fn install_menu(app: &AppHandle) -> tauri::Result<()> {
         .about(None).separator().item(&open).item(&stop).separator().quit().build()?;
     let edit = SubmenuBuilder::new(app, "Edit")
         .undo().redo().separator().cut().copy().paste().select_all().build()?;
-    let menu = MenuBuilder::new(app).item(&application).item(&edit).build()?;
+    let window_menu = SubmenuBuilder::new(app, "Window").minimize().close_window().build()?;
+    let menu = MenuBuilder::new(app).item(&application).item(&edit).item(&window_menu).build()?;
     app.set_menu(menu)?;
     Ok(())
 }
