@@ -1,6 +1,6 @@
 [package]
 name = "subergar-desktop"
-version = "0.11.0"
+version = "0.12.0"
 description = "Subergar macOS window: a WebView over the local Subergar backend"
 edition = "2021"
 publish = false
