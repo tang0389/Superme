@@ -117,3 +117,7 @@ def ready(client, provider, endpoints, auth=None, **changes):
 
 def gateway_name(item, name):
     return next(entry['gateway_name'] for entry in item['endpoints'] if entry['name'] == name)
+
+async def gateway_tools(client):
+    """Upstream tools only; the hub's two fixed memory tools (P5) are excluded."""
+    return [tool for tool in await client.list_tools() if not tool.name.startswith('memory_')]

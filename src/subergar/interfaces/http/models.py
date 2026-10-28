@@ -137,3 +137,29 @@ class SkillCreate(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     path: Annotated[str, Field(min_length=1, max_length=4096)]
+
+
+MemoryText = Annotated[str, Field(min_length=1, max_length=4000)]
+MemoryTags = Annotated[list[Annotated[str, Field(min_length=1, max_length=32)]], Field(max_length=10)]
+
+
+class MemoryCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    title: Annotated[str, Field(min_length=1, max_length=120)]
+    approach: MemoryText
+    outcome: Annotated[str, Field(max_length=4000)] = ""
+    scope: Annotated[str, Field(min_length=1, max_length=200)]
+    tags: MemoryTags = Field(default_factory=list)
+    verified: bool = False
+
+
+class MemoryPatch(MCPVersion):
+    title: Annotated[str, Field(min_length=1, max_length=120)] | None = None
+    approach: MemoryText | None = None
+    outcome: Annotated[str, Field(max_length=4000)] | None = None
+    scope: Annotated[str, Field(min_length=1, max_length=200)] | None = None
+    tags: MemoryTags | None = None
+    verified: bool | None = None
+    pinned: bool | None = None
+    suppressed: bool | None = None

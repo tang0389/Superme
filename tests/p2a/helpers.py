@@ -92,3 +92,7 @@ def enabled(client, upstream, names=('echo',)):
 
 def gateway_name(item, raw='echo'):
     return next(tool['gateway_name'] for tool in item['tools'] if tool['name'] == raw)
+
+async def gateway_tools(client):
+    """Upstream tools only; the hub's two fixed memory tools (P5) are excluded."""
+    return [tool for tool in await client.list_tools() if not tool.name.startswith('memory_')]

@@ -11,8 +11,8 @@ from starlette.concurrency import run_in_threadpool
 from subergar.core.errors import HubError
 
 from .models import (APICreate, APIPatch, APITest, CredentialCreate, CredentialPatch, MCPCreate, MCPEnabled,
-                     MCPImport, MCPPatch, MCPTools, MCPVersion, QueryVersion, ResourceCreate, ResourcePatch,
-                     SkillCreate)
+                     MCPImport, MCPPatch, MCPTools, MCPVersion, MemoryCreate, MemoryPatch, QueryVersion,
+                     ResourceCreate, ResourcePatch, SkillCreate)
 
 
 router = APIRouter()
@@ -254,4 +254,40 @@ async def enable_skill(request: Request, id: str, payload: MCPEnabled):
 @router.delete("/api/v1/skills/{id}", status_code=204)
 async def delete_skill(request: Request, id: str, expected_version: Annotated[QueryVersion, Query()]):
     await run_in_threadpool(ready_skills(request).delete, id, expected_version)
+    return Response(status_code=204)
+
+
+def ready_memory(request: Request):
+    ready_runtime(request)
+    return request.app.state.memory
+
+
+@router.get("/api/v1/memory/entries")
+async def list_memory(request: Request, q: Annotated[str | None, Query(max_length=200)] = None,
+                      scope: Annotated[str | None, Query(max_length=200)] = None,
+                      tag: Annotated[str | None, Query(max_length=32)] = None,
+                      suppressed: bool = False, limit: Annotated[int, Query(ge=1, le=200)] = 50):
+    items = await run_in_threadpool(ready_memory(request).list, query=q, scope=scope, tag=tag, suppressed=suppressed, limit=limit)
+    return {"items": items}
+
+
+@router.post("/api/v1/memory/entries", status_code=201)
+async def create_memory(request: Request, payload: MemoryCreate):
+    return await run_in_threadpool(ready_memory(request).create, payload.model_dump(), "user")
+
+
+@router.get("/api/v1/memory/entries/{id}")
+async def get_memory(request: Request, id: str):
+    return await run_in_threadpool(ready_memory(request).get, id)
+
+
+@router.patch("/api/v1/memory/entries/{id}")
+async def patch_memory(request: Request, id: str, payload: MemoryPatch):
+    changes = payload.model_dump(exclude_unset=True, exclude={"expected_version"})
+    return await run_in_threadpool(ready_memory(request).update, id, payload.expected_version, changes)
+
+
+@router.delete("/api/v1/memory/entries/{id}", status_code=204)
+async def delete_memory(request: Request, id: str, expected_version: Annotated[QueryVersion, Query()]):
+    await run_in_threadpool(ready_memory(request).delete, id, expected_version)
     return Response(status_code=204)

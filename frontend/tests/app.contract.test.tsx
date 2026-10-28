@@ -1,6 +1,6 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import App from '../src/App'
 import {
   accessibleName, contentEntries, entry, expectNonEmptyValidation,
@@ -149,76 +149,6 @@ describe('P1a frozen user behavior contract', () => {
     await user.click(screen.getByRole('button', { name: '重置示例数据' }))
     await navigate(user, '资料库')
     expect(screen.queryByText('P1a 独立资料条目 6ed847a2', { exact: true })).not.toBeInTheDocument()
-  })
-
-  it('validates Memory text, saves explicitly, and resets edited text', async () => {
-    const user = userEvent.setup()
-    render(<App />)
-    await navigate(user, '记忆')
-    const examples = contentEntries()
-    expect(examples.length).toBeGreaterThan(0)
-    await user.click(examples[0])
-    let body = screen.getByRole('textbox', { name: '记忆正文' }) as HTMLTextAreaElement
-    const original = body.value
-    expect(original.trim()).not.toBe('')
-    const save = screen.getByRole('button', { name: '保存' })
-    await user.clear(body)
-    await user.click(save)
-    expectNoSamplePersistence()
-    expectNonEmptyValidation(body, save)
-    await user.type(body, '   ')
-    await user.click(save)
-    expectNonEmptyValidation(body, save)
-    await user.clear(body)
-    await user.type(body, 'P1a 独立保存的非空记忆正文 6ed847a2。')
-    await user.click(save)
-    expectNoSamplePersistence()
-    await navigate(user, '资料库')
-    await navigate(user, '记忆')
-    body = screen.getByRole('textbox', { name: '记忆正文' }) as HTMLTextAreaElement
-    expect(body).toHaveValue('P1a 独立保存的非空记忆正文 6ed847a2。')
-    await navigate(user, '设置')
-    await user.click(screen.getByRole('button', { name: '重置示例数据' }))
-    await navigate(user, '记忆')
-    expect(screen.getByRole('textbox', { name: '记忆正文' })).toHaveValue(original)
-  })
-
-  it('pins and unpins a Memory example, and requires confirmation before deleting it', async () => {
-    const user = userEvent.setup()
-    // Native confirm is a browser boundary. DOM confirmations are exercised directly.
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
-    render(<App />)
-    await navigate(user, '记忆')
-    const examples = contentEntries()
-    expect(examples.length).toBeGreaterThan(0)
-    await user.click(examples[0])
-    const body = screen.getByRole('textbox', { name: '记忆正文' }) as HTMLTextAreaElement
-    const original = body.value
-    const pin = screen.getByRole('button', { name: /^(?:取消)?固定/ })
-    const wasPinned = accessibleName(pin).startsWith('取消')
-    await user.click(pin)
-    expect(screen.getByRole('button', { name: wasPinned ? /^固定/ : /^取消固定/ })).toBeVisible()
-    await user.click(screen.getByRole('button', { name: wasPinned ? /^固定/ : /^取消固定/ }))
-    expect(screen.getByRole('button', { name: wasPinned ? /^取消固定/ : /^固定/ })).toBeVisible()
-    const deleteButton = () => screen.getByRole('button', { name: /^删除/ })
-    await user.click(deleteButton())
-    if (!confirm.mock.calls.length) {
-      const scope = formScope()
-      expect(scope.getAllByText(/删除/).length).toBeGreaterThan(0)
-      await user.click(scope.getByRole('button', { name: /取消/ }))
-    }
-    expect(screen.getByRole('textbox', { name: '记忆正文' })).toHaveValue(original)
-    expect(contentEntries()).toHaveLength(examples.length)
-    confirm.mockReturnValue(true)
-    const callsBefore = confirm.mock.calls.length
-    await user.click(deleteButton())
-    if (confirm.mock.calls.length === callsBefore) {
-      await user.click(formScope().getByRole('button', { name: /^(确认删除|删除(?:此)?(?:记忆)?)$/ }))
-    }
-    await waitFor(() => expect(contentEntries()).toHaveLength(examples.length - 1))
-    const remainingBody = screen.queryByRole('textbox', { name: '记忆正文' })
-    if (remainingBody) expect(remainingBody).not.toHaveValue(original)
-    expectNoSamplePersistence()
   })
 
   it('shows all clients as pending verification and disables installation or connection', async () => {

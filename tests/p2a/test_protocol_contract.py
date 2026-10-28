@@ -13,6 +13,7 @@ from fastmcp.client.transports import StdioTransport
 import pytest
 
 from .helpers import BASE, create, enabled, error, gateway_name, get, server, discover, write
+from .helpers import gateway_tools
 
 
 async def gone(pid, timeout=5):
@@ -39,7 +40,7 @@ async def test_fixture_itself_exercises_actual_library_stdio_and_content(upstrea
     transport=StdioTransport(command=os.sys.executable,args=upstream.config['args'],
                              cwd=upstream.config['cwd'],env=os.environ.copy(),keep_alive=False)
     async with Client(transport) as direct:
-        names={tool.name for tool in await direct.list_tools()}
+        names={tool.name for tool in await gateway_tools(direct)}
         assert names=={'echo','mixed','logical_error','fail'}
         result=await direct.call_tool('echo',{'message':'self-test'})
         assert result.data['message']=='self-test'
@@ -61,11 +62,11 @@ async def test_discovery_preserves_schemas_and_gateway_exposes_selected_only(cli
     assert echo['output_schema']['type']=='object'
     starts=len(upstream.read('start'))
     async with Client(client.app.state.mcp) as gateway:
-        assert await gateway.list_tools()==[]
+        assert await gateway_tools(gateway)==[]
         item=write(client,item,'tools',{'selected_tools':['echo']})
-        assert await gateway.list_tools()==[]
+        assert await gateway_tools(gateway)==[]
         item=write(client,item,'enabled',{'enabled':True})
-        tools=await gateway.list_tools()
+        tools=await gateway_tools(gateway)
         assert len(upstream.read('start'))==starts, 'Selection, enable and discovery must not connect upstream'
         assert [tool.name for tool in tools]==[gateway_name(item)]
         assert tools[0].input_schema==echo['input_schema']
@@ -97,7 +98,7 @@ async def test_namespaces_stable_unique_and_schema_survives_same_server_names(cl
     assert first['name']==second['name']
     assert gateway_name(first)!=gateway_name(second)
     async with Client(client.app.state.mcp) as gateway:
-        names={tool.name for tool in await gateway.list_tools()}
+        names={tool.name for tool in await gateway_tools(gateway)}
         assert names=={gateway_name(first),gateway_name(second)}
         assert all(re.fullmatch(r'[A-Za-z0-9_-]{1,64}',name) for name in names)
 
@@ -106,7 +107,7 @@ async def test_namespaces_stable_unique_and_schema_survives_same_server_names(cl
 async def test_old_client_cached_tool_denied_without_spawning_after_revocation(client,upstream,change):
     item=enabled(client,upstream)
     async with Client(client.app.state.mcp) as cached:
-        old=(await cached.list_tools())[0]
+        old=(await gateway_tools(cached))[0]
         old_object=await client.app.state.mcp.get_tool(old.name)
         assert old_object is not None
         before=len(upstream.read('start'))
@@ -120,7 +121,7 @@ async def test_old_client_cached_tool_denied_without_spawning_after_revocation(c
         else:
             response=client.patch(f"{BASE}/{item['id']}",json={'expected_version':item['version'],'config':{**upstream.config,'args':upstream.config['args']+['new']}})
             assert response.status_code==200
-        assert await cached.list_tools()==[]
+        assert await gateway_tools(cached)==[]
         await rejected(cached,old.name,{'message':'must-not-send'})
         try:
             result=await old_object.run({'message':'cached-object-must-not-send'})
@@ -158,7 +159,7 @@ async def test_retest_same_description_preserves_selection_changed_description_r
     item=write(client,item,'test',{})
     assert not next(tool for tool in item['tools'] if tool['name']=='echo')['selected']
     async with Client(client.app.state.mcp) as gateway:
-        assert await gateway.list_tools()==[]
+        assert await gateway_tools(gateway)==[]
         await rejected(gateway,gateway_name(item),{'message':'changed-schema-old-cache'})
 
 
@@ -297,13 +298,13 @@ def test_test_failure_safe_persisted_and_retry_uses_new_version(client,upstream,
 async def test_failed_retest_revokes_current_gateway_even_when_previously_ready(client,upstream):
     item=enabled(client,upstream)
     async with Client(client.app.state.mcp) as cached:
-        await cached.list_tools()
+        await gateway_tools(cached)
         upstream.set_control(fail_start=True)
         response=await asyncio.to_thread(client.post,f"{BASE}/{item['id']}/test",json={'expected_version':item['version']})
         error(response,502)
         saved=get(client,item)
         assert not saved['tested'] and saved['status']=='failed'
-        assert await cached.list_tools()==[]
+        assert await gateway_tools(cached)==[]
         before=len(upstream.read('start'))
         await rejected(cached,gateway_name(item),{'message':'after-failed-retest'})
         assert len(upstream.read('start'))==before

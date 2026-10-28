@@ -18,14 +18,6 @@ export interface LibraryItem {
   body: string
 }
 
-export interface MemoryItem {
-  id: string
-  title: string
-  body: string
-  scope: string
-  pinned: boolean
-}
-
 export const resourceKinds: ResourceKind[] = ['MCP', 'Skills', 'API', 'Tools']
 
 export function initialResources(): Resource[] {
@@ -40,13 +32,5 @@ export function initialLibrary(): LibraryItem[] {
     { id: 'library-product', title: 'Subergar 产品笔记', collection: '产品', kind: 'Markdown', body: '一个安静的能力工作区\n\n将资源、资料与记忆放在同一个本地工作区，让不同 Agent 可以使用一致的能力。\n\n资源库\n按 MCP、Skills、API 与 Tools 组织能力。启用选择与实际运行状态分开呈现，细节在需要时打开。\n\n资料与记忆\nLibrary 用于阅读和管理资料；Memory 用于保留需要跨任务使用的信息。两者拥有独立的生命周期。\n\n这是一份用于界面预览的示例资料，不来自本机知识库。' },
     { id: 'library-design', title: '界面设计原则', collection: '设计', kind: 'Markdown', body: '少一点打扰\n\n优先呈现名称、必要状态与主要操作。描述、配置和诊断在需要时展开。\n\n清楚的反馈\n启用一个示例开关后，立即反映当前选择。实际后台是否可用，由独立的只读健康检查说明。\n\n熟悉的桌面体验\n使用系统字体、舒适的列表间距与一致的键盘焦点。跟随系统明暗，也允许手动选择。' },
     { id: 'library-reading', title: '研究阅读清单', collection: '研究', kind: '文本', body: '阅读清单\n\n记录值得继续阅读的主题，整理问题与来源，再逐步形成笔记。\n\n· 本地能力管理的交互方式\n· 资料引用与可追溯性\n· 用户对长期记忆的控制\n\n此列表仅用于预览，不包含外部文件或真实个人资料。' },
-  ]
-}
-
-export function initialMemories(): MemoryItem[] {
-  return [
-    { id: 'memory-communication', title: '沟通偏好', body: '默认使用中文交流。先给出结论，再补充必要的解释；技术内容尽量使用清楚、简短的表达。', scope: '个人', pinned: true },
-    { id: 'memory-project', title: '项目工作方式', body: '开始新功能前先明确范围与验收条件。将实现、独立验证和审查分开，保留可复现的验证记录。', scope: 'Subergar', pinned: false },
-    { id: 'memory-reading', title: '阅读习惯', body: '阅读资料时，先整理关键问题，再记录结论与出处。需要深入时保留原始来源以便回看。', scope: '个人', pinned: false },
   ]
 }

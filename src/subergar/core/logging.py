@@ -17,7 +17,7 @@ from .paths import RuntimePaths
 
 MAX_BYTES = 1024 * 1024
 BACKUP_COUNT = 3
-_EVENTS = {"runtime_started", "runtime_stopped", "startup_failed", "http_request", "http_error", "api_call"}
+_EVENTS = {"runtime_started", "runtime_stopped", "startup_failed", "http_request", "http_error", "api_call", "memory_tool"}
 _METHODS = {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "CONNECT"}
 _ROUTES = {
     "/health", "/ready", "/api/v1/settings", "/api/v1/resources",
@@ -30,6 +30,7 @@ _ROUTES = {
     "/api/v1/api/connections/{id}/test", "/api/v1/api/connections/{id}/enabled",
     "/api/v1/skills", "/api/v1/skills/{id}", "/api/v1/skills/{id}/content",
     "/api/v1/skills/{id}/reimport", "/api/v1/skills/{id}/enabled",
+    "/api/v1/memory/entries", "/api/v1/memory/entries/{id}",
 }
 _LEVELS = {"DEBUG": 10, "INFO": 20, "WARNING": 30, "ERROR": 40, "CRITICAL": 50}
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,79}\Z")
@@ -68,6 +69,9 @@ def _safe_fields(fields: dict) -> dict:
     endpoint = fields.get("endpoint")
     if isinstance(endpoint, str) and _TOOL_NAME.fullmatch(endpoint):
         result["endpoint"] = endpoint
+    status = fields.get("status")
+    if isinstance(status, str) and _IDENTIFIER.fullmatch(status):
+        result["status"] = status
     stack = fields.get("stack")
     if isinstance(stack, list):
         frames = []

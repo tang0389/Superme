@@ -79,8 +79,8 @@ export function mockMcp(initial: Server[] = []) {
       return reply({ status: 'ok', instance_id: 'p2a-independent-ui' })
     }
     if (state.offline) throw new TypeError('Controlled offline fixture')
-    // P3 / P4: the API and Skills groups and the settings credential list are real read-only lists; they stay empty here.
-    if (method === 'GET' && ['/backend/api/v1/api/connections', '/backend/api/v1/credentials', '/backend/api/v1/skills'].includes(path)) return reply({ items: [] })
+    // P3 / P4 / P5: the API and Skills groups, the settings credential list and the memory list are real read-only lists; they stay empty here.
+    if (method === 'GET' && ['/backend/api/v1/api/connections', '/backend/api/v1/credentials', '/backend/api/v1/skills', '/backend/api/v1/memory/entries'].includes(path)) return reply({ items: [] })
     if (path === root && method === 'GET') {
       return state.listFailure ? failure(503, 'not_ready', '后台暂不可用') : reply({ items: state.items })
     }

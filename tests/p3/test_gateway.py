@@ -10,6 +10,7 @@ import pytest
 from .fixtures.provider import DECISION, EMBEDDING, RERANK, SSE
 from .helpers import (BASE, CREDENTIALS, PROVIDER_URL, SAMPLE, SCHEMA, SECRET, create, endpoint, error, gateway_name,
                       get, new_credential, pairs, ready, sent_json, write)
+from .helpers import gateway_tools
 
 async def rejected(gateway, name, args):
     try:
@@ -23,20 +24,20 @@ async def test_list_tools_exposes_enabled_endpoints_of_enabled_tested_connection
     item = create(client, [endpoint('emb','/v1/embeddings',sample=SAMPLE,description='Embed text',input_schema=SCHEMA),
                            endpoint('models','/v1/models','GET'), endpoint('off','/echo',enabled=False)])
     async with Client(client.app.state.mcp) as gateway:
-        assert await gateway.list_tools() == []
+        assert await gateway_tools(gateway) == []
         item = write(client, item, 'test', {'endpoint':'emb'})
-        assert await gateway.list_tools() == []
+        assert await gateway_tools(gateway) == []
         item = write(client, item, 'enabled', {'enabled':True})
-        tools = {tool.name:tool for tool in await gateway.list_tools()}
+        tools = {tool.name:tool for tool in await gateway_tools(gateway)}
         emb, models = tools[gateway_name(item, 'emb')], tools[gateway_name(item, 'models')]
         assert set(tools) == {emb.name, models.name}
         assert emb.description == 'Embed text' and emb.input_schema == SCHEMA
         assert models.description == 'GET /v1/models' and models.input_schema == {'type':'object'}
         twin = ready(client, provider, [endpoint('emb','/v1/embeddings',sample=SAMPLE)], name=item['name'])
         assert twin['name'] == item['name'] and gateway_name(twin, 'emb') != emb.name
-        assert {tool.name for tool in await gateway.list_tools()} == {emb.name, models.name, gateway_name(twin, 'emb')}
+        assert {tool.name for tool in await gateway_tools(gateway)} == {emb.name, models.name, gateway_name(twin, 'emb')}
         write(client, item, 'enabled', {'enabled':False})
-        assert [tool.name for tool in await gateway.list_tools()] == [gateway_name(twin, 'emb')]
+        assert [tool.name for tool in await gateway_tools(gateway)] == [gateway_name(twin, 'emb')]
     assert len(provider.requests) == 2 and get(client, twin)['endpoints'][0]['gateway_name'] == gateway_name(twin, 'emb')
 
 async def test_call_forwards_json_verbatim_and_returns_status_body(client, provider):
@@ -80,7 +81,7 @@ async def test_non_2xx_is_error_and_a_failed_endpoint_test_keeps_working_endpoin
         failed = get(client, item)
         assert failed['version'] == item['version']+1 and failed['tested'] and failed['enabled'] and failed['status'] == 'ready'
         assert failed['last_error'] == {'code':'upstream_status','message':body['error']['message']} and '500' in body['error']['message']
-        assert failed['last_test_at'] >= item['last_test_at'] and len(await gateway.list_tools()) == 4
+        assert failed['last_test_at'] >= item['last_test_at'] and len(await gateway_tools(gateway)) == 4
         assert (await gateway.call_tool(gateway_name(item, 'emb'), {'input':'still serving'})).structured_content['status'] == 200
         recovered = write(client, failed, 'test', {'endpoint':'emb'})
         assert recovered['last_error'] is None and recovered['status'] == 'ready'
@@ -140,7 +141,7 @@ async def test_revoked_policy_rejects_before_any_upstream_request(client, provid
       for change in ('disable','endpoint_off','delete','reconfigure'):
         with subtests.test(change=change):
             item = ready(client, provider, endpoints)
-            assert gateway_name(item, 'echo') in {tool.name for tool in await cached.list_tools()}
+            assert gateway_name(item, 'echo') in {tool.name for tool in await gateway_tools(cached)}
             if change == 'disable':
                 write(client, item, 'enabled', {'enabled':False})
             elif change == 'endpoint_off':
@@ -150,7 +151,7 @@ async def test_revoked_policy_rejects_before_any_upstream_request(client, provid
             else:
                 write(client, item, 'patch', {'headers':{'X-Static':'changed'}})
             sent = len(provider.requests)
-            assert gateway_name(item, 'echo') not in {tool.name for tool in await cached.list_tools()}
+            assert gateway_name(item, 'echo') not in {tool.name for tool in await gateway_tools(cached)}
             await rejected(cached, gateway_name(item, 'echo'), {'probe':'must-not-send'})
             with pytest.raises(HubError) as caught:
                 await client.app.state.api_gateway.call(item['id'], 'echo', {'probe':'must-not-send'})

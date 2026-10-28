@@ -11,6 +11,7 @@ import pytest
 from .conftest import serve
 from .fixtures.provider import SSE
 from .helpers import BASE, CREDENTIALS, SAMPLE, SECRET, endpoint, gateway_name
+from .helpers import gateway_tools
 
 pytestmark = pytest.mark.loopback
 
@@ -33,7 +34,7 @@ async def test_real_tcp_provider_through_real_tcp_gateway(app_factory, data_dir,
         async with httpx2.AsyncClient(base_url=gateway_url, trust_env=False, timeout=15) as admin:
             item = await register(admin, provider_url, [endpoint('emb','/v1/embeddings',sample=SAMPLE), endpoint('models','/v1/models','GET')])
             async with Client(gateway_url+'/mcp') as gateway:
-                assert {tool.name for tool in await gateway.list_tools()} == {entry['gateway_name'] for entry in item['endpoints']}
+                assert {tool.name for tool in await gateway_tools(gateway)} == {entry['gateway_name'] for entry in item['endpoints']}
                 left, right = await asyncio.gather(gateway.call_tool(gateway_name(item, 'emb'), {'input':'left'}),
                                                    gateway.call_tool(gateway_name(item, 'models'), {'page':2}))
                 assert left.structured_content['status'] == 200 and right.structured_content == {'status':200,'body':{'object':'list','data':[{'id':'fixture-model'}]}}

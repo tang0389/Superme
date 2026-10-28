@@ -11,6 +11,7 @@ from fastmcp import Client
 
 from .helpers import (BASE, CREDENTIALS, PROVIDER_URL, SAMPLE, SCHEMA, SECRET, create, endpoint, error, gateway_name,
                       get, new_credential, pairs, ready, sent_json, stamp, write)
+from .helpers import gateway_tools
 
 S = 'VALIDATION_SECRET_SENTINEL'
 EP = endpoint('echo')
@@ -125,15 +126,15 @@ def test_enable_requires_test_and_an_enabled_endpoint(client, provider):
 async def test_removing_all_enabled_endpoints_disables_connection_atomically(client, provider):
     item = ready(client, provider, [endpoint('emb','/v1/embeddings',sample=SAMPLE), endpoint('models','/v1/models','GET')])
     async with Client(client.app.state.mcp) as gateway:
-        assert len(await gateway.list_tools()) == 2
+        assert len(await gateway_tools(gateway)) == 2
         off = write(client, item, 'patch', {'endpoints':[endpoint('emb','/v1/embeddings',sample=SAMPLE,enabled=False)]})
         assert not off['enabled'] and off['tested'] and off['status'] == 'stopped'
-        assert await gateway.list_tools() == []
+        assert await gateway_tools(gateway) == []
         emptied = write(client, off, 'patch', {'endpoints':[]})
         assert emptied['endpoints'] == [] and not emptied['enabled'] and emptied['tested']
         back = write(client, emptied, 'patch', {'endpoints':[endpoint('emb','/v1/embeddings',sample=SAMPLE)]})
         back = write(client, back, 'enabled', {'enabled':True})
-        assert back['status'] == 'ready' and [tool.name for tool in await gateway.list_tools()] == [gateway_name(back, 'emb')]
+        assert back['status'] == 'ready' and [tool.name for tool in await gateway_tools(gateway)] == [gateway_name(back, 'emb')]
 
 def test_endpoint_test_sends_sample_verbatim_with_bearer_and_marks_tested(client, provider):
     provider.auth = ('bearer', SECRET)
@@ -184,9 +185,9 @@ async def test_restart_restores_connections_and_lost_keyring_fails_closed(app_fa
     sent = len(provider.requests)
     with TestClient(app_factory(data_dir), base_url='http://localhost') as active:
         assert get(active, item) == item and active.get(CREDENTIALS).json() == keys
-        assert active.get('/ready').json()['schema_version'] == 4
+        assert active.get('/ready').json()['schema_version'] == 5
         async with Client(active.app.state.mcp) as gateway:
-            assert {tool.name for tool in await gateway.list_tools()} == {entry['gateway_name'] for entry in item['endpoints']}
+            assert {tool.name for tool in await gateway_tools(gateway)} == {entry['gateway_name'] for entry in item['endpoints']}
             result = await gateway.call_tool(gateway_name(item, 'models'))
             assert result.structured_content == {'status':200,'body':{'object':'list','data':[{'id':'fixture-model'}]}}
         assert len(provider.requests) == sent + 1
@@ -198,4 +199,4 @@ async def test_restart_restores_connections_and_lost_keyring_fails_closed(app_fa
         error(active.post(f"{BASE}/{item['id']}/test", json={'expected_version':item['version'],'endpoint':'emb'}), 502, 'credential_missing')
         assert len(provider.requests) == sent + 1
     with sqlite3.connect(data_dir/'state/subergar.sqlite') as db:
-        assert db.execute('PRAGMA user_version').fetchone() == (4,) and db.execute('PRAGMA foreign_key_check').fetchall() == []
+        assert db.execute('PRAGMA user_version').fetchone() == (5,) and db.execute('PRAGMA foreign_key_check').fetchall() == []

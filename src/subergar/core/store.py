@@ -17,7 +17,7 @@ from .errors import HubError
 from .paths import RuntimePaths
 
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 metadata = MetaData()
 resources = Table(
     "resources", metadata,
@@ -85,10 +85,46 @@ skills = Table(
     Column("imported_at", String(32), nullable=False),
 )
 
+memory_entries = Table(
+    "memory_entries", metadata,
+    Column("seq", Integer, primary_key=True, autoincrement=True),
+    Column("id", String(36), nullable=False, unique=True),
+    Column("title", String(120), nullable=False),
+    Column("approach", Text, nullable=False),
+    Column("outcome", Text, nullable=False),
+    Column("scope", String(200), nullable=False),
+    Column("verified", Boolean, nullable=False),
+    Column("tags", JSON, nullable=False),
+    Column("source_client", String(64), nullable=True),
+    Column("pinned", Boolean, nullable=False),
+    Column("suppressed", Boolean, nullable=False),
+    Column("content_hash", String(64), nullable=False, unique=True),
+    Column("version", Integer, nullable=False),
+    Column("created_at", String(32), nullable=False),
+    Column("updated_at", String(32), nullable=False),
+    Column("search", Text, nullable=False),
+    Column("title_search", Text, nullable=False),
+)
+
+# Fixed gateway tool names of the memory module; MCP tools and API endpoints never take them.
+RESERVED_GATEWAY_NAMES = frozenset({"memory_remember", "memory_recall"})
+
+_MEMORY_FTS = (
+    "CREATE VIRTUAL TABLE memory_fts USING fts5(title_search, search, content='memory_entries', "
+    "content_rowid='seq', tokenize='unicode61')",
+    "CREATE TRIGGER memory_ai AFTER INSERT ON memory_entries BEGIN "
+    "INSERT INTO memory_fts(rowid, title_search, search) VALUES (new.seq, new.title_search, new.search); END",
+    "CREATE TRIGGER memory_ad AFTER DELETE ON memory_entries BEGIN "
+    "INSERT INTO memory_fts(memory_fts, rowid, title_search, search) VALUES ('delete', old.seq, old.title_search, old.search); END",
+    "CREATE TRIGGER memory_au AFTER UPDATE ON memory_entries BEGIN "
+    "INSERT INTO memory_fts(memory_fts, rowid, title_search, search) VALUES ('delete', old.seq, old.title_search, old.search); "
+    "INSERT INTO memory_fts(rowid, title_search, search) VALUES (new.seq, new.title_search, new.search); END",
+)
+
 
 def gateway_names(connection: Connection, exclude_resource_id: str | None = None) -> set[str]:
     """Every gateway tool name currently held by MCP tools and API endpoints."""
-    names: set[str] = set()
+    names: set[str] = set(RESERVED_GATEWAY_NAMES)
     for table, column in ((mcp_servers, mcp_servers.c.tools), (api_connections, api_connections.c.endpoints)):
         query = select(table.c.resource_id, column)
         if exclude_resource_id is not None:
@@ -116,7 +152,13 @@ def _migration_4(connection: Connection) -> None:
     skills.create(connection, checkfirst=False)
 
 
-MIGRATIONS = ((1, _migration_1), (2, _migration_2), (3, _migration_3), (4, _migration_4))
+def _migration_5(connection: Connection) -> None:
+    memory_entries.create(connection, checkfirst=False)
+    for statement in _MEMORY_FTS:
+        connection.exec_driver_sql(statement)
+
+
+MIGRATIONS = ((1, _migration_1), (2, _migration_2), (3, _migration_3), (4, _migration_4), (5, _migration_5))
 
 
 class SQLiteStore:
@@ -163,8 +205,9 @@ class SQLiteStore:
                         current = version
                 # Detect a version marker without its expected table/columns.
                 connection.execute(resources.select().limit(0))
-                for table in (mcp_servers, credentials, api_connections, skills):
+                for table in (mcp_servers, credentials, api_connections, skills, memory_entries):
                     connection.execute(table.select().limit(0))
+                connection.exec_driver_sql("SELECT rowid FROM memory_fts LIMIT 0")
             return current
         except HubError as exc:
             if exc.code == "store_error":

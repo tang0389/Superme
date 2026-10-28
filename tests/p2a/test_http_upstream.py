@@ -15,6 +15,7 @@ import pytest
 
 from .conftest import FIXTURE, serve
 from .helpers import BASE, create, error, gateway_name, get, write
+from .helpers import gateway_tools
 
 pytestmark=pytest.mark.loopback
 
@@ -44,7 +45,7 @@ async def test_real_streamable_http_discovery_and_gateway_client_transport(app_f
                 assert response.status_code==200
                 item=response.json()
                 async with Client(gateway_url+'/mcp') as left,Client(gateway_url+'/mcp') as right:
-                    assert [tool.name for tool in await left.list_tools()]==[gateway_name(item)]
+                    assert [tool.name for tool in await gateway_tools(left)]==[gateway_name(item)]
                     values=await asyncio.gather(left.call_tool(gateway_name(item),{'message':'http-left'}),right.call_tool(gateway_name(item),{'message':'http-right'}))
                     assert [value.data['message'] for value in values]==['http-left','http-right']
                     response=await admin.put(f"{BASE}/{item['id']}/enabled",json={'expected_version':item['version'],'enabled':False})

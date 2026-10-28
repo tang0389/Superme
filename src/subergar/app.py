@@ -17,6 +17,7 @@ from subergar.core.credentials import CredentialStore
 from subergar.core.errors import HubError
 from subergar.core.runtime import HubRuntime
 from subergar.core.mcp_manager import MCPManager
+from subergar.core.memory import MemoryStore
 from subergar.core.skills import SkillManager
 from subergar.interfaces.http.boundary import ManagementBoundaryMiddleware, error_response
 from subergar.interfaces.http.routes import router
@@ -34,7 +35,8 @@ def create_app(data_dir: Path, *, keyring=None, transport=None) -> FastAPI:
     manager = MCPManager(runtime)
     credentials = CredentialStore(runtime, keyring if keyring is not None else keyring_backends.get_keyring())
     gateway = APIGateway(runtime, credentials, transport)
-    mcp = FastMCP("Subergar", providers=[GatewayProvider(manager, gateway)], mask_error_details=True,
+    memory = MemoryStore(runtime)
+    mcp = FastMCP("Subergar", providers=[GatewayProvider(manager, gateway, memory)], mask_error_details=True,
                   strict_input_validation=False, dereference_schemas=False, tasks=False)
     mcp_http = mcp.http_app(path="/mcp", transport="streamable-http", stateless_http=True)
 
@@ -61,6 +63,7 @@ def create_app(data_dir: Path, *, keyring=None, transport=None) -> FastAPI:
     app.state.api_gateway = gateway
     app.state.credentials = credentials
     app.state.skills = SkillManager(runtime)
+    app.state.memory = memory
     app.state.mcp = mcp
     app.include_router(router)
     # Preserve the FastMCP ASGI middleware and the exact /mcp path, while

@@ -30,7 +30,8 @@ export function expectPageSources(name: PageName) {
   } else if (name === '资料库') {
     expect(main.getByText('示例资料库', { exact: true })).toBeVisible()
   } else if (name === '记忆') {
-    expect(main.getByText('示例记忆', { exact: true })).toBeVisible()
+    expect(main.getByRole('complementary', { name: '记忆列表' })).toBeVisible()
+    expect(main.queryByText('示例记忆', { exact: true })).not.toBeInTheDocument()
   } else if (name === '接入') {
     expect(main.getAllByText('待验证', { exact: true }).length).toBeGreaterThan(0)
   } else {
@@ -61,7 +62,7 @@ export function mockHealth(body: unknown = { status: 'ok', instance_id: 'p1a-tes
       mcpRequests.push([input, init])
       return Promise.resolve(healthResponse({ items: [] }))
     }
-    if (['/backend/api/v1/api/connections', '/backend/api/v1/credentials', '/backend/api/v1/skills'].includes(url.pathname)) {
+    if (['/backend/api/v1/api/connections', '/backend/api/v1/credentials', '/backend/api/v1/skills', '/backend/api/v1/memory/entries'].includes(url.pathname)) {
       apiRequests.push([input, init])
       return Promise.resolve(healthResponse({ items: [] }))
     }
@@ -93,7 +94,7 @@ export function expectOnlyReadOnlyHealthRequests(fetchMock: ReturnType<typeof mo
     const request = typeof input === 'object' && 'url' in input ? input : undefined
     const url = new URL(request?.url ?? String(input), window.location.href)
     expect(url.origin).toBe(window.location.origin)
-    expect(['/backend/api/v1/api/connections', '/backend/api/v1/credentials', '/backend/api/v1/skills']).toContain(url.pathname + url.search)
+    expect(['/backend/api/v1/api/connections', '/backend/api/v1/credentials', '/backend/api/v1/skills', '/backend/api/v1/memory/entries']).toContain(url.pathname + url.search)
     expect((init?.method ?? request?.method ?? 'GET').toUpperCase()).toBe('GET')
     expect(init?.body ?? null).toBeNull()
   }
