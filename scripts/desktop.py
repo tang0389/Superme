@@ -16,6 +16,7 @@ MANIFEST = APP_DIR / "src-tauri/Cargo.toml"
 TAURI_CLI = ROOT / "frontend/node_modules/@tauri-apps/cli/tauri.js"
 TARGET = ROOT / ".cache/cargo-target"
 BUNDLE_BINARY = TARGET / "release/bundle/macos/Subergar.app/Contents/MacOS/subergar-desktop"
+ACTIONS = ["check", "test", "cargo", "build", "dev", "run"]
 
 
 def directory(path: Path) -> Path:
@@ -50,11 +51,13 @@ def environment(scope: str) -> dict[str, str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scope", default="supervisor")
-    parser.add_argument("action", choices=["check", "test", "cargo", "build", "dev", "run"])
-    parser.add_argument("arguments", nargs=argparse.REMAINDER)
-    args = parser.parse_args()
-    # Pass arguments through verbatim: `test --offline` reaches cargo, `test -- --ignored` reaches the test binary.
-    extra = list(args.arguments)
+    parser.add_argument("action", choices=ACTIONS)
+    # Everything after the action is passed through verbatim (argparse would eat a leading "--"):
+    # `test --offline` reaches cargo, `test -- --ignored` reaches the test binary.
+    argv = sys.argv[1:]
+    cut = next((index for index, item in enumerate(argv) if item in ACTIONS), len(argv)) + 1
+    args = parser.parse_args(argv[:cut])
+    extra = argv[cut:]
     env = environment(args.scope)
     cargo = shutil.which("cargo")
     if not cargo:
