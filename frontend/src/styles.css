@@ -16,6 +16,7 @@
   --line: #e7e7ee;
   --line-soft: #eeeef3;
   --accent: #7163d4;
+  --brand-bg: #7163d4;
   --on-accent: #fff;
   --accent-hover: #6153c3;
   --accent-soft: #eeebfb;
@@ -36,6 +37,7 @@
   --line: #33343e;
   --line-soft: #2a2b34;
   --accent: #9b8cf1;
+  --brand-bg: #5a4ec4;
   --on-accent: #211c35;
   --accent-hover: #aa9bf9;
   --accent-soft: #302b47;
@@ -64,8 +66,8 @@ h1, h2, h3, p { margin: 0; }
 .skip-link { position: absolute; left: 88px; top: -60px; z-index: 100; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
 .skip-link:focus { top: 10px; }
 .navigation-rail { width: 78px; flex: 0 0 78px; display: flex; flex-direction: column; align-items: center; background: var(--rail); border-right: 1px solid var(--line); padding: 19px 9px 15px; }
-.brand-mark { width: 34px; height: 34px; color: var(--accent); margin: 0 0 29px; }
-.brand-mark svg { width: 100%; height: 100%; }
+.brand-mark { width: 34px; height: 34px; margin: 0 0 29px; display: flex; align-items: center; justify-content: center; border-radius: 9px; background: var(--brand-bg); color: #fff; }
+.brand-mark svg { width: 22px; height: 22px; }
 .navigation-rail nav { display: flex; flex-direction: column; gap: 11px; width: 100%; }
 .nav-item { width: 59px; height: 62px; display: flex; align-items: center; justify-content: center; gap: 6px; flex-direction: column; color: var(--secondary); border-radius: 10px; transition: color .15s, background .15s; position: relative; }
 .nav-item span { font-size: 10px; line-height: 1.2; font-weight: 500; letter-spacing: .01em; }

@@ -1,6 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 30">
-  <style>path, rect { fill: #7163d4; } @media (prefers-color-scheme: dark) { path, rect { fill: #9b8cf1; } }</style>
-  <path d="M5 13a10 10 0 0 1 20 0z"/>
-  <rect x="5" y="15" width="20" height="4" rx="2"/>
-  <rect x="5" y="21" width="20" height="5" rx="2.5"/>
+  <rect width="30" height="30" rx="7" fill="#7163d4"/>
+  <g fill="#fff" transform="translate(4 4) scale(0.7333)">
+    <path d="M5 13a10 10 0 0 1 20 0z"/>
+    <rect x="5" y="15" width="20" height="4" rx="2"/>
+    <rect x="5" y="21" width="20" height="5" rx="2.5"/>
+  </g>
 </svg>
