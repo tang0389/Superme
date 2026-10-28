@@ -53,7 +53,8 @@ def main() -> int:
     parser.add_argument("action", choices=["check", "test", "cargo", "build", "dev", "run"])
     parser.add_argument("arguments", nargs=argparse.REMAINDER)
     args = parser.parse_args()
-    extra = args.arguments[1:] if args.arguments[:1] == ["--"] else args.arguments
+    # Pass arguments through verbatim: `test --offline` reaches cargo, `test -- --ignored` reaches the test binary.
+    extra = list(args.arguments)
     env = environment(args.scope)
     cargo = shutil.which("cargo")
     if not cargo:
