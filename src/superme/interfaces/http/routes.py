@@ -6,14 +6,14 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query, Request, Response
 from pathlib import Path
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from superme.core import onboarding
+from superme.core import library as library_module, onboarding
 from superme.core.errors import HubError
 
 from .models import (APICreate, APIPatch, APITest, CredentialCreate, CredentialPatch, MCPCreate, MCPEnabled,
-                     ClientEnabled, MCPImport, MCPPatch, MCPTools, MCPVersion, MemoryCreate, MemoryPatch,
+                     ClientEnabled, LibraryFolderCreate, LibraryFolderPatch, MCPImport, MCPPatch, MCPTools, MCPVersion, MemoryCreate, MemoryPatch,
                      QueryVersion, ResourceCreate, ResourcePatch, SkillCreate)
 
 
@@ -293,6 +293,88 @@ async def patch_memory(request: Request, id: str, payload: MemoryPatch):
 async def delete_memory(request: Request, id: str, expected_version: Annotated[QueryVersion, Query()]):
     await run_in_threadpool(ready_memory(request).delete, id, expected_version)
     return Response(status_code=204)
+
+
+def ready_library(request: Request):
+    ready_runtime(request)
+    return request.app.state.library
+
+
+@router.get("/api/v1/library/folders")
+async def list_library_folders(request: Request):
+    return {"items": await run_in_threadpool(ready_library(request).list)}
+
+
+@router.post("/api/v1/library/folders", status_code=201)
+async def create_library_folder(request: Request, payload: LibraryFolderCreate):
+    return await run_in_threadpool(ready_library(request).create, payload.model_dump())
+
+
+@router.patch("/api/v1/library/folders/{id}")
+async def patch_library_folder(request: Request, id: str, payload: LibraryFolderPatch):
+    changes = payload.model_dump(exclude_unset=True, exclude={"expected_version"})
+    return await run_in_threadpool(ready_library(request).update, id, payload.expected_version, changes)
+
+
+@router.delete("/api/v1/library/folders/{id}", status_code=204)
+async def delete_library_folder(request: Request, id: str, expected_version: Annotated[QueryVersion, Query()]):
+    await run_in_threadpool(ready_library(request).delete, id, expected_version)
+    return Response(status_code=204)
+
+
+LibraryPath = Annotated[str, Query(max_length=4096)]
+
+
+@router.get("/api/v1/library/folders/{id}/entries")
+async def library_entries(request: Request, id: str, path: LibraryPath = "", offset: Annotated[int, Query(ge=0)] = 0):
+    library = ready_library(request)
+    return await run_in_threadpool(lambda: library.browse(library.get(id), path, offset))
+
+
+@router.get("/api/v1/library/folders/{id}/read")
+async def library_read(request: Request, id: str, path: LibraryPath, start_line: Annotated[int | None, Query(ge=1)] = None,
+                       anchor: Annotated[str | None, Query(min_length=1, max_length=500)] = None,
+                       pages: Annotated[str | None, Query(max_length=16)] = None):
+    library = ready_library(request)
+    result, _ = await run_in_threadpool(
+        lambda: library.read(library.get(id), path, start_line=start_line, anchor=anchor, pages=pages))
+    return result
+
+
+_MEDIA = {"pdf": "application/pdf", "text": "text/plain; charset=utf-8", "html": "text/plain; charset=utf-8"}
+
+
+@router.get("/api/v1/library/folders/{id}/file")
+async def library_file(request: Request, id: str, path: LibraryPath):
+    library = ready_library(request)
+
+    def locate():
+        folder = library.get(id)
+        target = library_module.resolve(folder, path)
+        if not Path(target).is_file():
+            raise library_module.path_missing()
+        kind = library_module.kind_of(target)
+        media = library_module.IMAGES.get(Path(target).suffix.lower()) if kind == "image" else _MEDIA.get(kind)
+        return target, media or "application/octet-stream"
+
+    target, media = await run_in_threadpool(locate)
+    return FileResponse(target, media_type=media, headers={
+        "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox", "Cache-Control": "no-store"})
+
+
+@router.get("/api/v1/library/search")
+async def library_search(request: Request, q: Annotated[str, Query(min_length=1, max_length=200)],
+                         folder: Annotated[str | None, Query(max_length=64)] = None, path: LibraryPath | None = None,
+                         limit: Annotated[int, Query(ge=1, le=100)] = 20):
+    library = ready_library(request)
+
+    def run():
+        if path is not None and folder is None:
+            raise HubError("validation_error", "Invalid resource fields.", 422)
+        folders = [library.by_name(folder)] if folder is not None else library.list()
+        return library.search(folders, q, path, limit)
+
+    return await run_in_threadpool(run)
 
 
 def ready_clients(request: Request):

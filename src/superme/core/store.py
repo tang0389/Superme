@@ -17,7 +17,7 @@ from .errors import HubError
 from .paths import RuntimePaths
 
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 metadata = MetaData()
 resources = Table(
     "resources", metadata,
@@ -116,8 +116,20 @@ clients = Table(
     Column("enabled", Boolean, nullable=False),
 )
 
-# Fixed gateway tool names of the memory module; MCP tools and API endpoints never take them.
-RESERVED_GATEWAY_NAMES = frozenset({"memory_remember", "memory_recall"})
+library_folders = Table(
+    "library_folders", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("name", String(64), nullable=False, unique=True),
+    Column("path", Text, nullable=False, unique=True),
+    Column("description", Text, nullable=False),
+    Column("excluded", JSON, nullable=False),
+    Column("version", Integer, nullable=False),
+    Column("created_at", String(32), nullable=False),
+    Column("updated_at", String(32), nullable=False),
+)
+
+# Fixed gateway tool names of the memory and library modules; MCP tools and API endpoints never take them.
+RESERVED_GATEWAY_NAMES = frozenset({"memory_remember", "memory_recall", "library_browse", "library_read", "library_search"})
 
 _MEMORY_FTS = (
     "CREATE VIRTUAL TABLE memory_fts USING fts5(title_search, search, content='memory_entries', "
@@ -172,8 +184,12 @@ def _migration_6(connection: Connection) -> None:
     clients.create(connection, checkfirst=False)
 
 
+def _migration_7(connection: Connection) -> None:
+    library_folders.create(connection, checkfirst=False)
+
+
 MIGRATIONS = ((1, _migration_1), (2, _migration_2), (3, _migration_3), (4, _migration_4), (5, _migration_5),
-              (6, _migration_6))
+              (6, _migration_6), (7, _migration_7))
 
 
 class SQLiteStore:
@@ -220,7 +236,7 @@ class SQLiteStore:
                         current = version
                 # Detect a version marker without its expected table/columns.
                 connection.execute(resources.select().limit(0))
-                for table in (mcp_servers, credentials, api_connections, skills, memory_entries, clients):
+                for table in (mcp_servers, credentials, api_connections, skills, memory_entries, clients, library_folders):
                     connection.execute(table.select().limit(0))
                 connection.exec_driver_sql("SELECT rowid FROM memory_fts LIMIT 0")
             return current

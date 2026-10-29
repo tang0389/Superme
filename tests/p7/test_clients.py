@@ -107,7 +107,7 @@ async def test_restart_restores_clients_and_generic_resources_exclude_them(app_f
         assert set(before) == {'RESTART_SENTINEL_A', 'RESTART_SENTINEL_B'}
         assert active.get('/api/v1/resources').json() == {'items': []}
     with TestClient(app_factory(data_dir), base_url='http://localhost') as active:
-        assert clients(active) == before and active.get('/ready').json()['schema_version'] == 6
+        assert clients(active) == before and active.get('/ready').json()['schema_version'] == 7
         async with agent(active, 'RESTART_SENTINEL_B') as gateway:
             assert await gateway.list_tools() == []
         async with agent(active, 'RESTART_SENTINEL_A') as gateway:
@@ -117,5 +117,5 @@ async def test_restart_restores_clients_and_generic_resources_exclude_them(app_f
         assert after['RESTART_SENTINEL_B']['enabled'] is False and after['RESTART_SENTINEL_B']['first_seen'] == before['RESTART_SENTINEL_B']['first_seen']
         assert 'RESTART_SENTINEL' not in active.get('/api/v1/resources').text
     with sqlite3.connect(data_dir / 'state/superme.sqlite') as db:
-        assert db.execute('PRAGMA user_version').fetchone() == (6,) and db.execute('PRAGMA integrity_check').fetchone() == ('ok',)
+        assert db.execute('PRAGMA user_version').fetchone() == (7,) and db.execute('PRAGMA integrity_check').fetchone() == ('ok',)
     assert 'RESTART_SENTINEL_B' in on_handshake

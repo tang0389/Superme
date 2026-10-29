@@ -3,9 +3,8 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import App from '../src/App'
 import {
-  accessibleName, contentEntries, entry, expectNonEmptyValidation,
-  expectOnlyReadOnlyHealthRequests, expectPageSources, formScope, mockHealth, navigate, pages,
-  readablePreview, storageSnapshot,
+  accessibleName, entry, expectOnlyReadOnlyHealthRequests, expectPageSources, mockHealth,
+  navigate, pages, storageSnapshot,
 } from './contract-helpers'
 
 let fetchMock: ReturnType<typeof mockHealth>
@@ -46,7 +45,7 @@ describe('P1a frozen user behavior contract', () => {
 
     entry('Library').focus()
     await user.keyboard('{Enter}')
-    expect(screen.getByRole('button', { name: 'Add item' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Add folder' })).toBeVisible()
     for (const name of ['Memory', 'Clients', 'Settings', 'Resources'] as const) await navigate(user, name)
     for (const button of screen.getAllByRole('button')) expect(button).not.toHaveAccessibleName('')
   })
@@ -106,49 +105,6 @@ describe('P1a frozen user behavior contract', () => {
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('button', { name: /Close/ })).not.toBeInTheDocument()
     expect(title).toHaveFocus()
-  })
-
-  it('selects a Library example and exposes a readable preview', async () => {
-    const user = userEvent.setup()
-    render(<App />)
-    await navigate(user, 'Library')
-    const examples = contentEntries()
-    expect(examples.length).toBeGreaterThan(0)
-    await user.click(examples[0])
-    const preview = readablePreview()
-    expect(preview).toBeVisible()
-    expect(preview.textContent?.trim().length).toBeGreaterThan(10)
-  })
-
-  it('rejects an empty Library title, adds a memory-only example, previews it, and resets it', async () => {
-    const user = userEvent.setup()
-    render(<App />)
-    await navigate(user, 'Library')
-    await user.click(screen.getByRole('button', { name: 'Add item' }))
-    const scope = formScope()
-    const title = scope.getByRole('textbox', { name: 'Item title' }) as HTMLInputElement
-    const submitCandidates = scope.getAllByRole('button', { name: /^(Add(?: sample)?(?: item| entry)?|Confirm add|Save)$/ })
-    const submit = submitCandidates.at(-1)!
-    expect(scope.getAllByText(/sample/).length).toBeGreaterThan(0)
-    await user.clear(title)
-    await user.click(submit)
-    expectNonEmptyValidation(title, submit)
-    await user.type(title, '   ')
-    await user.click(submit)
-    expectNonEmptyValidation(title, submit)
-    await user.clear(title)
-    await user.type(title, 'P1a 独立资料条目 6ed847a2')
-    const body = scope.queryByRole('textbox', { name: /Body|Content|Summary/ })
-    if (body) await user.type(body, '这是通过界面添加的内存示例预览正文。')
-    await user.click(submit)
-    const added = await screen.findAllByText('P1a 独立资料条目 6ed847a2', { exact: true })
-    await user.click(added[0])
-    expect(readablePreview()).toHaveTextContent('P1a 独立资料条目 6ed847a2')
-    expectNoSamplePersistence()
-    await navigate(user, 'Settings')
-    await user.click(screen.getByRole('button', { name: 'Reset sample data' }))
-    await navigate(user, 'Library')
-    expect(screen.queryByText('P1a 独立资料条目 6ed847a2', { exact: true })).not.toBeInTheDocument()
   })
 
   it('offers the system, light, and dark appearance choices', async () => {

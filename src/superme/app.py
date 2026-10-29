@@ -18,6 +18,7 @@ from superme.core.credentials import CredentialStore
 from superme.core.errors import HubError
 from superme.core.runtime import HubRuntime
 from superme.core.mcp_manager import MCPManager
+from superme.core.library import Library
 from superme.core.memory import MemoryStore
 from superme.core.skills import SkillManager
 from superme.interfaces.http.boundary import ManagementBoundaryMiddleware, error_response
@@ -42,8 +43,9 @@ def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | N
     credentials = CredentialStore(runtime, keyring if keyring is not None else keyring_backends.get_keyring())
     gateway = APIGateway(runtime, credentials, transport)
     memory = MemoryStore(runtime)
+    library = Library(runtime)
     clients = ClientRegistry(runtime)
-    mcp = FastMCP("Superme", providers=[GatewayProvider(manager, gateway, memory)],
+    mcp = FastMCP("Superme", providers=[GatewayProvider(manager, gateway, memory, library)],
                   middleware=[ClientMiddleware(clients)], mask_error_details=True,
                   strict_input_validation=False, dereference_schemas=False, tasks=False)
     # Stateful sessions keep the client's clientInfo across requests (needed for per-client
@@ -74,6 +76,7 @@ def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | N
     app.state.credentials = credentials
     app.state.skills = SkillManager(runtime)
     app.state.memory = memory
+    app.state.library = library
     app.state.clients = clients
     app.state.mcp = mcp
     app.state.stop_server = None  # `python -m superme` injects the graceful-exit callback

@@ -3,14 +3,14 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import App from '../src/App'
-import { accessibleName } from './contract-helpers'
+import { accessibleName, serveEmptyLibrary } from './contract-helpers'
 import { dto, expectNoContractViolations, mockMcp, root } from './p2a-mcp-fixture'
 
 afterEach(expectNoContractViolations)
 // §4: CJK Unified Ideographs, Hiragana + Katakana, full-width ASCII punctuation.
 const CJK = /[一-鿿぀-ヿ！-｠]/
 const SERVER = 'Fixture HTTP server'
-const ROUTES: Array<[string, string]> = [['/', root], ['/library', '/backend/health'], ['/memory', '/backend/api/v1/memory/entries'], ['/connections', '/backend/api/v1/onboarding'], ['/settings', '/backend/api/v1/credentials']]
+const ROUTES: Array<[string, string]> = [['/', root], ['/library', '/backend/api/v1/library/folders'], ['/memory', '/backend/api/v1/memory/entries'], ['/connections', '/backend/api/v1/onboarding'], ['/settings', '/backend/api/v1/credentials']]
 
 function expectEnglish(label: string) {
   const text = document.body.textContent ?? ''
@@ -29,6 +29,7 @@ function expectNavigation() {
 describe('P8c English-only UI', () => {
   it('renders every page and a server detail without CJK text, with the frozen navigation and empty-state literals', async () => {
     const api = mockMcp([dto({ name: SERVER })])
+    serveEmptyLibrary(api)
     const user = userEvent.setup()
     for (const [route, awaited] of ROUTES) {
       const before = api.state.calls.length

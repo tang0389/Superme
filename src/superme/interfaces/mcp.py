@@ -12,13 +12,16 @@ from fastmcp.server.dependencies import get_context
 from fastmcp.server.middleware import Middleware
 from fastmcp.server.providers import Provider
 from fastmcp.tools import Tool, ToolResult
-from mcp.types import TextContent
+import base64
+
+from mcp.types import ImageContent, TextContent
 from pydantic import PrivateAttr
 
 from superme.core.api_gateway import APIGateway
 from superme.core.clients import ClientRegistry, client_name, client_version
 from superme.core.errors import HubError
 from superme.core.mcp_manager import MCPManager, tool_identity
+from superme.core.library import Library
 from superme.core.memory import MemoryStore
 
 _STRING = {"type": "string"}
@@ -129,12 +132,89 @@ class MemoryTool(Tool):
                           structured_content=result)
 
 
+_FOLDER = {"type": "string", "description": "Folder name from library_browse."}
+_PATH = {"type": "string", "description": "Path relative to the folder, '/'-separated."}
+LIBRARY_TOOLS = {
+    "library_browse": ({"type": "object", "properties": {
+        "folder": _FOLDER, "path": _PATH, "offset": {"type": "integer", "minimum": 0, "description": "Skip this many entries."}}},
+        "List the user's registered read-only folders (no arguments), or one directory's entries (folder, path). "
+        "A directory's AGENTS.md / README.md / INDEX.md is returned as 'guide': read it first, it explains how the "
+        "folder is organised. Up to 500 entries per call; use offset when 'truncated' is true."),
+    "library_read": ({"type": "object", "required": ["folder", "path"], "properties": {
+        "folder": _FOLDER, "path": _PATH,
+        "start_line": {"type": "integer", "minimum": 1, "description": "Continue a text file from this line."},
+        "anchor": {"type": "string", "description": "Read only one section: an id=\"X\" anchor or a Markdown heading text."},
+        "pages": {"type": "string", "description": "PDF pages, e.g. '5' or '5-8' (at most 20 per call)."}}},
+        "Read a file from a registered folder (read-only). Text, Markdown and HTML (as plain text) come in chunks of "
+        "about 32 KiB; follow next_start_line. Links like [S1](notes.md#S1) map to path + anchor; resolve '../' "
+        "against the current file. PDFs return text by page range; follow next_page. Images return the image itself."),
+    "library_search": ({"type": "object", "required": ["query"], "properties": {
+        "query": {"type": "string", "description": "Words that must all appear (case-insensitive)."},
+        "folder": _FOLDER, "path": {"type": "string", "description": "Limit to this subdirectory (needs folder)."},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 100, "description": "Hits to return (default 20)."}}},
+        "Search registered folders on demand: file names first, then matching lines in text and Markdown files. "
+        "PDF, HTML and image contents are not searched; find them through a wiki or index page, or by file name. "
+        "To open a [[name]] wiki link, search for its name. Narrow with folder and path (e.g. a wiki directory) when "
+        "results are truncated."),
+}
+LIBRARY_ERROR = "Invalid library arguments."
+
+
+class LibraryTool(Tool):
+    _library: Library = PrivateAttr()
+
+    def __init__(self, library: Library, name: str):
+        schema, description = LIBRARY_TOOLS[name]
+        super().__init__(name=name, description=description, parameters=schema)
+        self._library = library
+
+    def _call(self, arguments: dict[str, Any]) -> tuple[dict, bytes | None]:
+        allowed = set(LIBRARY_TOOLS[self.name][0]["properties"])
+        if not isinstance(arguments, dict) or not arguments.keys() <= allowed:
+            raise HubError("validation_error", LIBRARY_ERROR, 422)
+        library = self._library
+        if self.name == "library_browse":
+            if arguments.get("folder") is None:
+                if arguments.get("path") is not None:
+                    raise HubError("validation_error", LIBRARY_ERROR, 422)
+                return {"folders": [{"name": item["name"], "description": item["description"]} for item in library.list()]}, None
+            return library.browse(library.by_name(arguments["folder"]), arguments.get("path"), arguments.get("offset", 0)), None
+        if self.name == "library_read":
+            return library.read(library.by_name(arguments.get("folder")), arguments.get("path"),
+                                start_line=arguments.get("start_line"), anchor=arguments.get("anchor"), pages=arguments.get("pages"))
+        if arguments.get("path") is not None and arguments.get("folder") is None:
+            raise HubError("validation_error", LIBRARY_ERROR, 422)
+        folders = [library.by_name(arguments["folder"])] if arguments.get("folder") is not None else library.list()
+        return library.search(folders, arguments.get("query"), arguments.get("path"), arguments.get("limit", 20)), None
+
+    async def run(self, arguments: dict[str, Any]) -> ToolResult:
+        started = time.perf_counter()
+        fields: dict[str, Any] = {"endpoint": self.name, "status": "ok"}
+        try:
+            result, image = await asyncio.to_thread(self._call, arguments)
+        except HubError as exc:
+            fields["status"], fields["error_type"] = "error", exc.code
+            raise ToolError(LIBRARY_ERROR if exc.code == "validation_error" else exc.message) from None
+        finally:
+            fields["duration_ms"] = round((time.perf_counter() - started) * 1000, 3)
+            try:
+                await asyncio.to_thread(self._library.runtime.log, "library_tool", **fields)
+            except Exception:
+                pass
+        if image is not None:
+            content = [ImageContent(type="image", data=base64.b64encode(image).decode("ascii"), mime_type=result["mime_type"])]
+        else:
+            content = [TextContent(type="text", text=json.dumps(result, ensure_ascii=False))]
+        return ToolResult(content=content, structured_content=result)
+
+
 class GatewayProvider(Provider):
-    def __init__(self, manager: MCPManager, gateway: APIGateway, memory: MemoryStore):
+    def __init__(self, manager: MCPManager, gateway: APIGateway, memory: MemoryStore, library: Library):
         super().__init__()
         self.manager = manager
         self.gateway = gateway
         self.memory = memory
+        self.library = library
 
     async def _list_tools(self):
         if not self.manager.runtime.started:
@@ -143,7 +223,8 @@ class GatewayProvider(Provider):
         endpoints = await asyncio.to_thread(self.gateway.exposed_endpoints)
         return [GatewayTool(self.manager, server, tool) for server, tool in exposed] + [
             EndpointTool(self.gateway, connection, endpoint) for connection, endpoint in endpoints] + [
-            MemoryTool(self.memory, "memory_remember"), MemoryTool(self.memory, "memory_recall")]
+            MemoryTool(self.memory, "memory_remember"), MemoryTool(self.memory, "memory_recall")] + [
+            LibraryTool(self.library, name) for name in LIBRARY_TOOLS]
 
     async def _get_tool(self, name: str, version=None):
         for tool in await self._list_tools():

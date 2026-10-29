@@ -2,7 +2,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import App from '../src/App'
-import { entry, expectPageSources, formScope, navigate } from './contract-helpers'
+import { entry, expectPageSources, formScope, navigate, serveEmptyLibrary } from './contract-helpers'
 import { discovery, dto, expectNoContractViolations, mockMcp, root } from './p2a-mcp-fixture'
 
 beforeEach(() => window.history.replaceState({}, '', '/'))
@@ -94,8 +94,8 @@ describe('P2a frozen real MCP user flow with strict HTTP/DTO fixtures', () => {
     render(<App />)
     expect(await mcp().findByRole('alert')).toBeVisible()
     await navigate(user, 'Library')
-    await user.click(screen.getByRole('button', { name: 'Add item' }))
-    expect(screen.getByRole('textbox', { name: 'Item title' })).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: 'Add folder' }))
+    expect(screen.getByRole('textbox', { name: 'Folder path' })).toBeEnabled()
     await user.keyboard('{Escape}')
     await navigate(user, 'Memory')
     expectPageSources('Memory')
@@ -104,6 +104,7 @@ describe('P2a frozen real MCP user flow with strict HTTP/DTO fixtures', () => {
 
   it('disables duplicate test while pending, then discovers tools and permits other page navigation', async () => {
     const api = mockMcp([dto()])
+    serveEmptyLibrary(api)
     let release!: () => void
     api.state.testGate = new Promise<void>((resolve) => { release = resolve })
     const user = userEvent.setup()
@@ -117,7 +118,7 @@ describe('P2a frozen real MCP user flow with strict HTTP/DTO fixtures', () => {
     expect(await screen.findByRole('checkbox', { name: 'Expose echo' })).not.toBeChecked()
     if (screen.queryByRole('dialog')) await user.keyboard('{Escape}')
     await navigate(user, 'Library')
-    expect(screen.getByRole('button', { name: 'Add item' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Add folder' })).toBeEnabled()
   })
 
   it('rereads the incremented version after recorded test failure before retrying', async () => {

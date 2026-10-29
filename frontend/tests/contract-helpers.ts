@@ -28,7 +28,8 @@ export function expectPageSources(name: PageName) {
     }
     expect(main.getByText(/MCP.*local backend/)).toBeVisible()
   } else if (name === 'Library') {
-    expect(main.getByText('Sample library', { exact: true })).toBeVisible()
+    expect(main.getByRole('button', { name: 'Add folder' })).toBeVisible()  // P6: real folders replace the sample library
+    expect(main.queryByText('Sample library', { exact: true })).not.toBeInTheDocument()
   } else if (name === 'Memory') {
     expect(main.getByRole('complementary', { name: 'Memory list' })).toBeVisible()
     expect(main.queryByText('Sample memory', { exact: true })).not.toBeInTheDocument()
@@ -70,13 +71,27 @@ export function mockHealth(body: unknown = { status: 'ok', instance_id: 'p1a-tes
       mcpRequests.push([input, init])
       return Promise.resolve(healthResponse({ items: [] }))
     }
-    if (['/backend/api/v1/api/connections', '/backend/api/v1/credentials', '/backend/api/v1/skills', '/backend/api/v1/memory/entries', '/backend/api/v1/clients', '/backend/api/v1/onboarding'].includes(url.pathname)) {
+    if (['/backend/api/v1/api/connections', '/backend/api/v1/credentials', '/backend/api/v1/skills', '/backend/api/v1/memory/entries', '/backend/api/v1/clients', '/backend/api/v1/onboarding', '/backend/api/v1/library/folders'].includes(url.pathname)) {
       apiRequests.push([input, init])
       return Promise.resolve(healthResponse(url.pathname.endsWith('/onboarding') ? onboarding() : { items: [] }))
     }
     return fetchMock(input, init)
   })
   return Object.assign(fetchMock, { mcpRequests, apiRequests })
+}
+
+type RecordingFixture = { state: { offline: boolean; calls: Array<{ method: string; path: string; body: Record<string, unknown> | null }> }; fetchMock: typeof fetch }
+// P6: the Library page reads GET /backend/api/v1/library/folders; strict fixtures answer it with an empty list (or the offline failure).
+export function serveEmptyLibrary(api: RecordingFixture) {
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = typeof input === 'object' && 'url' in input ? input : undefined
+    const url = new URL(request?.url ?? String(input), window.location.href)
+    const method = (init?.method ?? request?.method ?? 'GET').toUpperCase()
+    if (url.pathname !== '/backend/api/v1/library/folders' || method !== 'GET') return api.fetchMock(input, init)
+    api.state.calls.push({ method, path: url.pathname, body: null })
+    if (api.state.offline) throw new TypeError('Controlled offline fixture')
+    return healthResponse({ items: [] })
+  })
 }
 
 export function expectOnlyReadOnlyHealthRequests(fetchMock: ReturnType<typeof mockHealth>) {
@@ -102,7 +117,7 @@ export function expectOnlyReadOnlyHealthRequests(fetchMock: ReturnType<typeof mo
     const request = typeof input === 'object' && 'url' in input ? input : undefined
     const url = new URL(request?.url ?? String(input), window.location.href)
     expect(url.origin).toBe(window.location.origin)
-    expect(['/backend/api/v1/api/connections', '/backend/api/v1/credentials', '/backend/api/v1/skills', '/backend/api/v1/memory/entries', '/backend/api/v1/clients', '/backend/api/v1/onboarding']).toContain(url.pathname + url.search)
+    expect(['/backend/api/v1/api/connections', '/backend/api/v1/credentials', '/backend/api/v1/skills', '/backend/api/v1/memory/entries', '/backend/api/v1/clients', '/backend/api/v1/onboarding', '/backend/api/v1/library/folders']).toContain(url.pathname + url.search)
     expect((init?.method ?? request?.method ?? 'GET').toUpperCase()).toBe('GET')
     expect(init?.body ?? null).toBeNull()
   }

@@ -39,7 +39,7 @@ async def test_list_tools_names_and_descriptions_are_english(client):
     from mcp.types import Implementation
     async with Client(client.app.state.mcp, client_info=Implementation(name='p8c-probe', version='0.1')) as gateway:
         tools = {tool.name: tool for tool in await gateway.list_tools()}
-    assert set(tools) == {'memory_remember', 'memory_recall'}, sorted(tools)
+    assert set(tools) == {'memory_remember', 'memory_recall', 'library_browse', 'library_read', 'library_search'}, sorted(tools)
     for name, tool in tools.items():
         visible = json.dumps({'name': name, 'description': tool.description, 'input_schema': tool.input_schema}, ensure_ascii=False)
         assert cjk_hits(visible) == [], (name, cjk_hits(visible)[:5])

@@ -79,8 +79,8 @@ describe('P1a real health boundary represented by deterministic fetch fixtures',
     await user.click(control)
     expect(control).toHaveAttribute('aria-checked', String(initial !== 'true'))
     await navigate(user, 'Library')
-    await user.click(screen.getByRole('button', { name: 'Add item' }))
-    expect(screen.getByRole('textbox', { name: 'Item title' })).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: 'Add folder' }))
+    expect(screen.getByRole('textbox', { name: 'Folder path' })).toBeEnabled()
   })
 
   it('retries an unavailable backend on request and replaces the status with the actual successful result', async () => {

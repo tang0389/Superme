@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
-use tauri::webview::DownloadEvent;
+use tauri::webview::{DownloadEvent, PageLoadEvent};
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
@@ -24,6 +24,7 @@ pub fn run() {
             // WKWebView cancels downloads unless a handler exists. wry already proposes
             // ~/Downloads/<suggested name> (deduplicated); accept it and reveal the file in Finder (library call).
             let last_download: Arc<Mutex<Option<PathBuf>>> = Arc::new(Mutex::new(None));
+            let picker = app.handle().clone();
             let window = WebviewWindowBuilder::new(app.handle(), "main", WebviewUrl::App("index.html".into()))
                 .title("Superme")
                 .inner_size(1180.0, 760.0)
@@ -41,6 +42,22 @@ pub fn run() {
                         _ => {}
                     }
                     true
+                })
+                // P6 Library: the page asks for the folder picker or a Finder reveal by navigating to
+                // superme-window://…; the window cancels that navigation and acts itself (no Tauri IPC).
+                .on_navigation(move |url| {
+                    if url.scheme() != "superme-window" {
+                        return true;
+                    }
+                    let request = url.clone();
+                    let handle = picker.clone();
+                    let _ = picker.run_on_main_thread(move || window_action(&handle, &request));
+                    false
+                })
+                .on_page_load(|window, payload| {
+                    if payload.event() == PageLoadEvent::Finished {
+                        let _ = window.eval("window.supermeWindow = true; window.dispatchEvent(new Event('superme-window'))");
+                    }
                 })
                 .build()?;
             install_menu(app.handle())?;
@@ -149,6 +166,41 @@ fn reveal_in_finder(path: &std::path::Path) {
     use objc2_foundation::NSString;
     let full = NSString::from_str(&path.display().to_string());
     NSWorkspace::sharedWorkspace().selectFile_inFileViewerRootedAtPath(Some(&full), &NSString::from_str(""));
+}
+
+/// superme-window://pick-folder hands the chosen folder to the page; superme-window://reveal?path=… shows a file in Finder.
+fn window_action(app: &AppHandle, request: &Url) {
+    match request.host_str() {
+        Some("pick-folder") => {
+            if let (Some(path), Some(window)) = (pick_folder(), app.get_webview_window("main")) {
+                let text = serde_json::to_string(&path).unwrap_or_default();
+                let _ = window.eval(format!("window.supermeFolderPicked && window.supermeFolderPicked({text})"));
+            }
+        }
+        Some("reveal") => {
+            let path = request.query_pairs().find(|(key, _)| key == "path").map(|(_, value)| PathBuf::from(value.as_ref()));
+            if let Some(path) = path.filter(|path| path.is_absolute() && path.exists()) {
+                reveal_in_finder(&path);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The macOS folder chooser (directories only, single selection); runs on the main thread.
+fn pick_folder() -> Option<String> {
+    use objc2_app_kit::{NSModalResponseOK, NSOpenPanel};
+    use objc2_foundation::MainThreadMarker;
+    let marker = MainThreadMarker::new()?;
+    let panel = NSOpenPanel::openPanel(marker);
+    panel.setCanChooseDirectories(true);
+    panel.setCanChooseFiles(false);
+    panel.setAllowsMultipleSelection(false);
+    if panel.runModal() != NSModalResponseOK {
+        return None;
+    }
+    let url = panel.URLs().firstObject()?;
+    url.path().map(|path| path.to_string())
 }
 
 fn show(window: &WebviewWindow, message: &str) {

@@ -17,7 +17,7 @@ from .paths import RuntimePaths
 
 MAX_BYTES = 1024 * 1024
 BACKUP_COUNT = 3
-_EVENTS = {"runtime_started", "runtime_stopped", "startup_failed", "http_request", "http_error", "api_call", "memory_tool",
+_EVENTS = {"runtime_started", "runtime_stopped", "startup_failed", "http_request", "http_error", "api_call", "memory_tool", "library_tool",
            "shutdown_requested"}
 _METHODS = {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "CONNECT"}
 _ROUTES = {
@@ -35,6 +35,8 @@ _ROUTES = {
     "/api/v1/clients", "/api/v1/clients/{name:path}", "/api/v1/clients/{name:path}/enabled",
     "/api/v1/onboarding", "/api/v1/onboarding/claude-desktop.mcpb",
     "/api/v1/onboarding/chatgpt-plugin.zip", "/api/v1/onboarding/skills.zip",
+    "/api/v1/library/folders", "/api/v1/library/folders/{id}", "/api/v1/library/folders/{id}/entries",
+    "/api/v1/library/folders/{id}/read", "/api/v1/library/folders/{id}/file", "/api/v1/library/search",
     "/api/v1/shutdown", "/{path:path}",
 }
 _LEVELS = {"DEBUG": 10, "INFO": 20, "WARNING": 30, "ERROR": 40, "CRITICAL": 50}

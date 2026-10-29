@@ -169,3 +169,18 @@ class ClientEnabled(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     enabled: bool
+
+
+class LibraryFolderCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    path: Annotated[str, Field(min_length=1, max_length=4096)]
+    name: Annotated[str, Field(min_length=1, max_length=64)] | None = None
+    description: Annotated[str, Field(max_length=500)] | None = None
+    excluded: Annotated[list[Annotated[str, Field(min_length=1, max_length=512)]], Field(max_length=20)] | None = None
+
+
+class LibraryFolderPatch(MCPVersion):
+    name: Annotated[str, Field(min_length=1, max_length=64)] | None = None
+    description: Annotated[str, Field(max_length=500)] | None = None
+    excluded: Annotated[list[Annotated[str, Field(min_length=1, max_length=512)]], Field(max_length=20)] | None = None
