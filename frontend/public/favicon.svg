@@ -1,8 +1,37 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 30">
-  <rect width="30" height="30" rx="7" fill="#7163d4"/>
-  <g fill="#fff" transform="translate(4 4) scale(0.7333)">
-    <path d="M5 13a10 10 0 0 1 20 0z"/>
-    <rect x="5" y="15" width="20" height="4" rx="2"/>
-    <rect x="5" y="21" width="20" height="5" rx="2.5"/>
-  </g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="60 27 277 277">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ece9fd"/><stop offset="1" stop-color="#dcd6fa"/></linearGradient>
+<clipPath id="t"><rect x="60" y="27" width="277" height="277" rx="69.25"/></clipPath></defs>
+<rect x="60" y="27" width="277" height="277" rx="69.25" fill="url(#bg)"/><g clip-path="url(#t)">
+<g fill="none" stroke="#4b3fb3" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round">
+  <!-- tee and neck -->
+  <path d="M146 285Q198 304 258 280"/>
+  <path d="M146 285Q124 292 106 324M258 280Q286 286 304 312"/>
+  <path d="M167 273.5L165 289M236 262L240 284"/>
+  <!-- head: one continuous outline (left cheek, crown, back of head, ear, jaw, chin) -->
+  <path d="M247 238C241 254 229 267 210 273C196 277 182 276 168 272C150 266 132 254 124 237C117 215 121 176 124 160C130 120 154 91 198 91C244 91 276 113 276 156C276 168 274 177 270 185"/>
+  <!-- brows -->
+  <path d="M139 158Q146 147 157 154" stroke-width="5.5"/>
+  <path d="M184 154Q197 144 211 157" stroke-width="5.5"/>
+  <!-- glasses -->
+  <circle cx="152" cy="181" r="13.5" stroke-width="5.5"/>
+  <circle cx="195" cy="180" r="12.5" stroke-width="5.5"/>
+  <path d="M165.5 178Q174 173 182.5 177M207.5 178L234 173" stroke-width="4.5"/>
+</g>
+<g fill="#4b3fb3">
+  <!-- hair: shares the head outline, with a soft hairline that tapers into it on both sides -->
+  <path d="M124 160C130 120 154 91 198 91C244 91 276 113 276 156C276 168 274 177 270 185C262 186 254 189 249 194C245 199 240 198 234 195C237 188 237 180 233 172C230 165 230 158 228 152C204 132 160 126 139 141C133 146 128 152 124 160Z"/>
+  <circle cx="154" cy="182" r="3.4"/><circle cx="193" cy="182" r="3.4"/>
+  <g><circle cx="137" cy="197" r="1.9"/><circle cx="143" cy="201" r="1.9"/><circle cx="136" cy="204" r="1.9"/><circle cx="219" cy="196" r="1.9"/><circle cx="225" cy="200" r="1.9"/><circle cx="220" cy="203" r="1.9"/></g>
+  <!-- mouth with the tongue cut out -->
+  <path fill-rule="evenodd" d="M138 213Q186 228 231 207C229 240 207 260 184 260C160 260 140 243 138 213ZM161 251C167 239 197 237 206 248C199 258 170 260 161 251Z"/>
+</g>
+<!-- ear, traced from the reference -->
+<g stroke="#4b3fb3" stroke-linecap="round" stroke-linejoin="round" fill="none">
+  <path d="M244 195C255 186 272 184 279 195C283 204 281 221 268 229C262 233 256 236 250 237" stroke-width="8"/>
+  <path d="M239 221C239 228 242 234 247 238" stroke-width="6"/>
+</g>
+<g fill="#4b3fb3">
+  <path d="M268 200C262 193 250 197 248 207C247 213 248 217 249 219L252.5 219C251.5 214 251.5 209 254 205C258 201 263 200 268 200Z"/>
+  <path d="M253 207C259 205 264 209 263 214C262 218 256 220 249 219.5L249.5 216.5C255 216.5 259.5 215 259.5 212C259.5 209 256.5 207.5 253 207Z"/>
+</g>
+</g></svg>
