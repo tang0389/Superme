@@ -1331,7 +1331,7 @@ wheels = [
 ]
 
 [[package]]
-name = "subergar-p0"
+name = "superme-p0"
 version = "0.0.0"
 source = { virtual = "." }
 dependencies = [

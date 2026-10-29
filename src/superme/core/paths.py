@@ -21,7 +21,7 @@ class RuntimePaths:
 
     @classmethod
     def from_data_dir(cls, data_dir: Path) -> RuntimePaths:
-        boundary = os.environ.get("SUBERGAR_WORKSPACE_ROOT")
+        boundary = os.environ.get("SUPERME_WORKSPACE_ROOT")
         if not boundary:
             raise HubError("workspace_required", "Workspace boundary is required.", 400)
         try:
@@ -47,7 +47,7 @@ class RuntimePaths:
 
     @property
     def database(self) -> Path:
-        return self.data / "state" / "subergar.sqlite"
+        return self.data / "state" / "superme.sqlite"
 
     @property
     def log(self) -> Path:

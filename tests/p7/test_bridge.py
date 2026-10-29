@@ -39,7 +39,7 @@ async def session(app_factory, data_dir, sandbox):
             script.parent.mkdir()
             script.write_bytes(archive.read('server/bridge.mjs'))
             env = {'PATH': os.environ['PATH'], 'TMPDIR': str(sandbox / 'temp'),  # no HOME: the script needs neither
-                   **json.loads(archive.read('manifest.json'))['server']['mcp_config']['env']}  # SUBERGAR_TOKEN, as Claude Desktop would set it
+                   **json.loads(archive.read('manifest.json'))['server']['mcp_config']['env']}  # SUPERME_TOKEN, as Claude Desktop would set it
             process = await asyncio.create_subprocess_exec(node, str(script), f'{url}/mcp', stdin=PIPE, stdout=PIPE, stderr=PIPE, env=env, cwd=str(script.parent))
             replies = []
             try:

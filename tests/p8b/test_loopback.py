@@ -8,8 +8,8 @@ import pytest
 
 from .conftest import serve, token_of
 
-pytestmark = [pytest.mark.loopback, pytest.mark.skipif(os.environ.get('SUBERGAR_P1B_LOOPBACK') != '1',
-              reason='real loopback TCP: run in the user terminal with SUBERGAR_P1B_LOOPBACK=1')]
+pytestmark = [pytest.mark.loopback, pytest.mark.skipif(os.environ.get('SUPERME_P1B_LOOPBACK') != '1',
+              reason='real loopback TCP: run in the user terminal with SUPERME_P1B_LOOPBACK=1')]
 
 async def test_fastmcp_client_lists_tools_with_the_token_and_is_refused_without(app_factory, data_dir):
     from fastmcp import Client

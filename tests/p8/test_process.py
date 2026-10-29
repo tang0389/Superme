@@ -1,4 +1,4 @@
-"""Contract §2/§5 on a real `python -m subergar`, launched exactly as the window program launches it (runner -> uv run --no-sync)."""
+"""Contract §2/§5 on a real `python -m superme`, launched exactly as the window program launches it (runner -> uv run --no-sync)."""
 from __future__ import annotations
 
 import json
@@ -14,8 +14,8 @@ import pytest
 
 from .conftest import PROJECT, TREE
 
-pytestmark = [pytest.mark.loopback, pytest.mark.skipif(os.environ.get('SUBERGAR_P1B_LOOPBACK') != '1',
-              reason='real loopback TCP: run in the user terminal with SUBERGAR_P1B_LOOPBACK=1')]
+pytestmark = [pytest.mark.loopback, pytest.mark.skipif(os.environ.get('SUPERME_P1B_LOOPBACK') != '1',
+              reason='real loopback TCP: run in the user terminal with SUPERME_P1B_LOOPBACK=1')]
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 def free_port():
@@ -29,11 +29,11 @@ def http(url, method='GET', token=None):
         return response.status, json.load(response)
 
 class Backend:
-    """scripts/backend.py --scope desktop-like run <uv> run --no-sync python -m subergar --data-dir D --port P (contract §3 step 3)."""
+    """scripts/backend.py --scope desktop-like run <uv> run --no-sync python -m superme --data-dir D --port P (contract §3 step 3)."""
     def __init__(self, data_dir, port, prefix):
         self.data_dir, self.url, self.err = data_dir, f'http://127.0.0.1:{port}', prefix.with_suffix('.err')
         command = [sys.executable, str(PROJECT / 'scripts/backend.py'), '--scope', 'p8-tests-process', '--cwd', str(TREE), 'run',
-                   shutil.which('uv') or 'uv', 'run', '--no-sync', 'python', '-m', 'subergar', '--data-dir', str(data_dir), '--port', str(port)]
+                   shutil.which('uv') or 'uv', 'run', '--no-sync', 'python', '-m', 'superme', '--data-dir', str(data_dir), '--port', str(port)]
         self.process = subprocess.Popen(command, cwd=TREE, env=os.environ.copy(), stdin=subprocess.DEVNULL,
                                         stdout=prefix.with_suffix('.out').open('wb'), stderr=self.err.open('wb'))
 

@@ -48,8 +48,8 @@ async def test_remember_creates_with_client_info_header_and_full_entry(client):
     assert source is None or (len(source) <= 64 and long_name.startswith(source)), source
 
 async def test_remember_exists_suppressed_similar_and_allow_similar(client):
-    first = create(client, title='Deploy FastAPI with uvicorn', approach=f'run uvicorn {BODY}', scope='subergar', tags=['deploy'])
-    variant = {'title': 'deploy FASTAPI with  uvicorn', 'approach': f'RUN   uvicorn {BODY}', 'scope': 'Subergar', 'tags': ['other']}
+    first = create(client, title='Deploy FastAPI with uvicorn', approach=f'run uvicorn {BODY}', scope='superme', tags=['deploy'])
+    variant = {'title': 'deploy FASTAPI with  uvicorn', 'approach': f'RUN   uvicorn {BODY}', 'scope': 'Superme', 'tags': ['other']}
     async with agent(client) as gateway:
         exists = result_of(await gateway.call_tool('memory_remember', variant))
         assert exists['status'] == 'exists' and exists.get('entry', first)['id'] == first['id'] and not exists.get('similar')
@@ -57,10 +57,10 @@ async def test_remember_exists_suppressed_similar_and_allow_similar(client):
         suppressed = result_of(await gateway.call_tool('memory_remember', variant))
         assert suppressed['status'] == 'suppressed' and first['id'] not in json.dumps(suppressed) and first['title'] not in json.dumps(suppressed)
         assert listed(client) == [] and listed(client, suppressed='true') == [hidden]
-        second = create(client, title='Deploy FastAPI behind nginx', approach=f'proxy {BODY}', scope='subergar')
+        second = create(client, title='Deploy FastAPI behind nginx', approach=f'proxy {BODY}', scope='superme')
         similar = result_of(await gateway.call_tool('memory_remember', remembered(2, title='Deploy FastAPI on macOS')))
         assert similar['status'] == 'similar' and 'entry' not in similar and ids(map(header, similar['similar'])) == [second['id']]
-        more = [create(client, title=f'Deploy FastAPI variant {n}', approach=f'variant {n} {BODY}', scope='subergar') for n in range(4)]
+        more = [create(client, title=f'Deploy FastAPI variant {n}', approach=f'variant {n} {BODY}', scope='superme') for n in range(4)]
         similar = result_of(await gateway.call_tool('memory_remember', remembered(2, title='Deploy FastAPI on macOS')))
         assert similar['status'] == 'similar' and len(similar['similar']) == 3 and set(ids(map(header, similar['similar']))) <= {second['id'], *ids(more)}
         assert first['id'] not in json.dumps(similar) and len(listed(client)) == 5
@@ -89,10 +89,10 @@ async def test_remember_rejects_invalid_input_with_fixed_text_and_no_echo(client
     assert listed(client) == [] and listed(client, suppressed='true') == []
 
 async def test_recall_by_id_filters_limit_default_order_and_suppression(client, subtests):
-    e1 = create(client, title='部署 FastAPI 服务', approach=f'uvicorn workers {BODY}', scope='subergar', tags=['deploy', 'python'], verified=True)
+    e1 = create(client, title='部署 FastAPI 服务', approach=f'uvicorn workers {BODY}', scope='superme', tags=['deploy', 'python'], verified=True)
     e2 = create(client, title='Rotate tokens', approach=f'中文 mixed notes on 部署 {BODY}', scope='ops', tags=['security'])
-    e3 = patch(client, create(client, title='Pin python version', approach=f'uv pin {BODY}', scope='subergar', tags=['python']), pinned=True)
-    hidden = patch(client, create(client, title='HIDDEN_P5 部署 note', approach=f'hidden {BODY}', scope='subergar', tags=['python', 'deploy']), suppressed=True)
+    e3 = patch(client, create(client, title='Pin python version', approach=f'uv pin {BODY}', scope='superme', tags=['python']), pinned=True)
+    hidden = patch(client, create(client, title='HIDDEN_P5 部署 note', approach=f'hidden {BODY}', scope='superme', tags=['python', 'deploy']), suppressed=True)
     bulk = [create(client, title=f'Bulk note {n}', approach=f'bulk {n} {BODY}', scope='bulk', tags=['bulk']) for n in range(7)]
     async with agent(client) as gateway:
         full = await recalled(gateway, e3)
@@ -100,8 +100,8 @@ async def test_recall_by_id_filters_limit_default_order_and_suppression(client, 
             with subtests.test(rejected=arguments):
                 await failed(gateway, 'memory_recall', arguments, forbidden=('HIDDEN_P5', hidden['id']))
         expectations = [({'query': '部署'}, [e1, e2]), ({'query': 'FastAPI 部署'}, [e1]), ({'query': '署'}, [e1, e2]), ({'query': 'tokens'}, [e2]),
-                        ({'query': 'uvicorn 服务'}, [e1]), ({'scope': 'subergar'}, [e1, e3]), ({'tags': ['python']}, [e1, e3]), ({'scope': 'subergar', 'tags': ['deploy']}, [e1]),
-                        ({'query': 'python', 'scope': 'ops'}, []), ({'query': 'hidden'}, []), ({'query': 'note', 'scope': 'subergar'}, []),
+                        ({'query': 'uvicorn 服务'}, [e1]), ({'scope': 'superme'}, [e1, e3]), ({'tags': ['python']}, [e1, e3]), ({'scope': 'superme', 'tags': ['deploy']}, [e1]),
+                        ({'query': 'python', 'scope': 'ops'}, []), ({'query': 'hidden'}, []), ({'query': 'note', 'scope': 'superme'}, []),
                         ({'scope': 'bulk', 'limit': 20}, bulk), ({'query': 'bulk', 'limit': 7}, bulk)]
         for arguments, expected in expectations:
             with subtests.test(arguments=arguments):
@@ -110,7 +110,7 @@ async def test_recall_by_id_filters_limit_default_order_and_suppression(client, 
         by_scope = await recall(gateway, scope='bulk')
         assert len(by_scope) == 5 and [h['updated_at'] for h in by_scope] == sorted((h['updated_at'] for h in by_scope), reverse=True)
         assert len(await recall(gateway, scope='bulk', limit=1)) == 1 and len(await recall(gateway, tags=['bulk'], limit=6)) == 6
-        heads = {h['id']: h for h in await recall(gateway, scope='subergar')}
+        heads = {h['id']: h for h in await recall(gateway, scope='superme')}
         assert heads[e1['id']] == {key: e1[key] for key in HEADER} and heads[e3['id']]['pinned'] is True and heads[e1['id']]['pinned'] is False
         assert heads[e1['id']]['verified'] is True and heads[e3['id']]['verified'] is False
     assert full == e3 and full['pinned'] is True
@@ -128,10 +128,10 @@ async def test_recall_total_bytes_capped_at_8_kib_by_truncating_entry_count(clie
         assert len(await recall(gateway, scope='cap', limit=20)) < 20 and len(await recall(gateway, scope='cap', limit=3)) == 3
 
 async def test_pinned_entries_are_never_changed_by_tool_calls(client):
-    pinned = patch(client, create(client, title='Pinned guidance', approach=f'keep {BODY}', outcome='stable', scope='subergar', tags=['pin']), pinned=True)
+    pinned = patch(client, create(client, title='Pinned guidance', approach=f'keep {BODY}', outcome='stable', scope='superme', tags=['pin']), pinned=True)
     async with agent(client) as gateway:
         assert {tool.name for tool in await gateway.list_tools()} == TOOLS
-        exists = result_of(await gateway.call_tool('memory_remember', {'title': 'PINNED guidance', 'approach': f'KEEP {BODY}', 'outcome': 'Stable', 'scope': 'SUBERGAR', 'tags': ['other'], 'verified': True}))
+        exists = result_of(await gateway.call_tool('memory_remember', {'title': 'PINNED guidance', 'approach': f'KEEP {BODY}', 'outcome': 'Stable', 'scope': 'SUPERME', 'tags': ['other'], 'verified': True}))
         assert exists['status'] == 'exists' and get(client, pinned) == pinned
         similar = result_of(await gateway.call_tool('memory_remember', remembered(5, title='Pinned guidance revisited')))
         assert similar['status'] == 'similar' and ids(similar['similar']) == [pinned['id']] and header(similar['similar'][0])['pinned'] is True

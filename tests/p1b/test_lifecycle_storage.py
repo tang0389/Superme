@@ -114,7 +114,7 @@ def test_registry_compare_and_swap_is_atomic_without_http(runtime, hub_error):
 
 def test_first_migration_and_restart_are_idempotent(runtime_class, data_dir):
     settings_file(data_dir)
-    database = data_dir / "state/subergar.sqlite"
+    database = data_dir / "state/superme.sqlite"
     database.parent.mkdir()
     # Start with an actual unversioned database and unrelated existing data.
     with sqlite3.connect(database) as connection:
@@ -140,7 +140,7 @@ def test_future_schema_is_rejected_unchanged_and_releases_lock(
     runtime_class, data_dir, hub_error
 ):
     settings_file(data_dir)
-    database = data_dir / "state/subergar.sqlite"
+    database = data_dir / "state/superme.sqlite"
     database.parent.mkdir()
     with sqlite3.connect(database) as connection:
         connection.execute("CREATE TABLE p1b_future (value TEXT)")
@@ -173,7 +173,7 @@ def test_corrupt_database_is_preserved_and_failed_start_releases_lock(
     runtime_class, data_dir, hub_error
 ):
     settings_file(data_dir)
-    database = data_dir / "state/subergar.sqlite"
+    database = data_dir / "state/superme.sqlite"
     database.parent.mkdir()
     original = b"P1B_CORRUPT_DATABASE_SENTINEL\x00not a SQLite file\xff"
     database.write_bytes(original)
@@ -200,7 +200,7 @@ def test_exclusive_sqlite_contention_fails_with_bounded_wait_and_no_migration(
     data_dir, runtime_child, runtime_class
 ):
     settings_file(data_dir)
-    database = data_dir / "state/subergar.sqlite"
+    database = data_dir / "state/superme.sqlite"
     database.parent.mkdir()
     connection = sqlite3.connect(database)
     try:

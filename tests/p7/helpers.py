@@ -14,15 +14,15 @@ MEMORY = '/api/v1/memory/entries'
 SKILLS = '/api/v1/skills'
 MCP_URL = 'http://127.0.0.1:8766/mcp'  # contract §1: http://<settings.host>:<port>/mcp with the default settings.yaml (127.0.0.1, 8766)
 TOOLS = {'memory_remember', 'memory_recall'}
-DISABLED = 'Client is disabled in Subergar.'
+DISABLED = 'Client is disabled in Superme.'
 PROBE = 'p7-probe'
 CLIENT_FIELDS = {'name', 'version', 'first_seen', 'last_seen', 'calls', 'enabled'}
 ONBOARDING_FIELDS = {'mcp_url', 'version', 'node_required', 'skills', 'snippets'}
 SNIPPETS = {'codex_toml', 'codex_command', 'claude_code_command', 'claude_code_mcp_json'}
 MANIFEST_FIELDS = {'manifest_version', 'name', 'version', 'description', 'author', 'server', 'compatibility'}
 PLUGIN_FIELDS = {'$schema', 'name', 'version', 'description', 'author'}
-MARKETPLACE = {'name': 'subergar-local', 'interface': {'displayName': 'Subergar'},
-               'plugins': [{'name': 'subergar', 'source': {'source': 'local', 'path': './.codex/plugins/subergar'}, 'policy': {'installation': 'AVAILABLE'}, 'category': 'Productivity'}]}
+MARKETPLACE = {'name': 'superme-local', 'interface': {'displayName': 'Superme'},
+               'plugins': [{'name': 'superme', 'source': {'source': 'local', 'path': './.codex/plugins/superme'}, 'policy': {'installation': 'AVAILABLE'}, 'category': 'Productivity'}]}
 EXPORTS = ('claude-desktop.mcpb', 'chatgpt-plugin.zip', 'skills.zip')
 FILES = {'scripts/run.py': b'print("fixture")\n', 'references/参考.md': '# 参考\n'.encode(), 'assets/sub/data.json': b'{"k": [1, 2]}\n'}
 

@@ -19,9 +19,9 @@ def test_state_factories_reject_outside_and_symlink_paths(tmp_path, module, fact
     outside.mkdir()
     (root / "escape").symlink_to(outside, target_is_directory=True)
     env = os.environ.copy()
-    env["SUBERGAR_WORKSPACE_ROOT"] = str(root)
+    env["SUPERME_WORKSPACE_ROOT"] = str(root)
     # A narrower configured root keeps even a defective candidate's attempted
-    # writes inside the actual Subergar workspace. A fresh process ensures the
+    # writes inside the actual Superme workspace. A fresh process ensures the
     # environment is set before implementation import.
     code = textwrap.dedent("""
         import importlib

@@ -64,7 +64,7 @@ def test_startup_does_not_import_p0_mem0_or_qdrant(children, data_dir):
 import json
 from pathlib import Path
 import sys
-from subergar.app import create_app
+from superme.app import create_app
 app = create_app(Path(sys.argv[1]))
 try:
     app.state.runtime.start()
@@ -91,8 +91,8 @@ def local_http(opener, base, path, *, payload=None, token=None):
 
 @pytest.mark.loopback
 @pytest.mark.skipif(
-    os.environ.get("SUBERGAR_P1B_LOOPBACK") != "1",
-    reason="Supervisor must enable real loopback execution with SUBERGAR_P1B_LOOPBACK=1",
+    os.environ.get("SUPERME_P1B_LOOPBACK") != "1",
+    reason="Supervisor must enable real loopback execution with SUPERME_P1B_LOOPBACK=1",
 )
 def test_real_uvicorn_cli_start_stop_restart_and_port_override(data_dir, children):
     # Bind only an ephemeral local port; never touch the P0 or default service ports.
@@ -106,7 +106,7 @@ def test_real_uvicorn_cli_start_stop_restart_and_port_override(data_dir, childre
 
     def start():
         child = children([
-            sys.executable, "-m", "subergar", "--data-dir", str(data_dir), "--port", str(port),
+            sys.executable, "-m", "superme", "--data-dir", str(data_dir), "--port", str(port),
         ])
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:

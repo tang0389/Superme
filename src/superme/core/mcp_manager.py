@@ -361,12 +361,12 @@ class MCPManager:
             with open(os.devnull, "w") as errlog:
                 transport = StdioTransport(command=command, args=config["args"], cwd=config["cwd"],
                                            env=self._environment(server["id"]), keep_alive=False, log_file=errlog)
-                async with Client(transport, name="subergar-upstream", timeout=CALL_TIMEOUT, init_timeout=TEST_TIMEOUT,
+                async with Client(transport, name="superme-upstream", timeout=CALL_TIMEOUT, init_timeout=TEST_TIMEOUT,
                                   auth=None, cache=False, log_handler=_ignore_log, progress_handler=_ignore_log) as client:
                     yield client
         else:
             transport = StreamableHttpTransport(url=config["url"], auth=None, httpx_client_factory=_http_client)
-            async with Client(transport, name="subergar-upstream", timeout=CALL_TIMEOUT, init_timeout=TEST_TIMEOUT,
+            async with Client(transport, name="superme-upstream", timeout=CALL_TIMEOUT, init_timeout=TEST_TIMEOUT,
                               auth=None, cache=False, log_handler=_ignore_log, progress_handler=_ignore_log) as client:
                 yield client
 

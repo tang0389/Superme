@@ -11,8 +11,8 @@ from .helpers import BASE, BODY, create, error, get, ids, listed, patch, payload
 ECHO = 'NO_ECHO_SENTINEL_P5'
 
 def test_create_get_patch_only_given_fields_cas_and_delete(client):
-    item = create(client, title='  Deploy with uvicorn  ', approach=f'  run uvicorn  {BODY}  ', scope=' subergar ', tags=['deploy', ' python ', 'deploy'])
-    assert item['title'] == 'Deploy with uvicorn' and item['approach'] == f'run uvicorn  {BODY}' and item['scope'] == 'subergar'
+    item = create(client, title='  Deploy with uvicorn  ', approach=f'  run uvicorn  {BODY}  ', scope=' superme ', tags=['deploy', ' python ', 'deploy'])
+    assert item['title'] == 'Deploy with uvicorn' and item['approach'] == f'run uvicorn  {BODY}' and item['scope'] == 'superme'
     assert item['tags'] == ['deploy', 'python'] and item['outcome'] == '' and item['verified'] is False
     assert get(client, item) == item and listed(client) == [item]
     url = f"{BASE}/{item['id']}"
@@ -83,12 +83,12 @@ def test_content_hash_dedup_across_post_patch_and_suppression(client):
     assert restored['suppressed'] is False and set(ids(listed(client))) == {item['id'], other['id'], different['id']}
 
 def test_list_filters_query_scope_tag_limit_and_suppressed(client, subtests):
-    e1 = create(client, title='部署 FastAPI 服务', approach=f'uvicorn workers {BODY}', scope='subergar', tags=['deploy', 'python'])
+    e1 = create(client, title='部署 FastAPI 服务', approach=f'uvicorn workers {BODY}', scope='superme', tags=['deploy', 'python'])
     e2 = create(client, title='Rotate tokens', approach=f'中文 mixed notes on 部署 {BODY}', outcome=f'lesson learnt {BODY}', scope='ops', tags=['security'])
-    e3 = create(client, title='Pin python version', approach=f'uv pin {BODY}', scope='subergar', tags=['python'])
+    e3 = create(client, title='Pin python version', approach=f'uv pin {BODY}', scope='superme', tags=['python'])
     expectations = [({'q': '部署'}, [e1, e2]), ({'q': '署'}, [e1, e2]), ({'q': 'FastAPI 部署'}, [e1]), ({'q': 'Tokens'}, [e2]), ({'q': 'security'}, [e2]),
                     ({'q': 'learnt'}, [e2]), ({'q': 'uvicorn 服务'}, [e1]), ({'q': 'python'}, [e1, e3]), ({'q': 'nothing-matches'}, []),
-                    ({'scope': 'subergar'}, [e1, e3]), ({'scope': 'nowhere'}, []), ({'tag': 'python'}, [e1, e3]), ({'tag': 'deploy', 'scope': 'subergar'}, [e1]),
+                    ({'scope': 'superme'}, [e1, e3]), ({'scope': 'nowhere'}, []), ({'tag': 'python'}, [e1, e3]), ({'tag': 'deploy', 'scope': 'superme'}, [e1]),
                     ({'q': 'python', 'scope': 'ops'}, []), ({'q': '部署', 'tag': 'security'}, [e2]), ({}, [e1, e2, e3]), ({'suppressed': 'false'}, [e1, e2, e3])]
     for params, expected in expectations:
         with subtests.test(params=params):
@@ -98,15 +98,15 @@ def test_list_filters_query_scope_tag_limit_and_suppressed(client, subtests):
         with subtests.test(rejected=params):
             error(client.get(BASE, params=params), 422)
     hidden = patch(client, e3, suppressed=True)
-    for params in ({}, {'scope': 'subergar'}, {'tag': 'python'}, {'q': 'pin'}, {'q': 'python'}):
+    for params in ({}, {'scope': 'superme'}, {'tag': 'python'}, {'q': 'pin'}, {'q': 'python'}):
         with subtests.test(hidden=params):
             assert hidden['id'] not in ids(listed(client, **params))
     assert listed(client, suppressed='true') == [hidden] and listed(client, suppressed='true', scope='ops') == []
-    assert listed(client, suppressed='true', q='pin') == [hidden] and ids(listed(client, scope='subergar')) == [e1['id']]
+    assert listed(client, suppressed='true', q='pin') == [hidden] and ids(listed(client, scope='superme')) == [e1['id']]
 
 def test_restart_restores_entries_and_search(app_factory, data_dir):
     with TestClient(app_factory(data_dir), base_url='http://localhost') as active:
-        first = create(active, title='持久化 FastAPI 记忆', approach=f'restart {BODY}', scope='subergar', tags=['restart'])
+        first = create(active, title='持久化 FastAPI 记忆', approach=f'restart {BODY}', scope='superme', tags=['restart'])
         second = patch(active, create(active, **payload(2)), pinned=True)
         hidden = patch(active, create(active, **payload(3)), suppressed=True)
         assert ids(listed(active, q='记忆')) == [first['id']]
@@ -115,10 +115,10 @@ def test_restart_restores_entries_and_search(app_factory, data_dir):
         assert set(ids(listed(active))) == {first['id'], second['id']} and listed(active, suppressed='true') == [hidden]
         assert ids(listed(active, q='持久化 restart')) == [first['id']] and ids(listed(active, q='Fixture', tag='t2')) == [second['id']]
         assert active.get('/ready').json()['schema_version'] == 6
-        third = create(active, title='After restart', approach=f'indexed after reopen {BODY}', scope='subergar')
+        third = create(active, title='After restart', approach=f'indexed after reopen {BODY}', scope='superme')
         assert ids(listed(active, q='reopen')) == [third['id']]
         error(active.post(BASE, json={'title': first['title'].upper(), 'approach': first['approach'], 'scope': first['scope']}), 409, 'memory_exists')
-    with sqlite3.connect(data_dir / 'state/subergar.sqlite') as db:
+    with sqlite3.connect(data_dir / 'state/superme.sqlite') as db:
         assert db.execute('PRAGMA user_version').fetchone() == (6,) and db.execute('PRAGMA foreign_key_check').fetchall() == []
         assert db.execute('PRAGMA integrity_check').fetchone() == ('ok',)
 

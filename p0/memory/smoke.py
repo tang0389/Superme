@@ -14,8 +14,8 @@ from p0.memory.probe import USER_ID, _offline_calls, build_memory
 
 
 def main():
-    root = Path(os.environ["SUBERGAR_WORKSPACE_ROOT"]).resolve()
-    base = Path(os.environ["SUBERGAR_P0_STATE_DIR"]) / f"smoke-{uuid.uuid4().hex}"
+    root = Path(os.environ["SUPERME_WORKSPACE_ROOT"]).resolve()
+    base = Path(os.environ["SUPERME_P0_STATE_DIR"]) / f"smoke-{uuid.uuid4().hex}"
     base.mkdir(parents=True)
     writes = set()
     config_reads = set()
@@ -52,7 +52,7 @@ def main():
                 writes.add(str(resolved))
 
     sys.addaudithook(audit)
-    outside = Path("/private/tmp") / f"subergar-p0-rejected-{uuid.uuid4().hex}"
+    outside = Path("/private/tmp") / f"superme-p0-rejected-{uuid.uuid4().hex}"
     try:
         build_memory(outside)
         raise AssertionError("Outside state directory was accepted")
@@ -157,7 +157,7 @@ def main():
         suppressions = controls.execute("SELECT COUNT(*) FROM deletion_suppressions").fetchone()[0]
         assert suppressions == 5
     assert (state / "history.sqlite").is_file()
-    assert (state / "qdrant" / "collection" / "subergar_p0_memory" / "storage.sqlite").is_file()
+    assert (state / "qdrant" / "collection" / "superme_p0_memory" / "storage.sqlite").is_file()
     assert (base / "native" / "mem0" / "config.json").is_file()
     assert all(Path(path).is_relative_to(root) for path in config_reads)
     assert network == [], f"Library attempted network I/O: {network}"

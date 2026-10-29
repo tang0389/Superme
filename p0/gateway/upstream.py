@@ -33,7 +33,7 @@ def build_upstream() -> tuple[FastMCP, UpstreamState]:
             state.stops += 1
 
     upstream = FastMCP(
-        "Subergar controlled upstream fixture",
+        "Superme controlled upstream fixture",
         lifespan=lifespan,
         strict_input_validation=True,
     )

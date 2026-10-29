@@ -8,7 +8,7 @@ import { displayError } from '../api/mcp'
 // Contract §4: every export is a download or a snippet plus 2–4 steps; the software never writes a client's configuration.
 const downloads: Array<{ title: string; label: string; file: ExportFile; steps: string[] }> = [
   { title: 'Claude Desktop extension', label: '.mcpb', file: 'mcpb', steps: ['Download the .mcpb file', 'Double-click the .mcpb and confirm the installation in Claude Desktop', 'Requires Node 18+ (bundled with Claude Desktop)'] },
-  { title: 'ChatGPT local plugin', label: 'zip', file: 'chatgpt', steps: ['Download the zip', 'Unzip into your home directory ~ (this creates .agents/plugins/marketplace.json and .codex/plugins/subergar/; if marketplace.json already exists, merge the plugins entries)', 'Restart the ChatGPT desktop app and install it from the local marketplace', 'Requires Node 18+ on this machine'] },
+  { title: 'ChatGPT local plugin', label: 'zip', file: 'chatgpt', steps: ['Download the zip', 'Unzip into your home directory ~ (this creates .agents/plugins/marketplace.json and .codex/plugins/superme/; if marketplace.json already exists, merge the plugins entries)', 'Restart the ChatGPT desktop app and install it from the local marketplace', 'Requires Node 18+ on this machine'] },
   { title: 'Skills', label: 'zip', file: 'skills', steps: ['Download the zip', 'Unzip and copy into ~/.claude/skills/ or ~/.codex/skills/'] },
 ]
 const snippets = (guide: Onboarding) => [
@@ -75,7 +75,7 @@ export default function ConnectionsPage() {
     <section className="settings-section" aria-labelledby="clients-title"><h2 id="clients-title">Connected clients</h2><p className="setting-description">Clients are identified by their self-reported name; a disabled client can neither see nor call tools.</p>
       {clients.isPending ? <div className="mcp-loading" role="status"><LoaderCircle size={17} className="spin" />Loading clients…</div> : clients.isError ? <div className="mcp-load-error"><p role="alert">{displayError(clients.error)}</p>{retry(clients)}</div> : clients.data.length ? <div className="client-list">{clients.data.map(client => <ClientRow key={client.name} client={client} />)}</div> : <EmptyState title="No client has connected yet." detail="Install any export below and connect once; the client then appears here." icon={Plug} />}
     </section>
-    <section className="settings-section" aria-labelledby="export-title"><h2 id="export-title">Client exports</h2><p className="setting-description">Subergar never writes to any client configuration. It only provides downloads and steps.</p>
+    <section className="settings-section" aria-labelledby="export-title"><h2 id="export-title">Client exports</h2><p className="setting-description">Superme never writes to any client configuration. It only provides downloads and steps.</p>
       {guide.isPending ? <div className="mcp-loading" role="status"><LoaderCircle size={17} className="spin" />Loading export details…</div> : guide.isError ? <div className="mcp-load-error"><p role="alert">{displayError(guide.error)}</p>{retry(guide)}</div> : <>
         <div className="detail-facts"><div><span>Local MCP address</span><strong>{guide.data.mcp_url}</strong></div><div><span>Included in exports</span><strong>Enabled skills: {guide.data.skills.length}</strong></div><div><span>Export version</span><strong>{guide.data.version}</strong></div></div>
         <div className="export-grid">

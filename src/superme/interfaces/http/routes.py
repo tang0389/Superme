@@ -9,8 +9,8 @@ from pathlib import Path
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from subergar.core import onboarding
-from subergar.core.errors import HubError
+from superme.core import onboarding
+from superme.core.errors import HubError
 
 from .models import (APICreate, APIPatch, APITest, CredentialCreate, CredentialPatch, MCPCreate, MCPEnabled,
                      ClientEnabled, MCPImport, MCPPatch, MCPTools, MCPVersion, MemoryCreate, MemoryPatch,
@@ -344,25 +344,25 @@ async def onboarding_info(request: Request):
 @router.get("/api/v1/onboarding/claude-desktop.mcpb")
 async def onboarding_mcpb(request: Request):
     ready_runtime(request)
-    return _attachment(await run_in_threadpool(onboarding.mcpb_bundle, _mcp_url(request), _token(request)), "subergar.mcpb")
+    return _attachment(await run_in_threadpool(onboarding.mcpb_bundle, _mcp_url(request), _token(request)), "superme.mcpb")
 
 
 @router.get("/api/v1/onboarding/chatgpt-plugin.zip")
 async def onboarding_chatgpt(request: Request):
     ready_runtime(request)
     data = await run_in_threadpool(lambda: onboarding.chatgpt_bundle(_mcp_url(request), _enabled_skills(request), _token(request)))
-    return _attachment(data, "subergar-chatgpt-plugin.zip")
+    return _attachment(data, "superme-chatgpt-plugin.zip")
 
 
 @router.get("/api/v1/onboarding/skills.zip")
 async def onboarding_skills(request: Request):
     ready_runtime(request)
-    return _attachment(await run_in_threadpool(lambda: onboarding.skills_bundle(_enabled_skills(request))), "subergar-skills.zip")
+    return _attachment(await run_in_threadpool(lambda: onboarding.skills_bundle(_enabled_skills(request))), "superme-skills.zip")
 
 
 @router.post("/api/v1/shutdown", status_code=202)
 async def shutdown(request: Request):
-    # The callback is injected by `python -m subergar`; an embedded app has nothing to stop.
+    # The callback is injected by `python -m superme`; an embedded app has nothing to stop.
     stop = getattr(request.app.state, "stop_server", None)
     if stop is None:
         raise HubError("shutdown_unavailable", "Shutdown is not available in this process.", status_code=503)

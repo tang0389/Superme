@@ -18,8 +18,8 @@ def environment(scope: str) -> dict[str, str]:
         raise ValueError("scope must use lowercase letters, digits, _ or -")
     env = os.environ.copy()
     paths = {
-        "SUBERGAR_WORKSPACE_ROOT": ROOT,
-        "SUBERGAR_P0_STATE_DIR": ROOT / ".local/p0/state" / scope,
+        "SUPERME_WORKSPACE_ROOT": ROOT,
+        "SUPERME_P0_STATE_DIR": ROOT / ".local/p0/state" / scope,
         "UV_CACHE_DIR": ROOT / ".cache/uv",
         "UV_PYTHON_CACHE_DIR": ROOT / ".cache/uv-python",
         "UV_PYTHON_INSTALL_DIR": ROOT / ".local/python",
@@ -53,7 +53,7 @@ def environment(scope: str) -> dict[str, str]:
 def inside_root(path: str) -> Path:
     resolved = Path(path).resolve()
     if not resolved.is_relative_to(ROOT):
-        raise ValueError("working directory must stay inside the Subergar workspace")
+        raise ValueError("working directory must stay inside the Superme workspace")
     return resolved
 
 
@@ -78,7 +78,7 @@ def main() -> int:
     uv = shutil.which("uv")
     if args.action == "env":
         visible_names = {
-            "SUBERGAR_WORKSPACE_ROOT", "SUBERGAR_P0_STATE_DIR",
+            "SUPERME_WORKSPACE_ROOT", "SUPERME_P0_STATE_DIR",
             "UV_CACHE_DIR", "UV_PYTHON_CACHE_DIR", "UV_PYTHON_INSTALL_DIR",
             "UV_PYTHON_BIN_DIR", "UV_TOOL_DIR", "UV_TOOL_BIN_DIR",
             "UV_PROJECT_ENVIRONMENT", "XDG_CACHE_HOME", "XDG_DATA_HOME",

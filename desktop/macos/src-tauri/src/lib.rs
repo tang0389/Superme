@@ -1,4 +1,4 @@
-//! The Subergar macOS window: a WebView over the local backend. It starts the backend only
+//! The Superme macOS window: a WebView over the local backend. It starts the backend only
 //! when none is running, reuses a running one, and leaves it running when the window closes.
 
 pub mod backend;
@@ -25,7 +25,7 @@ pub fn run() {
             // ~/Downloads/<suggested name> (deduplicated); accept it and reveal the file in Finder (library call).
             let last_download: Arc<Mutex<Option<PathBuf>>> = Arc::new(Mutex::new(None));
             let window = WebviewWindowBuilder::new(app.handle(), "main", WebviewUrl::App("index.html".into()))
-                .title("Subergar")
+                .title("Superme")
                 .inner_size(1180.0, 760.0)
                 .min_inner_size(900.0, 600.0)
                 .on_download(move |_, event| {
@@ -71,7 +71,7 @@ pub fn run() {
             _ => {}
         })
         .build(tauri::generate_context!())
-        .expect("Subergar window failed to start")
+        .expect("Superme window failed to start")
         .run(|app, event| {
             // Dock icon clicked while the window is hidden: bring it back.
             if let RunEvent::Reopen { .. } = event {
@@ -87,7 +87,7 @@ fn install_menu(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItemBuilder::with_id("open-browser", "Open in Browser").build(app)?;
     let stop = MenuItemBuilder::with_id("stop-backend", "Stop Backend and Quit").build(app)?;
     // macOS: the first submenu is the application menu. Its Quit item closes only the window.
-    let application = SubmenuBuilder::new(app, "Subergar")
+    let application = SubmenuBuilder::new(app, "Superme")
         .about(None).separator().item(&open).item(&stop).separator().quit().build()?;
     let edit = SubmenuBuilder::new(app, "Edit")
         .undo().redo().separator().cut().copy().paste().select_all().build()?;
@@ -100,7 +100,7 @@ fn install_menu(app: &AppHandle) -> tauri::Result<()> {
 /// Reuse a healthy backend, otherwise start one and wait for it, then show it in the window.
 fn connect(window: &WebviewWindow, shared: &SharedUrl) {
     let root = backend::repo_root();
-    let env_value = std::env::var("SUBERGAR_DATA_DIR").ok();
+    let env_value = std::env::var("SUPERME_DATA_DIR").ok();
     let data_dir = match backend::data_dir(env_value.as_deref(), &root) {
         Ok(dir) => dir,
         Err(message) => return show(window, &message),
@@ -109,7 +109,7 @@ fn connect(window: &WebviewWindow, shared: &SharedUrl) {
         .filter(|info| backend::healthy(&info.url, &info.instance_id))
         .map(|info| info.url);
     if url.is_none() {
-        show(window, "Starting the Subergar backend…");
+        show(window, "Starting the Superme backend…");
         let manual = format!("Log: {}\nRun manually:\n{}", data_dir.join(backend::LOG_FILE).display(),
                              backend::command_line(&root, &data_dir));
         if let Err(message) = backend::spawn_backend(&root, &data_dir) {
@@ -153,7 +153,7 @@ fn reveal_in_finder(path: &std::path::Path) {
 
 fn show(window: &WebviewWindow, message: &str) {
     let text = serde_json::to_string(message).unwrap_or_default();
-    let _ = window.eval(format!("window.subergarStatus && window.subergarStatus({text})"));
+    let _ = window.eval(format!("window.supermeStatus && window.supermeStatus({text})"));
 }
 
 fn current(shared: &SharedUrl) -> Option<(String, String)> {

@@ -1,4 +1,4 @@
-"""P8 contract fixtures: in-process create_app(data_dir, ui_dir=...), a fake built UI under the sandbox; every write stays in Subergar."""
+"""P8 contract fixtures: in-process create_app(data_dir, ui_dir=...), a fake built UI under the sandbox; every write stays in Superme."""
 from __future__ import annotations
 
 from contextlib import ExitStack
@@ -8,10 +8,10 @@ from uuid import UUID, uuid4
 
 import pytest
 
-PROJECT = Path('/Users/me/Desktop/workspace/Subergar').resolve()
+PROJECT = Path(__file__).resolve().parents[2].resolve()
 TREE = Path(__file__).resolve().parents[2]
 BASE = 'http://127.0.0.1:8766'
-INDEX = b'<!doctype html><title>Subergar fixture</title><div id="root"></div>\n'
+INDEX = b'<!doctype html><title>Superme fixture</title><div id="root"></div>\n'
 ASSETS = {'assets/x.js': (b'console.log("p8");\n', {'text/javascript', 'application/javascript'}),
           'assets/x.css': (b'#root{color:red}\n', {'text/css'})}
 SECRET = b'P8-SECRET-OUTSIDE-UI-DIR\n'
@@ -19,21 +19,21 @@ UNBUILT = 'Web UI is not built. Run: python3 scripts/frontend.py build'
 
 def inside(path):
     path = Path(path).resolve()
-    assert path.is_relative_to(PROJECT), 'All P8 artifacts must remain in Subergar'
+    assert path.is_relative_to(PROJECT), 'All P8 artifacts must remain in Superme'
     return path
 
 def pytest_configure(config):
     if config.option.basetemp is None:
         config.option.basetemp = str(TREE / 'tests/p8/.artifacts' / uuid4().hex)
     inside(config.option.basetemp)
-    config.addinivalue_line('markers', 'loopback: real project-owned local TCP; needs SUBERGAR_P1B_LOOPBACK=1 outside the sandbox')
+    config.addinivalue_line('markers', 'loopback: real project-owned local TCP; needs SUPERME_P1B_LOOPBACK=1 outside the sandbox')
 
 @pytest.fixture
 def sandbox(tmp_path, monkeypatch):
     inside(tmp_path)
     boundary = tmp_path / 'boundary'
     (boundary / 'temp').mkdir(parents=True)
-    monkeypatch.setenv('SUBERGAR_WORKSPACE_ROOT', str(boundary))
+    monkeypatch.setenv('SUPERME_WORKSPACE_ROOT', str(boundary))
     for key in ('TMPDIR', 'TMP', 'TEMP'):
         monkeypatch.setenv(key, str(boundary / 'temp'))
     return boundary
@@ -55,7 +55,7 @@ def ui_dir(sandbox):
 
 @pytest.fixture
 def app_factory():
-    from subergar.app import create_app
+    from superme.app import create_app
     return lambda path, **kwargs: create_app(data_dir=inside(path), **{'require_token': False, **kwargs})
 
 @pytest.fixture

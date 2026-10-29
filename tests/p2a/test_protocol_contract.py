@@ -36,7 +36,7 @@ async def rejected(client,name,args=None):
 
 
 async def test_fixture_itself_exercises_actual_library_stdio_and_content(upstream):
-    """Fixture self-test is independent of Subergar implementation."""
+    """Fixture self-test is independent of Superme implementation."""
     transport=StdioTransport(command=os.sys.executable,args=upstream.config['args'],
                              cwd=upstream.config['cwd'],env=os.environ.copy(),keep_alive=False)
     async with Client(transport) as direct:
@@ -231,7 +231,7 @@ async def test_cancelled_tool_reaps_owned_process_and_leaves_healthy_backend(cli
 
 async def test_test_initialization_timeout_is_bounded_persisted_and_reaps_process(client,upstream,monkeypatch):
     # Product default is 30s (CORE_SCOPE §4); the bound/persist/reap assertions use a short budget.
-    from subergar.core import mcp_manager
+    from superme.core import mcp_manager
     monkeypatch.setattr(mcp_manager,'TEST_TIMEOUT',3.0)
     item=create(client,upstream.config)
     upstream.set_control(init_delay=60)
@@ -247,7 +247,7 @@ async def test_test_initialization_timeout_is_bounded_persisted_and_reaps_proces
 
 async def test_call_timeout_is_bounded_and_reaps_subprocess(client,upstream,monkeypatch):
     # Product default is 60s (CORE_SCOPE §4); the bound/reap assertions use a short budget.
-    from subergar.core import mcp_manager
+    from superme.core import mcp_manager
     monkeypatch.setattr(mcp_manager,'CALL_TIMEOUT',3.0)
     item=enabled(client,upstream)
     async with Client(client.app.state.mcp) as gateway:
@@ -272,7 +272,7 @@ async def test_provider_credentials_not_inherited_and_child_tmp_paths_are_projec
     discover(client,upstream)
     start=upstream.read('start')[-1]
     assert not any(start['secrets'].values())
-    project=Path('/Users/me/Desktop/workspace/Subergar').resolve()
+    project=Path(__file__).resolve().parents[2].resolve()
     for value in start['paths'].values():
         assert value and Path(value).resolve().is_relative_to(project)
 

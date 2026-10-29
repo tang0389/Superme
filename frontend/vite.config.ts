@@ -4,7 +4,7 @@ import path from 'node:path'
 
 export default defineConfig({
   plugins: [react()],
-  cacheDir: process.env.SUBERGAR_FRONTEND_CACHE_DIR ?? path.resolve('.cache/vite'),
+  cacheDir: process.env.SUPERME_FRONTEND_CACHE_DIR ?? path.resolve('.cache/vite'),
   server: {
     host: '127.0.0.1',
     port: 5173,

@@ -1,10 +1,10 @@
-//! P8 contract §3/§5: the pure functions of `subergar_desktop::backend`, without Tauri or a real backend.
+//! P8 contract §3/§5: the pure functions of `superme_desktop::backend`, without Tauri or a real backend.
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use subergar_desktop::backend::{data_dir, healthy, launch_command, parse_server_file, wait_for_backend};
+use superme_desktop::backend::{data_dir, healthy, launch_command, parse_server_file, wait_for_backend};
 
 const VALID: &str = r#"{"url":"http://127.0.0.1:8766","pid":4242,"instance_id":"abc-123"}"#;
 const REPO: &str = "/repo";
@@ -44,12 +44,12 @@ fn launch_command_targets_repo_runner_and_data_dir() {
     assert_eq!(args.len(), 12, "{args:?}");
     assert_eq!(&args[..4], ["/repo/scripts/backend.py", "--scope", "desktop", "run"]);
     assert!(args[4].ends_with("uv"), "{}", args[4]); // build-time uv path, default "uv"
-    assert_eq!(&args[5..], ["run", "--no-sync", "python", "-m", "subergar", "--data-dir", "/repo/.local/backend/state/desktop"]);
+    assert_eq!(&args[5..], ["run", "--no-sync", "python", "-m", "superme", "--data-dir", "/repo/.local/backend/state/desktop"]);
 }
 
 #[test]
 fn wait_for_backend_times_out_without_server_file() {
-    let dir = std::env::temp_dir().join("subergar-p8-wait"); // TMPDIR is set by scripts/desktop.py inside the workspace
+    let dir = std::env::temp_dir().join("superme-p8-wait"); // TMPDIR is set by scripts/desktop.py inside the workspace
     std::fs::create_dir_all(&dir).unwrap();
     let started = Instant::now();
     assert!(wait_for_backend(&dir, started + Duration::from_millis(300)).is_err());

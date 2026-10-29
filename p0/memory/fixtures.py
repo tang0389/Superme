@@ -14,7 +14,7 @@ from mem0.embeddings.base import EmbeddingBase
 from mem0.llms.base import LLMBase
 
 DIMENSIONS = 384
-PROVIDER = "subergar_p0_offline"
+PROVIDER = "superme_p0_offline"
 
 
 class OfflineLLM(LLMBase):

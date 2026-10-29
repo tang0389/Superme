@@ -53,10 +53,10 @@ describe('P7 frozen connections page with strict HTTP/DTO fixtures', () => {
     render(<App />)
     expect(await exports().findByText(mcpUrl, { exact: true })).toBeVisible()
     expect(exports().getByText('Enabled skills: 2', { exact: true })).toBeVisible()
-    expect(exports().getByText(/Subergar never writes to any client configuration\. It only provides downloads and steps/)).toBeVisible()
+    expect(exports().getByText(/Superme never writes to any client configuration\. It only provides downloads and steps/)).toBeVisible()
     // P8b: the archives are fetched with the token on click, so the exports are buttons and nothing is fetched until one is pressed.
     for (const name of ['Download Claude Desktop extension (.mcpb)', 'Download ChatGPT local plugin (zip)', 'Download Skills (zip)']) expect(exports().getByRole('button', { name })).toBeEnabled()
-    for (const step of [/Double-click the \.mcpb/, /Node 18\+ \(bundled with Claude Desktop\)/, /Unzip into your home directory ~ \(this creates \.agents\/plugins\/marketplace\.json and \.codex\/plugins\/subergar\/; if marketplace\.json already exists, merge the plugins entries\)/, /local marketplace/, /~\/\.claude\/skills\/ or ~\/\.codex\/skills\//, /~\/\.codex\/config\.toml/, /\.mcp\.json at the project root/]) expect(exports().getByText(step)).toBeVisible()
+    for (const step of [/Double-click the \.mcpb/, /Node 18\+ \(bundled with Claude Desktop\)/, /Unzip into your home directory ~ \(this creates \.agents\/plugins\/marketplace\.json and \.codex\/plugins\/superme\/; if marketplace\.json already exists, merge the plugins entries\)/, /local marketplace/, /~\/\.claude\/skills\/ or ~\/\.codex\/skills\//, /~\/\.codex\/config\.toml/, /\.mcp\.json at the project root/]) expect(exports().getByText(step)).toBeVisible()
     const guide = onboarding()
     const write = vi.spyOn(navigator.clipboard, 'writeText')
     await user.click(exports().getByRole('button', { name: 'Copy Codex snippet' }))

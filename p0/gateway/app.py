@@ -25,18 +25,18 @@ from .upstream import build_upstream
 
 def workspace_directory(state_dir: Path) -> Path:
     """Reject outside paths, including existing symlinks, before creating state."""
-    configured_root = os.environ.get("SUBERGAR_WORKSPACE_ROOT")
+    configured_root = os.environ.get("SUPERME_WORKSPACE_ROOT")
     if not configured_root:
-        raise ValueError("SUBERGAR_WORKSPACE_ROOT must be explicitly configured")
+        raise ValueError("SUPERME_WORKSPACE_ROOT must be explicitly configured")
     root = Path(configured_root).resolve(strict=True)
     if not root.is_dir():
-        raise ValueError("SUBERGAR_WORKSPACE_ROOT must be a directory")
+        raise ValueError("SUPERME_WORKSPACE_ROOT must be a directory")
     resolved = Path(state_dir).resolve()
     if not resolved.is_relative_to(root):
-        raise ValueError("state_dir must resolve inside SUBERGAR_WORKSPACE_ROOT")
+        raise ValueError("state_dir must resolve inside SUPERME_WORKSPACE_ROOT")
     resolved.mkdir(parents=True, exist_ok=True)
     if not resolved.resolve(strict=True).is_relative_to(root):
-        raise ValueError("state_dir must remain inside SUBERGAR_WORKSPACE_ROOT")
+        raise ValueError("state_dir must remain inside SUPERME_WORKSPACE_ROOT")
     return resolved
 
 
@@ -90,7 +90,7 @@ def create_app(state_dir: Path) -> FastAPI:
             state.stops += 1
 
     mcp = FastMCP(
-        "Subergar P0 gateway",
+        "Superme P0 gateway",
         lifespan=lifespan,
         middleware=[EchoVisibility(state)],
         strict_input_validation=True,
@@ -132,7 +132,7 @@ def create_app(state_dir: Path) -> FastAPI:
         stateless_http=True,
         json_response=True,
     )
-    app = FastAPI(title="Subergar P0 gateway", lifespan=mcp_http.lifespan)
+    app = FastAPI(title="Superme P0 gateway", lifespan=mcp_http.lifespan)
     app.state.gateway = state
     app.state.mcp = mcp
     app.state.upstream_fixture = upstream_state

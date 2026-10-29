@@ -76,7 +76,7 @@ def test_unsafe_yaml_constructor_is_never_executed(runtime_class, data_dir, sand
 
 
 def test_missing_workspace_boundary_is_rejected(runtime_class, data_dir, monkeypatch, hub_error):
-    monkeypatch.delenv("SUBERGAR_WORKSPACE_ROOT")
+    monkeypatch.delenv("SUPERME_WORKSPACE_ROOT")
     hub = None
     try:
         with pytest.raises(hub_error) as caught:
@@ -93,7 +93,7 @@ def test_missing_workspace_boundary_is_rejected(runtime_class, data_dir, monkeyp
 def test_data_directory_escape_is_refused_before_writing(
     runtime_class, sandbox, hub_error, lexical_escape
 ):
-    # Sibling of the narrowed boundary, still inside the actual Subergar project.
+    # Sibling of the narrowed boundary, still inside the actual Superme project.
     outside = sandbox.parent / "OUTSIDE_BOUNDARY_SENTINEL"
     escaped = sandbox / "unused/../../OUTSIDE_BOUNDARY_SENTINEL" if lexical_escape else outside
     hub = None
@@ -111,8 +111,8 @@ def test_data_directory_escape_is_refused_before_writing(
 
 
 MANAGED_FILES = [
-    "config/settings.yaml", "state/subergar.sqlite", "state/subergar.sqlite-wal",
-    "state/subergar.sqlite-shm", "logs/hub.jsonl", "logs/hub.jsonl.1",
+    "config/settings.yaml", "state/superme.sqlite", "state/superme.sqlite-wal",
+    "state/superme.sqlite-shm", "logs/hub.jsonl", "logs/hub.jsonl.1",
     "logs/hub.jsonl.2", "logs/hub.jsonl.3", "instance.lock",
 ]
 
@@ -121,7 +121,7 @@ def valid_target(path: Path, managed: str):
     path.parent.mkdir(parents=True, exist_ok=True)
     if managed == "config/settings.yaml":
         path.write_text(DEFAULT_SETTINGS, encoding="utf-8")
-    elif managed == "state/subergar.sqlite":
+    elif managed == "state/superme.sqlite":
         with sqlite3.connect(path) as connection:
             connection.execute("PRAGMA user_version=0")
     else:

@@ -1,5 +1,5 @@
 """Contract §3/§4: the onboarding snippets and every text member of the three exports are English, both READMEs keep the
-"Subergar never writes" sentence, and list_tools exposes English names and descriptions with the frozen scope wording."""
+"Superme never writes" sentence, and list_tools exposes English names and descriptions with the frozen scope wording."""
 from __future__ import annotations
 
 import json
@@ -32,7 +32,7 @@ def test_onboarding_snippets_and_exports_are_english_and_readmes_keep_the_no_wri
                 readmes[filename] = text
     assert set(readmes) == {'chatgpt-plugin.zip', 'skills.zip'}, sorted(readmes)
     for filename, text in readmes.items():
-        assert 'Subergar never writes' in text, (filename, text)
+        assert 'Superme never writes' in text, (filename, text)
 
 async def test_list_tools_names_and_descriptions_are_english(client):
     from fastmcp import Client

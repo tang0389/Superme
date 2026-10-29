@@ -157,7 +157,7 @@ def test_http_persists_to_real_sqlite_across_app_instances(app_factory, data_dir
         assert client.delete(
             f"/api/v1/resources/{removed['id']}", params={"expected_version": 1}
         ).status_code == 204
-    database = data_dir / "state/subergar.sqlite"
+    database = data_dir / "state/superme.sqlite"
     assert database.read_bytes().startswith(b"SQLite format 3\x00")
     with sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True) as connection:
         assert connection.execute("PRAGMA user_version").fetchone() == (6,)

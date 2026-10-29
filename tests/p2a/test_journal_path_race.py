@@ -35,7 +35,7 @@ def test_journal_disappearing_after_presence_check_is_safe(client,data_dir,monke
 
 @pytest.mark.parametrize('kind',['symlink','hardlink'])
 def test_journal_link_targets_remain_rejected_and_unchanged(client,data_dir,kind):
-    from subergar.core.errors import HubError
+    from superme.core.errors import HubError
     root=data_dir/'state/path-probes'
     root.mkdir()
     target=root/'owned-target'

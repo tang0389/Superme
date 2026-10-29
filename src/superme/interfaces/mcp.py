@@ -15,11 +15,11 @@ from fastmcp.tools import Tool, ToolResult
 from mcp.types import TextContent
 from pydantic import PrivateAttr
 
-from subergar.core.api_gateway import APIGateway
-from subergar.core.clients import ClientRegistry, client_name, client_version
-from subergar.core.errors import HubError
-from subergar.core.mcp_manager import MCPManager, tool_identity
-from subergar.core.memory import MemoryStore
+from superme.core.api_gateway import APIGateway
+from superme.core.clients import ClientRegistry, client_name, client_version
+from superme.core.errors import HubError
+from superme.core.mcp_manager import MCPManager, tool_identity
+from superme.core.memory import MemoryStore
 
 _STRING = {"type": "string"}
 _TAGS = {"type": "array", "items": _STRING, "maxItems": 10}
@@ -155,7 +155,7 @@ class GatewayProvider(Provider):
 class ClientMiddleware(Middleware):
     """Registers self-reported clients and enforces the per-client enable switch."""
 
-    DISABLED = "Client is disabled in Subergar."
+    DISABLED = "Client is disabled in Superme."
 
     def __init__(self, registry: ClientRegistry):
         self.registry = registry

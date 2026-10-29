@@ -1,4 +1,4 @@
-"""Only public factory/HTTP/protocol entrypoints; all writes remain in Subergar."""
+"""Only public factory/HTTP/protocol entrypoints; all writes remain in Superme."""
 from __future__ import annotations
 
 import asyncio
@@ -13,12 +13,12 @@ import pytest
 
 from .fixtures.provider import Provider
 
-PROJECT = Path('/Users/me/Desktop/workspace/Subergar').resolve()
+PROJECT = Path(__file__).resolve().parents[2].resolve()
 TREE = Path(__file__).resolve().parents[2]
 
 def inside(path):
     path = Path(path).resolve()
-    assert path.is_relative_to(PROJECT), 'All P3 artifacts must remain in Subergar'
+    assert path.is_relative_to(PROJECT), 'All P3 artifacts must remain in Superme'
     return path
 
 def pytest_configure(config):
@@ -32,7 +32,7 @@ def sandbox(tmp_path, monkeypatch):
     inside(tmp_path)
     boundary = tmp_path / 'boundary'
     (boundary / 'temp').mkdir(parents=True)
-    monkeypatch.setenv('SUBERGAR_WORKSPACE_ROOT', str(boundary))
+    monkeypatch.setenv('SUPERME_WORKSPACE_ROOT', str(boundary))
     for key in ('TMPDIR', 'TMP', 'TEMP'):
         monkeypatch.setenv(key, str(boundary / 'temp'))
     return boundary
@@ -47,14 +47,14 @@ def provider():
 
 @pytest.fixture
 def keyring_backend():
-    from subergar.core.credentials import MemoryKeyring
+    from superme.core.credentials import MemoryKeyring
     return MemoryKeyring()
 
 @pytest.fixture
 def app_factory(provider, keyring_backend):
     """transport='fixture' routes the gateway into the in-process provider; None means real network."""
     import httpx2
-    from subergar.app import create_app
+    from superme.app import create_app
     def factory(path, keyring=None, transport='fixture'):
         transport = httpx2.ASGITransport(app=provider.app) if transport == 'fixture' else transport
         return create_app(data_dir=inside(path), require_token=False, keyring=keyring_backend if keyring is None else keyring, transport=transport)

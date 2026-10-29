@@ -14,9 +14,9 @@ from types import FrameType
 
 import uvicorn
 
-from subergar.app import create_app
-from subergar.core.errors import HubError
-from subergar.interfaces.http.boundary import diagnostic_fields, safe_log
+from superme.app import create_app
+from superme.core.errors import HubError
+from superme.interfaces.http.boundary import diagnostic_fields, safe_log
 
 
 def _port(value: str) -> int:
@@ -122,13 +122,13 @@ async def _serve(app, port_override: int | None) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data-dir", type=Path, default=os.environ.get("SUBERGAR_DATA_DIR"))
+    parser.add_argument("--data-dir", type=Path, default=os.environ.get("SUPERME_DATA_DIR"))
     parser.add_argument("--port", type=_port, default=None, help="override the port for this run")
-    parser.add_argument("--ui-dir", type=Path, default=os.environ.get("SUBERGAR_UI_DIR") or None,
-                        help="serve the built Web UI from this directory (default: SUBERGAR_UI_DIR)")
+    parser.add_argument("--ui-dir", type=Path, default=os.environ.get("SUPERME_UI_DIR") or None,
+                        help="serve the built Web UI from this directory (default: SUPERME_UI_DIR)")
     args = parser.parse_args(argv)
     if args.data_dir is None:
-        parser.error("--data-dir or SUBERGAR_DATA_DIR is required")
+        parser.error("--data-dir or SUPERME_DATA_DIR is required")
     try:
         # Keep symlink validation in the core path guard; only make a relative
         # CLI spelling absolute against the selected worktree's current cwd.
@@ -138,10 +138,10 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         return 130
     except HubError as exc:
-        print(f"Subergar could not start ({exc.code}).", file=sys.stderr)
+        print(f"Superme could not start ({exc.code}).", file=sys.stderr)
         return 1
     except (Exception, SystemExit):
-        print("Subergar could not start (startup_failed).", file=sys.stderr)
+        print("Superme could not start (startup_failed).", file=sys.stderr)
         return 1
     return 0
 

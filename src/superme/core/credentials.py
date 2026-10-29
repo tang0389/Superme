@@ -13,7 +13,7 @@ from .mcp_config import text
 from .registry import _id, _now
 from .store import api_connections, credentials
 
-SERVICE = "subergar"
+SERVICE = "superme"
 MAX_SECRET = 8192
 
 

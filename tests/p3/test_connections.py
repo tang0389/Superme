@@ -152,7 +152,7 @@ def test_endpoint_test_sends_sample_verbatim_with_bearer_and_marks_tested(client
 
 def test_endpoint_test_failures_persist_fixed_errors_without_echo(client, provider, monkeypatch, subtests):
     # Product default is 30s (CORE_SCOPE §4); the bound/persist assertions use a short budget.
-    from subergar.core import api_gateway
+    from superme.core import api_gateway
     monkeypatch.setattr(api_gateway, 'TEST_TIMEOUT', 0.5)
     provider.auth, provider.delay = ('bearer', SECRET), 3
     forbidden = ('UPSTREAM_REQUEST_SENTINEL','UPSTREAM_BODY_SENTINEL','Traceback',PROVIDER_URL)
@@ -178,7 +178,7 @@ def test_endpoint_test_failures_persist_fixed_errors_without_echo(client, provid
             assert cleared['last_error'] is None and cleared['status'] == 'unconfigured'
 
 async def test_restart_restores_connections_and_lost_keyring_fails_closed(app_factory, data_dir, provider):
-    from subergar.core.credentials import MemoryKeyring
+    from superme.core.credentials import MemoryKeyring
     with TestClient(app_factory(data_dir), base_url='http://localhost') as active:
         item = ready(active, provider, [endpoint('emb','/v1/embeddings',sample=SAMPLE), endpoint('models','/v1/models','GET')])
         keys = active.get(CREDENTIALS).json()
@@ -198,5 +198,5 @@ async def test_restart_restores_connections_and_lost_keyring_fails_closed(app_fa
             assert result.is_error and SECRET not in result.content[0].text
         error(active.post(f"{BASE}/{item['id']}/test", json={'expected_version':item['version'],'endpoint':'emb'}), 502, 'credential_missing')
         assert len(provider.requests) == sent + 1
-    with sqlite3.connect(data_dir/'state/subergar.sqlite') as db:
+    with sqlite3.connect(data_dir/'state/superme.sqlite') as db:
         assert db.execute('PRAGMA user_version').fetchone() == (6,) and db.execute('PRAGMA foreign_key_check').fetchall() == []

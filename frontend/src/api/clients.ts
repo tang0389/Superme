@@ -18,7 +18,7 @@ export class ClientError extends MCPError {}
 
 export const clientKeys = { all: ['clients'] as const, onboarding: ['onboarding'] as const }
 // P8b §4: the archives need the token like every API request, so the UI fetches them and saves the Blob under a fixed name.
-export const exportFiles = { mcpb: { path: '/backend/api/v1/onboarding/claude-desktop.mcpb', filename: 'subergar.mcpb' }, chatgpt: { path: '/backend/api/v1/onboarding/chatgpt-plugin.zip', filename: 'subergar-chatgpt-plugin.zip' }, skills: { path: '/backend/api/v1/onboarding/skills.zip', filename: 'subergar-skills.zip' } }
+export const exportFiles = { mcpb: { path: '/backend/api/v1/onboarding/claude-desktop.mcpb', filename: 'superme.mcpb' }, chatgpt: { path: '/backend/api/v1/onboarding/chatgpt-plugin.zip', filename: 'superme-chatgpt-plugin.zip' }, skills: { path: '/backend/api/v1/onboarding/skills.zip', filename: 'superme-skills.zip' } }
 export type ExportFile = keyof typeof exportFiles
 const snippetKeys: Array<keyof Snippets> = ['codex_toml', 'codex_command', 'claude_code_command', 'claude_code_mcp_json']
 const stringArray = (value: unknown): value is string[] => Array.isArray(value) && value.every(item => typeof item === 'string')

@@ -1,5 +1,5 @@
 """P8c fixtures: the default create_app(data_dir) (require_token=True) with its token read back from <data_dir>/config/token, as P8b does; no
-subprocess, no network, every write stays in Subergar."""
+subprocess, no network, every write stays in Superme."""
 from __future__ import annotations
 
 import io
@@ -10,7 +10,7 @@ import zipfile
 
 import pytest
 
-PROJECT = Path('/Users/me/Desktop/workspace/Subergar').resolve()
+PROJECT = Path(__file__).resolve().parents[2].resolve()
 TREE = Path(__file__).resolve().parents[2]
 ONBOARDING = '/api/v1/onboarding'
 EXPORTS = ('claude-desktop.mcpb', 'chatgpt-plugin.zip', 'skills.zip')
@@ -19,7 +19,7 @@ CJK = re.compile('[一-鿿぀-ヿ！-｠]')
 
 def inside(path):
     path = Path(path).resolve()
-    assert path.is_relative_to(PROJECT), 'All P8c artifacts must remain in Subergar'
+    assert path.is_relative_to(PROJECT), 'All P8c artifacts must remain in Superme'
     return path
 
 def pytest_configure(config):
@@ -32,7 +32,7 @@ def sandbox(tmp_path, monkeypatch):
     inside(tmp_path)
     boundary = tmp_path / 'boundary'
     (boundary / 'temp').mkdir(parents=True)
-    monkeypatch.setenv('SUBERGAR_WORKSPACE_ROOT', str(boundary))
+    monkeypatch.setenv('SUPERME_WORKSPACE_ROOT', str(boundary))
     for key in ('TMPDIR', 'TMP', 'TEMP'):
         monkeypatch.setenv(key, str(boundary / 'temp'))
     return boundary
@@ -44,7 +44,7 @@ def data_dir(sandbox):
 @pytest.fixture
 def client(data_dir):
     from fastapi.testclient import TestClient
-    from subergar.app import create_app
+    from superme.app import create_app
     with TestClient(create_app(data_dir=inside(data_dir)), base_url='http://127.0.0.1:8766', raise_server_exceptions=False) as active:
         yield active
 

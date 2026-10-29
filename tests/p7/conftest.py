@@ -1,4 +1,4 @@
-"""Only public factory/HTTP/in-memory MCP entrypoints; all writes remain in Subergar; the keyring is never consulted (runner pins null)."""
+"""Only public factory/HTTP/in-memory MCP entrypoints; all writes remain in Superme; the keyring is never consulted (runner pins null)."""
 from __future__ import annotations
 
 import asyncio
@@ -11,12 +11,12 @@ from uuid import uuid4
 
 import pytest
 
-PROJECT = Path('/Users/me/Desktop/workspace/Subergar').resolve()
+PROJECT = Path(__file__).resolve().parents[2].resolve()
 TREE = Path(__file__).resolve().parents[2]
 
 def inside(path):
     path = Path(path).resolve()
-    assert path.is_relative_to(PROJECT), 'All P7 artifacts must remain in Subergar'
+    assert path.is_relative_to(PROJECT), 'All P7 artifacts must remain in Superme'
     return path
 
 def pytest_configure(config):
@@ -30,7 +30,7 @@ def sandbox(tmp_path, monkeypatch):
     inside(tmp_path)
     boundary = tmp_path / 'boundary'
     (boundary / 'temp').mkdir(parents=True)
-    monkeypatch.setenv('SUBERGAR_WORKSPACE_ROOT', str(boundary))
+    monkeypatch.setenv('SUPERME_WORKSPACE_ROOT', str(boundary))
     for key in ('TMPDIR', 'TMP', 'TEMP'):
         monkeypatch.setenv(key, str(boundary / 'temp'))
     return boundary
@@ -41,7 +41,7 @@ def data_dir(sandbox):
 
 @pytest.fixture
 def app_factory():
-    from subergar.app import create_app
+    from superme.app import create_app
     return lambda path, **kwargs: create_app(data_dir=inside(path), **{'require_token': False, **kwargs})
 
 @pytest.fixture

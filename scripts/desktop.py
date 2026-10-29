@@ -15,14 +15,14 @@ APP_DIR = ROOT / "desktop/macos"
 MANIFEST = APP_DIR / "src-tauri/Cargo.toml"
 TAURI_CLI = ROOT / "frontend/node_modules/@tauri-apps/cli/tauri.js"
 TARGET = ROOT / ".cache/cargo-target"
-BUNDLE_BINARY = TARGET / "release/bundle/macos/Subergar.app/Contents/MacOS/subergar-desktop"
+BUNDLE_BINARY = TARGET / "release/bundle/macos/Superme.app/Contents/MacOS/superme-desktop"
 ACTIONS = ["check", "test", "cargo", "build", "dev", "run"]
 
 
 def directory(path: Path) -> Path:
     resolved = path.resolve()
     if not resolved.is_relative_to(ROOT):
-        raise ValueError("desktop paths must remain inside Subergar")
+        raise ValueError("desktop paths must remain inside Superme")
     resolved.mkdir(parents=True, exist_ok=True)
     return resolved
 
@@ -30,7 +30,7 @@ def directory(path: Path) -> Path:
 def environment(scope: str) -> dict[str, str]:
     if not re.fullmatch(r"[a-z0-9_-]+", scope):
         raise ValueError("invalid scope")
-    spec = importlib.util.spec_from_file_location("subergar_environment", ROOT / "p0/manage.py")
+    spec = importlib.util.spec_from_file_location("superme_environment", ROOT / "p0/manage.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     env = module.environment("desktop-" + scope)
@@ -41,8 +41,8 @@ def environment(scope: str) -> dict[str, str]:
         "CARGO_HOME": str(directory(ROOT / ".local/rust/cargo")),
         "CARGO_TARGET_DIR": str(directory(TARGET)),
         # Baked into the binary by build.rs: a Finder-launched app has no useful PATH.
-        "SUBERGAR_DESKTOP_PYTHON3": shutil.which("python3") or sys.executable,
-        "SUBERGAR_DESKTOP_UV": uv,
+        "SUPERME_DESKTOP_PYTHON3": shutil.which("python3") or sys.executable,
+        "SUPERME_DESKTOP_UV": uv,
         "NPM_CONFIG_UPDATE_NOTIFIER": "false",
     })
     return env

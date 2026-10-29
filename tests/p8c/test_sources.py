@@ -7,7 +7,7 @@ import re
 from .conftest import TREE, cjk_hits
 
 LISTED = ('frontend/index.html', 'desktop/macos/ui/index.html', 'desktop/macos/src-tauri/src/lib.rs',
-          'src/subergar/core/onboarding.py', 'src/subergar/interfaces/mcp.py')
+          'src/superme/core/onboarding.py', 'src/superme/interfaces/mcp.py')
 TEXT = {'.ts', '.tsx', '.css', '.html', '.json', '.svg', '.md', '.txt'}
 LANG = re.compile(r'<html\b[^>]*\blang="en"')
 
@@ -25,4 +25,4 @@ def test_ui_sources_contain_no_cjk_and_both_pages_declare_english():
     for relative in LISTED[:2]:
         text = (TREE / relative).read_text(encoding='utf-8')
         assert LANG.search(text), (relative, text[:200])
-        assert re.search(r'<title>\s*Subergar\s*</title>', text), relative  # §3: the title stays Subergar
+        assert re.search(r'<title>\s*Superme\s*</title>', text), relative  # §3: the title stays Superme

@@ -1,9 +1,9 @@
 ---
-name: subergar-probe
-description: Check a running local Subergar P0 gateway when the user requests its connectivity, instance identity, or echo probe. Does not install the plugin or configure a client.
+name: superme-probe
+description: Check a running local Superme P0 gateway when the user requests its connectivity, instance identity, or echo probe. Does not install the plugin or configure a client.
 ---
 
-Use the tools exposed by the plugin's `subergar-p0` MCP connection.
+Use the tools exposed by the plugin's `superme-p0` MCP connection.
 
 Call `p0_identity` to identify the connected gateway instance. For an echo check,
 call `p0_echo` with the user's requested message and a distinct `caller_tag` for

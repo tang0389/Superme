@@ -1,4 +1,4 @@
-//! Find, start, probe and stop the local Subergar backend. Plain functions, no Tauri types.
+//! Find, start, probe and stop the local Superme backend. Plain functions, no Tauri types.
 
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
@@ -9,10 +9,10 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 
 /// Repository root recorded at build time (desktop/macos/src-tauri is three levels down).
-pub const REPO_ROOT: &str = env!("SUBERGAR_REPO_ROOT");
+pub const REPO_ROOT: &str = env!("SUPERME_REPO_ROOT");
 /// Interpreters recorded at build time so a Finder-launched app needs no PATH.
-pub const PYTHON3: &str = env!("SUBERGAR_DESKTOP_PYTHON3");
-pub const UV: &str = env!("SUBERGAR_DESKTOP_UV");
+pub const PYTHON3: &str = env!("SUPERME_DESKTOP_PYTHON3");
+pub const UV: &str = env!("SUPERME_DESKTOP_UV");
 pub const DEFAULT_DATA_DIR: &str = ".local/backend/state/desktop";
 pub const LOG_FILE: &str = "logs/desktop-backend.log";
 pub const TOKEN_FILE: &str = "config/token";
@@ -29,12 +29,12 @@ pub fn repo_root() -> PathBuf {
     PathBuf::from(REPO_ROOT)
 }
 
-/// SUBERGAR_DATA_DIR when set (absolute only), else the repository-local desktop state directory.
+/// SUPERME_DATA_DIR when set (absolute only), else the repository-local desktop state directory.
 pub fn data_dir(env_value: Option<&str>, repo_root: &Path) -> Result<PathBuf, String> {
     match env_value.map(str::trim).filter(|value| !value.is_empty()) {
         None => Ok(repo_root.join(DEFAULT_DATA_DIR)),
         Some(value) if Path::new(value).is_absolute() => Ok(PathBuf::from(value)),
-        Some(_) => Err("SUBERGAR_DATA_DIR must be an absolute path".to_string()),
+        Some(_) => Err("SUPERME_DATA_DIR must be an absolute path".to_string()),
     }
 }
 
@@ -71,7 +71,7 @@ pub fn read_server_file(data_dir: &Path) -> Option<ServerInfo> {
 /// The backend starts through the project runner, which owns the uv environment and its variables.
 pub fn launch_command(repo_root: &Path, data_dir: &Path) -> (String, Vec<String>) {
     let mut args = vec![repo_root.join("scripts/backend.py").to_string_lossy().into_owned()];
-    args.extend(["--scope", "desktop", "run", UV, "run", "--no-sync", "python", "-m", "subergar", "--data-dir"].map(String::from));
+    args.extend(["--scope", "desktop", "run", UV, "run", "--no-sync", "python", "-m", "superme", "--data-dir"].map(String::from));
     args.push(data_dir.to_string_lossy().into_owned());
     (PYTHON3.to_string(), args)
 }

@@ -116,6 +116,6 @@ async def test_restart_restores_clients_and_generic_resources_exclude_them(app_f
         assert after['RESTART_SENTINEL_A']['calls'] == 2 and after['RESTART_SENTINEL_A']['first_seen'] == before['RESTART_SENTINEL_A']['first_seen']
         assert after['RESTART_SENTINEL_B']['enabled'] is False and after['RESTART_SENTINEL_B']['first_seen'] == before['RESTART_SENTINEL_B']['first_seen']
         assert 'RESTART_SENTINEL' not in active.get('/api/v1/resources').text
-    with sqlite3.connect(data_dir / 'state/subergar.sqlite') as db:
+    with sqlite3.connect(data_dir / 'state/superme.sqlite') as db:
         assert db.execute('PRAGMA user_version').fetchone() == (6,) and db.execute('PRAGMA integrity_check').fetchone() == ('ok',)
     assert 'RESTART_SENTINEL_B' in on_handshake

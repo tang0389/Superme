@@ -26,7 +26,7 @@ import threading
 
 # Record ownership before importing or starting the runtime, for finally cleanup.
 Path(sys.argv[2]).write_text(str(os.getpid()), encoding="utf-8")
-from subergar.core.runtime import HubRuntime
+from superme.core.runtime import HubRuntime
 
 stop = threading.Event()
 def request_stop(signum, frame):

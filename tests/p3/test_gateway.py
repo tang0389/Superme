@@ -96,7 +96,7 @@ async def test_streaming_response_is_buffered_as_text(client, provider):
 @pytest.mark.parametrize('name,path,code', [('redirect','/redirect','upstream_redirect'), ('big','/big','upstream_too_large')])
 async def test_redirect_and_oversize_responses_fail_closed(client, provider, monkeypatch, name, path, code):
     # Product limit is 16 MiB; the oversize assertion uses a small budget instead of generating 16 MiB.
-    from subergar.core import api_gateway, errors
+    from superme.core import api_gateway, errors
     monkeypatch.setattr(api_gateway, 'MAX_RESPONSE_BYTES', 1024)
     item = ready(client, provider, [endpoint('emb','/v1/embeddings',sample=SAMPLE), endpoint(name, path)])
     with pytest.raises(errors.HubError) as caught:
@@ -120,7 +120,7 @@ async def test_json_bodies_above_one_mebibyte_are_delivered_as_text(client, prov
 
 async def test_call_timeout_is_bounded_and_leaves_backend_healthy(client, provider, monkeypatch):
     # Product default is 60s (CORE_SCOPE §4); the bound assertions use a short budget.
-    from subergar.core import api_gateway, errors
+    from superme.core import api_gateway, errors
     monkeypatch.setattr(api_gateway, 'CALL_TIMEOUT', 0.5)
     provider.delay = 3
     item = ready(client, provider, [endpoint('emb','/v1/embeddings',sample=SAMPLE), endpoint('slow','/slow')])
@@ -135,7 +135,7 @@ async def test_call_timeout_is_bounded_and_leaves_backend_healthy(client, provid
     assert client.get('/health').status_code == 200 and get(client, item) == item
 
 async def test_revoked_policy_rejects_before_any_upstream_request(client, provider, subtests):
-    from subergar.core.errors import HubError
+    from superme.core.errors import HubError
     endpoints = [endpoint('emb','/v1/embeddings',sample=SAMPLE), endpoint('echo','/echo')]
     async with Client(client.app.state.mcp) as cached:
       for change in ('disable','endpoint_off','delete','reconfigure'):

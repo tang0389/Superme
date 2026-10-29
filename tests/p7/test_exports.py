@@ -7,19 +7,19 @@ import socket
 import subprocess
 
 from fastapi.testclient import TestClient
-import subergar
+import superme
 
 from .helpers import (EXPORTS, FILES, MANIFEST_FIELDS, MARKETPLACE, MCP_URL, PLUGIN_FIELDS, PROBE, agent, bridge, clients, copy_tree, download,
                       enabled, forget, onboarding, skill, skill_source, snapshot, switch)
 
 def test_onboarding_fields_snippets_and_enabled_skill_names(client, sandbox, app_factory):
     body = onboarding(client)
-    assert body['mcp_url'] == MCP_URL and body['version'] == subergar.__version__ and body['node_required'] is True and body['skills'] == []
+    assert body['mcp_url'] == MCP_URL and body['version'] == superme.__version__ and body['node_required'] is True and body['skills'] == []
     snippets = body['snippets']
     token = client.app.state.runtime.token  # P8b: every snippet carries the local access token
-    assert snippets['codex_command'].startswith(f'codex mcp add subergar --url {MCP_URL}')
-    assert snippets['claude_code_command'] == f'claude mcp add --transport http --scope user subergar {MCP_URL} --header "Authorization: Bearer {token}"'
-    assert json.loads(snippets['claude_code_mcp_json']) == {'mcpServers': {'subergar': {'type': 'http', 'url': MCP_URL, 'headers': {'Authorization': f'Bearer {token}'}}}}
+    assert snippets['codex_command'].startswith(f'codex mcp add superme --url {MCP_URL}')
+    assert snippets['claude_code_command'] == f'claude mcp add --transport http --scope user superme {MCP_URL} --header "Authorization: Bearer {token}"'
+    assert json.loads(snippets['claude_code_mcp_json']) == {'mcpServers': {'superme': {'type': 'http', 'url': MCP_URL, 'headers': {'Authorization': f'Bearer {token}'}}}}
     alpha = skill(client, skill_source(sandbox / 'sources', 'alpha-skill'), True)
     skill(client, skill_source(sandbox / 'sources', 'beta-skill'), False)
     skill(client, skill_source(sandbox / 'sources', 'gamma-skill'), True)
@@ -32,18 +32,18 @@ def test_onboarding_fields_snippets_and_enabled_skill_names(client, sandbox, app
     with TestClient(app_factory(other), base_url='http://127.0.0.1:8766') as alternate:
         assert onboarding(alternate)['mcp_url'] == 'http://localhost:9123/mcp'
         assert download(alternate, 'claude-desktop.mcpb').json('manifest.json')['server']['mcp_config']['args'][1] == 'http://localhost:9123/mcp'
-    assert snippets['codex_toml'] == f'[mcp_servers.subergar]\nurl = "{MCP_URL}"\nhttp_headers = {{ Authorization = "Bearer {token}" }}'  # P7 §3 literal + P8b header; asserted last so the rest still runs
+    assert snippets['codex_toml'] == f'[mcp_servers.superme]\nurl = "{MCP_URL}"\nhttp_headers = {{ Authorization = "Bearer {token}" }}'  # P7 §3 literal + P8b header; asserted last so the rest still runs
 
 def test_claude_desktop_mcpb_manifest_and_bridge(client, sandbox):
     archive = download(client, 'claude-desktop.mcpb')
     assert archive.files == ['manifest.json', 'server/bridge.mjs']
     manifest = archive.json('manifest.json')
     assert set(manifest) == MANIFEST_FIELDS, manifest
-    assert manifest['manifest_version'] == '0.3' and manifest['name'] == 'subergar' and manifest['version'] == subergar.__version__
-    assert isinstance(manifest['description'], str) and manifest['description'].strip() and manifest['author'] == {'name': 'Subergar'}
+    assert manifest['manifest_version'] == '0.3' and manifest['name'] == 'superme' and manifest['version'] == superme.__version__
+    assert isinstance(manifest['description'], str) and manifest['description'].strip() and manifest['author'] == {'name': 'Superme'}
     assert manifest['server'] == {'type': 'node', 'entry_point': 'server/bridge.mjs',
                                   'mcp_config': {'command': 'node', 'args': ['${__dirname}/server/bridge.mjs', MCP_URL],
-                                                 'env': {'SUBERGAR_TOKEN': client.app.state.runtime.token}}}
+                                                 'env': {'SUPERME_TOKEN': client.app.state.runtime.token}}}
     assert manifest['compatibility'] == {'platforms': ['darwin'], 'runtimes': {'node': '>=18'}}
     bridge(archive.read('server/bridge.mjs'), forbidden=(str(sandbox),))
     assert archive.read('server/bridge.mjs') == download(client, 'claude-desktop.mcpb').read('server/bridge.mjs')
@@ -54,20 +54,20 @@ def test_chatgpt_plugin_zip_layout_fields_readme_and_bridge_parity(client, data_
     copies = copy_tree(data_dir, alpha)
     assert sorted(copies) == ['SKILL.md', 'assets/sub/data.json', 'references/参考.md', 'scripts/run.py']
     archive = download(client, 'chatgpt-plugin.zip')
-    fixed = ['.agents/plugins/marketplace.json', '.codex/plugins/subergar/mcp.json', '.codex/plugins/subergar/plugin.json', '.codex/plugins/subergar/server/bridge.mjs', 'README.txt']
-    assert archive.files == sorted(fixed + [f'.codex/plugins/subergar/skills/alpha-skill/{relative}' for relative in copies])
-    assert archive.under('.codex/plugins/subergar/skills/alpha-skill/') == copies
-    plugin = archive.json('.codex/plugins/subergar/plugin.json')
-    assert set(plugin) == PLUGIN_FIELDS and plugin['name'] == 'subergar' and plugin['version'] == subergar.__version__, plugin
+    fixed = ['.agents/plugins/marketplace.json', '.codex/plugins/superme/mcp.json', '.codex/plugins/superme/plugin.json', '.codex/plugins/superme/server/bridge.mjs', 'README.txt']
+    assert archive.files == sorted(fixed + [f'.codex/plugins/superme/skills/alpha-skill/{relative}' for relative in copies])
+    assert archive.under('.codex/plugins/superme/skills/alpha-skill/') == copies
+    plugin = archive.json('.codex/plugins/superme/plugin.json')
+    assert set(plugin) == PLUGIN_FIELDS and plugin['name'] == 'superme' and plugin['version'] == superme.__version__, plugin
     assert 'agent-plugins' in plugin['$schema'] and '1.0.0' in plugin['$schema'] and plugin['description'].strip() and plugin['author']
-    mcp = archive.json('.codex/plugins/subergar/mcp.json')
+    mcp = archive.json('.codex/plugins/superme/mcp.json')
     assert set(mcp) == {'$schema', 'mcpServers'} and isinstance(mcp['$schema'], str) and mcp['$schema']
-    assert mcp['mcpServers'] == {'subergar': {'type': 'stdio', 'command': 'node', 'args': ['${PLUGIN_ROOT}/server/bridge.mjs', MCP_URL],
-                                              'env': {'SUBERGAR_TOKEN': client.app.state.runtime.token}}}
+    assert mcp['mcpServers'] == {'superme': {'type': 'stdio', 'command': 'node', 'args': ['${PLUGIN_ROOT}/server/bridge.mjs', MCP_URL],
+                                              'env': {'SUPERME_TOKEN': client.app.state.runtime.token}}}
     assert archive.json('.agents/plugins/marketplace.json') == MARKETPLACE
     readme = archive.text('README.txt')
     assert '~/.agents/plugins/' in readme and 'marketplace.json' in readme and '18' in readme
-    script = bridge(archive.read('.codex/plugins/subergar/server/bridge.mjs'), forbidden=(str(sandbox),))
+    script = bridge(archive.read('.codex/plugins/superme/server/bridge.mjs'), forbidden=(str(sandbox),))
     assert script == download(client, 'claude-desktop.mcpb').text('server/bridge.mjs')
 
 def test_skills_zip_contains_only_enabled_skills_byte_identical(client, data_dir, sandbox):
@@ -87,7 +87,7 @@ def test_skills_zip_contains_only_enabled_skills_byte_identical(client, data_dir
     assert archive.files == sorted(['README.txt'] + [f'beta-skill/{r}' for r in copy_tree(data_dir, beta)] + [f'gamma-skill/{r}' for r in copy_tree(data_dir, gamma)])
     assert archive.under('beta-skill/') == copy_tree(data_dir, beta) and 'alpha-skill' not in ''.join(archive.names)
     chat = download(client, 'chatgpt-plugin.zip')
-    assert {name for name in chat.files if name.startswith('.codex/plugins/subergar/skills/')} == {f'.codex/plugins/subergar/skills/{name}' for name in archive.files if name != 'README.txt'}
+    assert {name for name in chat.files if name.startswith('.codex/plugins/superme/skills/')} == {f'.codex/plugins/superme/skills/{name}' for name in archive.files if name != 'README.txt'}
     for item in (switch(client, beta, False), switch(client, gamma, False)):
         assert item['enabled'] is False
     assert download(client, 'skills.zip').files == ['README.txt'] and onboarding(client)['skills'] == []

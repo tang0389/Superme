@@ -203,14 +203,14 @@ def test_restart_preserves_config_selection_switch_without_any_execution(app_fac
         assert len(upstream.read('start'))==starts
         assert active.get('/api/v1/settings').json()['schema_version']==1
         assert active.get('/ready').json()['schema_version']==6
-    with sqlite3.connect(data_dir/'state/subergar.sqlite') as db:
+    with sqlite3.connect(data_dir/'state/superme.sqlite') as db:
         assert db.execute('PRAGMA user_version').fetchone()==(6,)
         assert db.execute('PRAGMA foreign_key_check').fetchall()==[]
 
 
 def test_actual_frozen_v1_database_migrates_without_replacing_old_resources(app_factory,data_dir):
     fixture=Path(__file__).parent/'fixtures'
-    database=data_dir/'state/subergar.sqlite'
+    database=data_dir/'state/superme.sqlite'
     database.parent.mkdir(parents=True)
     with sqlite3.connect(database) as db:
         db.executescript((fixture/'v1.sql').read_text())

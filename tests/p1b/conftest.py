@@ -13,7 +13,7 @@ from uuid import uuid4
 import pytest
 
 
-PROJECT_ROOT = Path("/Users/me/Desktop/workspace/Subergar").resolve()
+PROJECT_ROOT = Path(__file__).resolve().parents[2].resolve()
 WORKTREE = Path(__file__).resolve().parents[2]
 
 
@@ -43,7 +43,7 @@ def sandbox(tmp_path, monkeypatch):
     boundary.mkdir()
     temp = boundary / "temp"
     temp.mkdir()
-    monkeypatch.setenv("SUBERGAR_WORKSPACE_ROOT", str(boundary))
+    monkeypatch.setenv("SUPERME_WORKSPACE_ROOT", str(boundary))
     for key in ("TMPDIR", "TEMP", "TMP"):
         monkeypatch.setenv(key, str(temp))
     return boundary
@@ -57,21 +57,21 @@ def data_dir(sandbox):
 @pytest.fixture
 def runtime_class():
     # Import only during execution, after the independent tests are frozen.
-    from subergar.core.runtime import HubRuntime
+    from superme.core.runtime import HubRuntime
 
     return HubRuntime
 
 
 @pytest.fixture
 def hub_error():
-    from subergar.core.errors import HubError
+    from superme.core.errors import HubError
 
     return HubError
 
 
 @pytest.fixture
 def app_factory():
-    from subergar.app import create_app
+    from superme.app import create_app
 
     apps = []
 
@@ -110,7 +110,7 @@ CHILD_RUNTIME = r'''
 import json
 from pathlib import Path
 import sys
-from subergar.core.runtime import HubRuntime
+from superme.core.runtime import HubRuntime
 
 hub = None
 try:

@@ -15,8 +15,8 @@ import sqlite3
 import sys
 import threading
 
-WORKSPACE_BOUNDARY = Path("/Users/me/Desktop/workspace/Subergar")
-USER_ID = "subergar-p0-shared-person"
+WORKSPACE_BOUNDARY = Path(__file__).resolve().parents[2]
+USER_ID = "superme-p0-shared-person"
 _BUILD_LOCK = threading.RLock()
 _OFFLINE_SCOPE = threading.local()
 _AUDIT_INSTALLED = False
@@ -48,12 +48,12 @@ def _offline_calls():
 
 def _validated_directory(state_dir: Path) -> Path:
     boundary = WORKSPACE_BOUNDARY.resolve()
-    root = Path(os.environ.get("SUBERGAR_WORKSPACE_ROOT", str(boundary))).resolve()
+    root = Path(os.environ.get("SUPERME_WORKSPACE_ROOT", str(boundary))).resolve()
     if not root.is_relative_to(boundary):
-        raise ValueError("SUBERGAR_WORKSPACE_ROOT must stay in the Subergar workspace")
+        raise ValueError("SUPERME_WORKSPACE_ROOT must stay in the Superme workspace")
     path = Path(state_dir).expanduser().resolve()
     if not path.is_relative_to(root):
-        raise ValueError("state_dir must stay inside SUBERGAR_WORKSPACE_ROOT")
+        raise ValueError("state_dir must stay inside SUPERME_WORKSPACE_ROOT")
     if path.exists() and not path.is_dir():
         raise ValueError("state_dir must be a directory")
     # Reject stored symlinks before any library can follow one to an external DB.
@@ -93,7 +93,7 @@ def _create_sdk(state_dir: Path):
     loaded_setup = sys.modules.get("mem0.memory.setup")
     if loaded_setup is not None:
         inherited = Path(loaded_setup.mem0_dir).resolve()
-        root = Path(os.environ.get("SUBERGAR_WORKSPACE_ROOT", str(WORKSPACE_BOUNDARY))).resolve()
+        root = Path(os.environ.get("SUPERME_WORKSPACE_ROOT", str(WORKSPACE_BOUNDARY))).resolve()
         if not inherited.is_relative_to(root):
             raise RuntimeError("Mem0 was already imported with storage outside this workspace")
     _configure_before_import(state_dir)
@@ -127,7 +127,7 @@ def _create_sdk(state_dir: Path):
         vector_store={
             "provider": "qdrant",
             "config": {
-                "collection_name": "subergar_p0_memory",
+                "collection_name": "superme_p0_memory",
                 "embedding_model_dims": DIMENSIONS,
                 "path": str(state_dir / "qdrant"),
                 "on_disk": True,

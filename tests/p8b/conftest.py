@@ -1,5 +1,5 @@
 """P8b contract fixtures: in-process create_app(data_dir, ...) with its default require_token=True; the token is read back from
-<data_dir>/config/token exactly as the window and the exports do; every write stays in Subergar."""
+<data_dir>/config/token exactly as the window and the exports do; every write stays in Superme."""
 from __future__ import annotations
 
 import asyncio
@@ -15,12 +15,12 @@ import zipfile
 
 import pytest
 
-PROJECT = Path('/Users/me/Desktop/workspace/Subergar').resolve()
+PROJECT = Path(__file__).resolve().parents[2].resolve()
 TREE = Path(__file__).resolve().parents[2]
 BASE = 'http://127.0.0.1:8766'
 MCP_URL = BASE + '/mcp'  # P7 contract §1: http://<settings.host>:<port>/mcp under the default settings.yaml
 SETTINGS, ONBOARDING = '/api/v1/settings', '/api/v1/onboarding'
-INDEX = b'<!doctype html><title>Subergar fixture</title><div id="root"></div>\n'
+INDEX = b'<!doctype html><title>Superme fixture</title><div id="root"></div>\n'
 HEX64 = re.compile(r'[0-9a-f]{64}')
 INITIALIZE = {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize',
               'params': {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'p8b-probe', 'version': '0.1'}}}
@@ -28,21 +28,21 @@ MCP_HEADERS = {'Accept': 'application/json, text/event-stream'}
 
 def inside(path):
     path = Path(path).resolve()
-    assert path.is_relative_to(PROJECT), 'All P8b artifacts must remain in Subergar'
+    assert path.is_relative_to(PROJECT), 'All P8b artifacts must remain in Superme'
     return path
 
 def pytest_configure(config):
     if config.option.basetemp is None:
         config.option.basetemp = str(TREE / 'tests/p8b/.artifacts' / uuid4().hex)
     inside(config.option.basetemp)
-    config.addinivalue_line('markers', 'loopback: real project-owned local TCP; needs SUBERGAR_P1B_LOOPBACK=1 outside the sandbox')
+    config.addinivalue_line('markers', 'loopback: real project-owned local TCP; needs SUPERME_P1B_LOOPBACK=1 outside the sandbox')
 
 @pytest.fixture
 def sandbox(tmp_path, monkeypatch):
     inside(tmp_path)
     boundary = tmp_path / 'boundary'
     (boundary / 'temp').mkdir(parents=True)
-    monkeypatch.setenv('SUBERGAR_WORKSPACE_ROOT', str(boundary))
+    monkeypatch.setenv('SUPERME_WORKSPACE_ROOT', str(boundary))
     for key in ('TMPDIR', 'TMP', 'TEMP'):
         monkeypatch.setenv(key, str(boundary / 'temp'))
     return boundary
@@ -59,7 +59,7 @@ def ui_dir(sandbox):
 
 @pytest.fixture
 def app_factory():
-    from subergar.app import create_app
+    from superme.app import create_app
     return lambda path, **kwargs: create_app(data_dir=inside(path), **kwargs)
 
 @pytest.fixture

@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def inside(path: Path) -> Path:
     resolved = path.resolve()
     if not resolved.is_relative_to(ROOT):
-        raise ValueError("backend paths must remain inside Subergar")
+        raise ValueError("backend paths must remain inside Superme")
     return resolved
 
 
@@ -60,20 +60,20 @@ def environment(scope: str, cwd: Path) -> dict[str, str]:
     if not re.fullmatch(r"[a-z0-9_-]+", scope):
         raise ValueError("invalid scope")
     cwd = checkout(cwd)
-    spec = importlib.util.spec_from_file_location("subergar_environment", ROOT / "p0/manage.py")
+    spec = importlib.util.spec_from_file_location("superme_environment", ROOT / "p0/manage.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     env = module.environment("backend-" + scope)
     env.update({
-        "SUBERGAR_DATA_DIR": str(directory(ROOT / ".local/backend/state" / scope)),
+        "SUPERME_DATA_DIR": str(directory(ROOT / ".local/backend/state" / scope)),
         "PYTHONPATH": str(inside(cwd / "src")),
         "PYTHONSAFEPATH": "1",
         # Development never touches the macOS Keychain. The null backend discards writes
-        # (credential saves fail loudly); SUBERGAR_KEYRING_BACKEND selects the project's
-        # in-memory backend for previews: subergar.core.credentials.MemoryKeyring
-        "PYTHON_KEYRING_BACKEND": os.environ.get("SUBERGAR_KEYRING_BACKEND", "keyring.backends.null.Keyring"),
+        # (credential saves fail loudly); SUPERME_KEYRING_BACKEND selects the project's
+        # in-memory backend for previews: superme.core.credentials.MemoryKeyring
+        "PYTHON_KEYRING_BACKEND": os.environ.get("SUPERME_KEYRING_BACKEND", "keyring.backends.null.Keyring"),
         # The backend serves the built Web UI from here; the window and the browser share it.
-        "SUBERGAR_UI_DIR": os.environ.get("SUBERGAR_UI_DIR", str(ROOT / "frontend/dist")),
+        "SUPERME_UI_DIR": os.environ.get("SUPERME_UI_DIR", str(ROOT / "frontend/dist")),
         "UV_PYTHON_DOWNLOADS": "never",
         "UV_OFFLINE": "true",
     })
@@ -166,7 +166,7 @@ def main() -> int:
         parser.error("the supervisor-managed Python environment is missing")
     if args.action == "env":
         text = {key: env[key] for key in (
-            "SUBERGAR_WORKSPACE_ROOT", "SUBERGAR_DATA_DIR", "PYTHONPATH",
+            "SUPERME_WORKSPACE_ROOT", "SUPERME_DATA_DIR", "PYTHONPATH",
             "UV_CACHE_DIR", "UV_PROJECT_ENVIRONMENT", "TMPDIR",
             "PYTHON_KEYRING_BACKEND",
         )}

@@ -25,9 +25,9 @@ def check_path_rejections(state_dir: Path) -> None:
         narrowed_root.mkdir()
         sibling.mkdir()
         link = narrowed_root / "escape-link"
-        original_root = os.environ["SUBERGAR_WORKSPACE_ROOT"]
+        original_root = os.environ["SUPERME_WORKSPACE_ROOT"]
         try:
-            os.environ["SUBERGAR_WORKSPACE_ROOT"] = str(narrowed_root)
+            os.environ["SUPERME_WORKSPACE_ROOT"] = str(narrowed_root)
             for outside in [
                 sibling / "rejected-direct",
                 narrowed_root / ".." / "sibling" / "rejected-traversal",
@@ -46,14 +46,14 @@ def check_path_rejections(state_dir: Path) -> None:
             else:
                 raise AssertionError("Test symlink escape was accepted")
         finally:
-            os.environ["SUBERGAR_WORKSPACE_ROOT"] = original_root
+            os.environ["SUPERME_WORKSPACE_ROOT"] = original_root
             if link.is_symlink():
                 link.unlink()
 
 
 async def run_smoke() -> dict:
     state_dir = workspace_directory(
-        Path(os.environ["SUBERGAR_P0_STATE_DIR"]) / "smoke"
+        Path(os.environ["SUPERME_P0_STATE_DIR"]) / "smoke"
     )
     app = create_app(state_dir / "app")
 

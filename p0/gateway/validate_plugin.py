@@ -39,9 +39,9 @@ def validate_plugin(plugin_dir: Path, schema_dir: Path) -> dict:
 
     # These are semantic fixture checks beyond the portable JSON Schemas.
     servers = mcp["mcpServers"]
-    if set(servers) != {"subergar-p0"}:
-        raise ValueError("Expected one Subergar P0 connection")
-    server = servers["subergar-p0"]
+    if set(servers) != {"superme-p0"}:
+        raise ValueError("Expected one Superme P0 connection")
+    server = servers["superme-p0"]
     parsed = urlsplit(server["url"])
     if (
         parsed.scheme != "http" or parsed.hostname != "127.0.0.1"
@@ -59,7 +59,7 @@ def validate_plugin(plugin_dir: Path, schema_dir: Path) -> dict:
         if claude.get(key) != portable.get(key):
             raise ValueError("Compatibility identity differs from portable manifest")
     if claude.get("mcpServers") != {
-        "subergar-p0": {"type": "http", "url": server["url"]}
+        "superme-p0": {"type": "http", "url": server["url"]}
     }:
         raise ValueError("Claude compatibility connection differs from portable endpoint")
 

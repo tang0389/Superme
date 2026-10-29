@@ -56,7 +56,7 @@ def test_token_file_is_private_hex_and_survives_restart(start, data_dir):
         assert HEX64.fullmatch(rotated) and rotated != token
 
 def test_corrupted_token_file_fails_startup(start, data_dir):
-    from subergar.core.errors import HubError
+    from superme.core.errors import HubError
     (data_dir / 'config').mkdir(parents=True)
     (data_dir / 'config/token').write_text('abc\n', encoding='utf-8')
     with pytest.raises(HubError) as caught:

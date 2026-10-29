@@ -56,8 +56,8 @@ export function healthResponse(body: unknown, status = 200): Response {
 export const mcpUrl = 'http://127.0.0.1:8766/mcp'
 // P7 contract §3: the onboarding document, with the four snippets spelled from mcp_url exactly as frozen.
 export const onboarding = (skills: string[] = []) => ({ mcp_url: mcpUrl, version: '0.1.0', node_required: true, skills, snippets: {
-  codex_toml: `[mcp_servers.subergar]\nurl = "${mcpUrl}"`, codex_command: `codex mcp add subergar --url ${mcpUrl}`,
-  claude_code_command: `claude mcp add --transport http --scope user subergar ${mcpUrl}`, claude_code_mcp_json: `{"mcpServers":{"subergar":{"type":"http","url":"${mcpUrl}"}}}` } })
+  codex_toml: `[mcp_servers.superme]\nurl = "${mcpUrl}"`, codex_command: `codex mcp add superme --url ${mcpUrl}`,
+  claude_code_command: `claude mcp add --transport http --scope user superme ${mcpUrl}`, claude_code_mcp_json: `{"mcpServers":{"superme":{"type":"http","url":"${mcpUrl}"}}}` } })
 
 export function mockHealth(body: unknown = { status: 'ok', instance_id: 'p1a-test-instance' }) {
   const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(healthResponse(body))

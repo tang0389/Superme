@@ -1,7 +1,7 @@
 [project]
-name = "subergar-p0"
+name = "superme-p0"
 version = "0.0.0"
-description = "Workspace-contained feasibility probes for Subergar P0"
+description = "Workspace-contained feasibility probes for Superme P0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi",

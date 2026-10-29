@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def inside(path: Path) -> Path:
     resolved = path.resolve()
     if not resolved.is_relative_to(ROOT):
-        raise ValueError("frontend paths must remain inside Subergar")
+        raise ValueError("frontend paths must remain inside Superme")
     return resolved
 
 
@@ -27,7 +27,7 @@ def directory(path: Path) -> Path:
 def environment(scope: str) -> dict[str, str]:
     if not re.fullmatch(r"[a-z0-9_-]+", scope):
         raise ValueError("invalid scope")
-    spec = importlib.util.spec_from_file_location("subergar_environment", ROOT / "p0/manage.py")
+    spec = importlib.util.spec_from_file_location("superme_environment", ROOT / "p0/manage.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     env = module.environment("frontend-" + scope)
@@ -54,7 +54,7 @@ def environment(scope: str) -> dict[str, str]:
         "NPM_CONFIG_FETCH_RETRIES": "0",
         "NPM_CONFIG_FETCH_TIMEOUT": "15000",
         "NODE_COMPILE_CACHE": str(directory(ROOT / ".cache/node" / scope)),
-        "SUBERGAR_FRONTEND_CACHE_DIR": str(directory(ROOT / ".cache/frontend" / scope)),
+        "SUPERME_FRONTEND_CACHE_DIR": str(directory(ROOT / ".cache/frontend" / scope)),
     })
     return env
 

@@ -12,18 +12,18 @@ from fastapi.exceptions import RequestValidationError
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 
-from subergar.core.api_gateway import APIGateway
-from subergar.core.clients import ClientRegistry
-from subergar.core.credentials import CredentialStore
-from subergar.core.errors import HubError
-from subergar.core.runtime import HubRuntime
-from subergar.core.mcp_manager import MCPManager
-from subergar.core.memory import MemoryStore
-from subergar.core.skills import SkillManager
-from subergar.interfaces.http.boundary import ManagementBoundaryMiddleware, error_response
-from subergar.interfaces.http.routes import router
-from subergar.interfaces.http.ui import BackendPrefix, install_ui
-from subergar.interfaces.mcp import ClientMiddleware, GatewayProvider
+from superme.core.api_gateway import APIGateway
+from superme.core.clients import ClientRegistry
+from superme.core.credentials import CredentialStore
+from superme.core.errors import HubError
+from superme.core.runtime import HubRuntime
+from superme.core.mcp_manager import MCPManager
+from superme.core.memory import MemoryStore
+from superme.core.skills import SkillManager
+from superme.interfaces.http.boundary import ManagementBoundaryMiddleware, error_response
+from superme.interfaces.http.routes import router
+from superme.interfaces.http.ui import BackendPrefix, install_ui
+from superme.interfaces.mcp import ClientMiddleware, GatewayProvider
 
 
 def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | None = None,
@@ -34,7 +34,7 @@ def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | N
     transport: an httpx2 transport for API requests; the default is the real network.
     ui_dir: a built Web UI to serve at `/`; None keeps every unknown path a JSON 404.
     require_token: `/api/*` and `/mcp` need `Authorization: Bearer <data_dir>/config/token`;
-        False is for embedding and tests only (`python -m subergar` never passes it).
+        False is for embedding and tests only (`python -m superme` never passes it).
     """
 
     runtime = HubRuntime(data_dir)
@@ -43,7 +43,7 @@ def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | N
     gateway = APIGateway(runtime, credentials, transport)
     memory = MemoryStore(runtime)
     clients = ClientRegistry(runtime)
-    mcp = FastMCP("Subergar", providers=[GatewayProvider(manager, gateway, memory)],
+    mcp = FastMCP("Superme", providers=[GatewayProvider(manager, gateway, memory)],
                   middleware=[ClientMiddleware(clients)], mask_error_details=True,
                   strict_input_validation=False, dereference_schemas=False, tasks=False)
     # Stateful sessions keep the client's clientInfo across requests (needed for per-client
@@ -65,7 +65,7 @@ def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | N
             await run_in_threadpool(runtime.close)
 
     app = FastAPI(
-        title="Subergar", lifespan=lifespan, docs_url=None, redoc_url=None,
+        title="Superme", lifespan=lifespan, docs_url=None, redoc_url=None,
         openapi_url=None, redirect_slashes=False,
     )
     app.state.runtime = runtime
@@ -76,7 +76,7 @@ def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | N
     app.state.memory = memory
     app.state.clients = clients
     app.state.mcp = mcp
-    app.state.stop_server = None  # `python -m subergar` injects the graceful-exit callback
+    app.state.stop_server = None  # `python -m superme` injects the graceful-exit callback
     app.include_router(router)
     # Preserve the FastMCP ASGI middleware and the exact /mcp path, while
     # letting FastAPI retain its uniform errors for other unknown routes.

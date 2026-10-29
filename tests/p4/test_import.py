@@ -40,13 +40,13 @@ def test_same_name_twice_conflicts_until_the_first_is_deleted(client, data_dir, 
 def test_size_limits_reject_before_anything_is_written(client, data_dir, skills, monkeypatch, subtests):
     for constant, value in (('MAX_FILES', 2), ('MAX_BYTES', 1)):
         with subtests.test(limit=constant), monkeypatch.context() as patch:
-            patch.setattr(f'subergar.core.skills.{constant}', value)
+            patch.setattr(f'superme.core.skills.{constant}', value)
             error(client.post(BASE, json={'path': str(skills.demo)}), 422, 'skill_too_large', forbidden=(str(skills.root),))
             assert client.get(BASE).json() == {'items':[]}
             assert not (data_dir / 'skills').exists() or list((data_dir / 'skills').iterdir()) == []
     item = imported(client, data_dir, skills.demo)
     before = tree(copy_of(data_dir, item))
-    monkeypatch.setattr('subergar.core.skills.MAX_FILES', 2)
+    monkeypatch.setattr('superme.core.skills.MAX_FILES', 2)
     error(client.post(f"{BASE}/{item['id']}/reimport", json={'expected_version': 1}), 422, 'skill_too_large', forbidden=(str(skills.root),))
     assert get(client, item) == item and tree(copy_of(data_dir, item)) == before
 

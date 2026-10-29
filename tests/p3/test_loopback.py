@@ -48,7 +48,7 @@ async def test_real_tcp_provider_through_real_tcp_gateway(app_factory, data_dir,
 
 async def test_real_tcp_streaming_timeout_and_redirect(app_factory, data_dir, provider, monkeypatch):
     # Product default is 60s (CORE_SCOPE §4); the bound assertion uses a short budget over a real socket.
-    from subergar.core import api_gateway
+    from superme.core import api_gateway
     monkeypatch.setattr(api_gateway, 'CALL_TIMEOUT', 1.0)
     monkeypatch.setenv('NO_PROXY', '127.0.0.1,localhost')
     provider.auth, provider.delay = ('bearer', SECRET), 3

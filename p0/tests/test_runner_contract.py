@@ -9,13 +9,13 @@ from types import SimpleNamespace
 import pytest
 
 
-WORKSPACE = Path(os.environ["SUBERGAR_WORKSPACE_ROOT"]).resolve()
+WORKSPACE = Path(os.environ["SUPERME_WORKSPACE_ROOT"]).resolve()
 SCOPE = "runner-symlink-probe"
 
 
 @pytest.fixture
 def runner(tmp_path, monkeypatch):
-    source = Path(os.environ.get("SUBERGAR_TEST_RUNNER_SOURCE", str(WORKSPACE / "p0" / "manage.py"))).resolve()
+    source = Path(os.environ.get("SUPERME_TEST_RUNNER_SOURCE", str(WORKSPACE / "p0" / "manage.py"))).resolve()
     assert source.is_relative_to(WORKSPACE), "Runner source fixture must remain inside the real project"
     spec = importlib.util.spec_from_file_location("p0_runner_under_test", source)
     assert spec is not None and spec.loader is not None

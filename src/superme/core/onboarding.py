@@ -8,22 +8,22 @@ import os
 from pathlib import Path
 import zipfile
 
-from subergar import __version__
+from superme import __version__
 
-DESCRIPTION = "Subergar local capability hub: MCP tools, API endpoints, skills and memory from one local gateway."
+DESCRIPTION = "Superme local capability hub: MCP tools, API endpoints, skills and memory from one local gateway."
 PLUGIN_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
 MCP_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"
 
 BRIDGE_MJS = r'''#!/usr/bin/env node
-// Subergar stdio bridge: forwards newline-delimited JSON-RPC from stdin to the local
+// Superme stdio bridge: forwards newline-delimited JSON-RPC from stdin to the local
 // Streamable HTTP endpoint given as the first argument; the local access token comes from the
-// SUBERGAR_TOKEN environment variable (never an argument: other accounts can list arguments).
+// SUPERME_TOKEN environment variable (never an argument: other accounts can list arguments).
 import { createInterface } from "node:readline";
 
 const url = process.argv[2];
-const token = process.env.SUBERGAR_TOKEN || "";
+const token = process.env.SUPERME_TOKEN || "";
 if (!url) {
-  process.stderr.write("usage: SUBERGAR_TOKEN=<token> bridge.mjs <mcp_url>\n");
+  process.stderr.write("usage: SUPERME_TOKEN=<token> bridge.mjs <mcp_url>\n");
   process.exit(2);
 }
 const auth = token ? { authorization: `Bearer ${token}` } : {};
@@ -69,14 +69,14 @@ async function forward(message) {
   try {
     response = await fetch(url, { method: "POST", headers, body: JSON.stringify(message) });
   } catch {
-    if (isRequest(message)) fail(message, "Subergar is not reachable.");
+    if (isRequest(message)) fail(message, "Superme is not reachable.");
     return;
   }
   const issued = response.headers.get("mcp-session-id");
   if (issued) sessionId = issued;
   if (response.status === 202 || response.status === 204) return;
   if (!response.ok) {
-    if (isRequest(message)) fail(message, "Subergar returned HTTP " + response.status + ".");
+    if (isRequest(message)) fail(message, "Superme returned HTTP " + response.status + ".");
     return;
   }
   const type = (response.headers.get("content-type") || "").toLowerCase();
@@ -87,7 +87,7 @@ async function forward(message) {
       if (text.trim()) emit(JSON.parse(text));
     }
   } catch {
-    if (isRequest(message)) fail(message, "Subergar sent an unreadable response.");
+    if (isRequest(message)) fail(message, "Superme sent an unreadable response.");
   }
 }
 const reader = createInterface({ input: process.stdin, crlfDelay: Infinity });
@@ -108,28 +108,28 @@ async function close() {
 reader.on("close", () => { chain.then(close, close); });
 '''
 
-CHATGPT_README = """Subergar - ChatGPT desktop local plugin
+CHATGPT_README = """Superme - ChatGPT desktop local plugin
 
 1. Unzip this archive into your home directory (~). It provides ~/.agents/plugins/marketplace.json and
-   ~/.codex/plugins/subergar/. If ~/.agents/plugins/marketplace.json already exists, merge the "plugins"
+   ~/.codex/plugins/superme/. If ~/.agents/plugins/marketplace.json already exists, merge the "plugins"
    entry from this archive into it (source.path is relative to the home directory).
-2. Restart the ChatGPT desktop app -> Plugins / Marketplace -> local marketplace "Subergar" -> install subergar.
+2. Restart the ChatGPT desktop app -> Plugins / Marketplace -> local marketplace "Superme" -> install superme.
 3. Node 18+ must be installed (the plugin forwards stdio to the local {mcp_url} through server/bridge.mjs).
-4. Keep the Subergar backend running; when it is stopped the client sees a connection failure.
-5. The local access token is embedded in mcp.json (env). After rotating the token in Subergar (delete
+4. Keep the Superme backend running; when it is stopped the client sees a connection failure.
+5. The local access token is embedded in mcp.json (env). After rotating the token in Superme (delete
    config/token in the data directory and restart), export again.
-Subergar never writes to any client configuration; export again and overwrite the same location to update.
+Superme never writes to any client configuration; export again and overwrite the same location to update.
 """
-PLUGIN_DIR = ".codex/plugins/subergar/"
+PLUGIN_DIR = ".codex/plugins/superme/"
 MARKETPLACE_FILE = ".agents/plugins/marketplace.json"
 
-SKILLS_README = """Subergar - enabled skills
+SKILLS_README = """Superme - enabled skills
 
 Copy each directory in this archive as a whole to:
   Claude Code: ~/.claude/skills/<directory name>/
   Codex:       ~/.codex/skills/<directory name>/
 The directory name must stay unchanged (it equals the name in the SKILL.md header).
-Subergar never writes to any client configuration or skills directory for you.
+Superme never writes to any client configuration or skills directory for you.
 """
 
 
@@ -140,10 +140,10 @@ def mcp_url(host: str, port: int) -> str:
 def snippets(url: str, token: str) -> dict:
     bearer = f"Bearer {token}"
     return {
-        "codex_toml": f'[mcp_servers.subergar]\nurl = "{url}"\nhttp_headers = {{ Authorization = "{bearer}" }}',
-        "codex_command": f"codex mcp add subergar --url {url}  # then add the http_headers line from the snippet to ~/.codex/config.toml",
-        "claude_code_command": f'claude mcp add --transport http --scope user subergar {url} --header "Authorization: {bearer}"',
-        "claude_code_mcp_json": json.dumps({"mcpServers": {"subergar": {
+        "codex_toml": f'[mcp_servers.superme]\nurl = "{url}"\nhttp_headers = {{ Authorization = "{bearer}" }}',
+        "codex_command": f"codex mcp add superme --url {url}  # then add the http_headers line from the snippet to ~/.codex/config.toml",
+        "claude_code_command": f'claude mcp add --transport http --scope user superme {url} --header "Authorization: {bearer}"',
+        "claude_code_mcp_json": json.dumps({"mcpServers": {"superme": {
             "type": "http", "url": url, "headers": {"Authorization": bearer}}}}, indent=2),
     }
 
@@ -155,29 +155,29 @@ def info(url: str, skills: list[tuple[str, Path]], token: str) -> dict:
 
 def _manifest(url: str, token: str) -> dict:
     return {
-        "manifest_version": "0.3", "name": "subergar", "version": __version__, "description": DESCRIPTION,
-        "author": {"name": "Subergar"},
+        "manifest_version": "0.3", "name": "superme", "version": __version__, "description": DESCRIPTION,
+        "author": {"name": "Superme"},
         "server": {"type": "node", "entry_point": "server/bridge.mjs",
                    "mcp_config": {"command": "node", "args": ["${__dirname}/server/bridge.mjs", url],
-                                  "env": {"SUBERGAR_TOKEN": token}}},
+                                  "env": {"SUPERME_TOKEN": token}}},
         "compatibility": {"platforms": ["darwin"], "runtimes": {"node": ">=18"}},
     }
 
 
 def _plugin() -> dict:
-    return {"$schema": PLUGIN_SCHEMA, "name": "subergar", "version": __version__, "description": DESCRIPTION,
-            "author": {"name": "Subergar"}}
+    return {"$schema": PLUGIN_SCHEMA, "name": "superme", "version": __version__, "description": DESCRIPTION,
+            "author": {"name": "Superme"}}
 
 
 def _mcp_json(url: str, token: str) -> dict:
-    return {"$schema": MCP_SCHEMA, "mcpServers": {"subergar": {
+    return {"$schema": MCP_SCHEMA, "mcpServers": {"superme": {
         "type": "stdio", "command": "node", "args": ["${PLUGIN_ROOT}/server/bridge.mjs", url],
-        "env": {"SUBERGAR_TOKEN": token}}}}
+        "env": {"SUPERME_TOKEN": token}}}}
 
 
 def _marketplace() -> dict:
-    return {"name": "subergar-local", "interface": {"displayName": "Subergar"},
-            "plugins": [{"name": "subergar", "source": {"source": "local", "path": "./" + PLUGIN_DIR.rstrip("/")},
+    return {"name": "superme-local", "interface": {"displayName": "Superme"},
+            "plugins": [{"name": "superme", "source": {"source": "local", "path": "./" + PLUGIN_DIR.rstrip("/")},
                          "policy": {"installation": "AVAILABLE"}, "category": "Productivity"}]}
 
 

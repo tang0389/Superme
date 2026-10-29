@@ -7,7 +7,7 @@ import { navigate, storageSnapshot } from './contract-helpers'
 import { dto, expectNoContractViolations, expectNoServerText, mockClients, onboardingRoot } from './p7-clients-fixture'
 
 // jsdom has no object URLs and would try to navigate on the temporary anchor; the stubs record what the page handed the browser.
-Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:subergar/archive') })
+Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:superme/archive') })
 Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() })
 const saved: string[] = []
 document.addEventListener('click', (event) => {
@@ -28,11 +28,11 @@ describe('P8b local access token in the Web UI', () => {
     const user = userEvent.setup()
     render(<FreshApp />)
     expect(await clients().findByRole('switch', { name: 'Enable Claude Code' })).toBeVisible()
-    expect(storageSnapshot(localStorage)).toEqual({ 'subergar.token': 'abc' })
+    expect(storageSnapshot(localStorage)).toEqual({ 'superme.token': 'abc' })
     expect(window.location.hash).toBe('')
     expect(screen.queryByText(tokenRequired)).not.toBeInTheDocument()
     await user.click(exports().getByRole('button', { name: 'Download Skills (zip)' }))
-    await waitFor(() => expect(saved).toEqual(['subergar-skills.zip blob:subergar/archive']))
+    await waitFor(() => expect(saved).toEqual(['superme-skills.zip blob:superme/archive']))
     expect(URL.createObjectURL).toHaveBeenLastCalledWith(expect.any(Blob))
     expect(fixture.exports()).toEqual([{ method: 'GET', path: `${onboardingRoot}/skills.zip`, body: null }])
     await navigate(user, 'Resources')
@@ -43,7 +43,7 @@ describe('P8b local access token in the Web UI', () => {
   })
 
   it('renders the fixed token text for a 401 from the clients list and from a download, never the backend message', async () => {
-    localStorage.setItem('subergar.token', 'stale')
+    localStorage.setItem('superme.token', 'stale')
     const fixture = mockClients({ clients: [dto()] })
     fixture.state.unauthorized = true
     const user = userEvent.setup()

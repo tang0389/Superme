@@ -19,7 +19,7 @@ const tick = () => new Date(Date.UTC(2026, 9, 27, 12, 0, ++clock)).toISOString()
 const hash = (entry: Pick<Entry, 'title' | 'approach' | 'outcome' | 'scope'>) => `sha256:${[entry.title, entry.approach, entry.outcome, entry.scope].map((text) => text.toLowerCase().replace(/\s+/g, ' ').trim()).join('|')}`
 export function dto(overrides: Partial<Entry> = {}): Entry {
   const base = { id: '3c2b1a09-8f7e-4d6c-b5a4-392817160501', title: '先写验收条件', approach: '开始新功能前先明确范围与验收条件，再动手实现。', outcome: '返工明显减少。',
-    scope: 'Subergar', verified: true, tags: ['流程'], source_client: 'user', pinned: false, suppressed: false, version: 1,
+    scope: 'Superme', verified: true, tags: ['流程'], source_client: 'user', pinned: false, suppressed: false, version: 1,
     created_at: '2026-10-27T11:00:00.000Z', updated_at: '2026-10-27T11:00:00.000Z', ...overrides }
   return { ...base, content_hash: overrides.content_hash ?? hash(base) }
 }

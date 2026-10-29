@@ -1,4 +1,4 @@
-"""Only public factory/HTTP/protocol entrypoints; all writes remain in Subergar."""
+"""Only public factory/HTTP/protocol entrypoints; all writes remain in Superme."""
 from __future__ import annotations
 
 import asyncio
@@ -13,14 +13,14 @@ from uuid import uuid4
 
 import pytest
 
-PROJECT = Path('/Users/me/Desktop/workspace/Subergar').resolve()
+PROJECT = Path(__file__).resolve().parents[2].resolve()
 TREE = Path(__file__).resolve().parents[2]
 FIXTURE = Path(__file__).resolve().parent / 'fixtures/upstream.py'
 
 
 def inside(path):
     path = Path(path).resolve()
-    assert path.is_relative_to(PROJECT), 'All P2a artifacts must remain in Subergar'
+    assert path.is_relative_to(PROJECT), 'All P2a artifacts must remain in Superme'
     return path
 
 
@@ -38,7 +38,7 @@ def sandbox(tmp_path, monkeypatch):
     boundary.mkdir()
     temp = boundary / 'temp'
     temp.mkdir()
-    monkeypatch.setenv('SUBERGAR_WORKSPACE_ROOT', str(boundary))
+    monkeypatch.setenv('SUPERME_WORKSPACE_ROOT', str(boundary))
     for key in ('TMPDIR', 'TMP', 'TEMP'):
         monkeypatch.setenv(key, str(temp))
     return boundary
@@ -51,7 +51,7 @@ def data_dir(sandbox):
 
 @pytest.fixture
 def app_factory():
-    from subergar.app import create_app
+    from superme.app import create_app
     return lambda path: create_app(data_dir=inside(path), require_token=False)
 
 
