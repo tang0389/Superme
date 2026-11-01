@@ -12,8 +12,11 @@ const downloads: Array<{ title: string; label: string; file: ExportFile; steps: 
   { title: 'Skills', label: 'zip', file: 'skills', steps: ['Download the zip', 'Unzip and copy into ~/.claude/skills/ or ~/.codex/skills/'] },
 ]
 const snippets = (guide: Onboarding) => [
-  { title: 'Codex snippet', text: `${guide.snippets.codex_toml}\n\n${guide.snippets.codex_command}`, steps: ['Add the TOML snippet to ~/.codex/config.toml', 'Or run the codex mcp add command in a terminal (either one)', 'Reopen Codex and it is ready'] },
-  { title: 'Claude Code', text: `${guide.snippets.claude_code_command}\n\n${guide.snippets.claude_code_mcp_json}`, steps: ['Run the claude mcp add command in a terminal', 'Or put the JSON into .mcp.json at the project root (either one)', 'Reopen Claude Code and it is ready'] },
+  // P9: one install item per client, through the client's own documented entry point; Superme never writes client files.
+  { title: 'Claude Code', action: 'Copy install command', text: guide.snippets.claude_code_command, steps: ['Paste the command into a terminal and run it; Claude Code adds the server itself', 'Run claude mcp list to check that superme is connected'] },
+  { title: 'Claude Code project file', action: 'Copy', text: guide.snippets.claude_code_mcp_json, steps: ['Alternative to the command: save as .mcp.json at the project root (keeps the token out of shell history)'] },
+  { title: 'Codex', action: 'Copy config snippet', text: guide.snippets.codex_toml, steps: ['Paste into ~/.codex/config.toml (the Codex CLI cannot add a server with a token header from the command line)', 'Run codex mcp list to check that superme is listed'] },
+  { title: 'Any MCP client', action: 'Copy connection details', text: guide.snippets.generic_http, steps: ['For any other client that connects to a Streamable HTTP MCP server with a custom header: enter these values where its documentation says', 'Clients that only start local command (stdio) servers need a package such as the Claude Desktop extension above'] },
 ]
 const Steps = ({ steps }: { steps: string[] }) => <ol className="export-steps">{steps.map(step => <li key={step}>{step}</li>)}</ol>
 
@@ -34,7 +37,7 @@ function Archive({ title, label, file, steps }: (typeof downloads)[number]) {
   return <div className="export-item"><div className="tools-heading"><h3>{title}</h3><button type="button" className="button compact" aria-label={`Download ${title} (${label})`} disabled={busy} onClick={() => { void save() }}>{busy ? <LoaderCircle size={13} className="spin" /> : <Download size={13} />}Download {label}</button></div>{error && <p className="field-error" role="alert">{error}</p>}<Steps steps={steps} /></div>
 }
 
-function Snippet({ title, text, steps }: { title: string; text: string; steps: string[] }) {
+function Snippet({ title, action = 'Copy', text, steps }: { title: string; action?: string; text: string; steps: string[] }) {
   const block = useRef<HTMLPreElement>(null)
   const [state, setState] = useState<'' | 'copied' | 'selected'>('')
   async function copy() {
@@ -43,7 +46,7 @@ function Snippet({ title, text, steps }: { title: string; text: string; steps: s
     const selection = window.getSelection(); selection?.removeAllRanges(); selection?.addRange(range)
     setState('selected')
   }
-  return <div className="export-item"><div className="tools-heading"><h3>{title}</h3><button type="button" className="button compact" aria-label={`Copy ${title}`} onClick={() => { void copy() }}>{state === 'copied' ? <Check size={13} /> : <Copy size={13} />}{state === 'copied' ? 'Copied' : 'Copy'}</button></div><pre ref={block} className="diagnostic-result" tabIndex={0} aria-label={title}>{text}</pre>{state === 'selected' && <p className="field-help" role="status">Clipboard unavailable; the text is selected, press ⌘C to copy.</p>}<Steps steps={steps} /></div>
+  return <div className="export-item"><div className="tools-heading"><h3>{title}</h3><button type="button" className="button compact" aria-label={`${action} for ${title}`} onClick={() => { void copy() }}>{state === 'copied' ? <Check size={13} /> : <Copy size={13} />}{state === 'copied' ? 'Copied' : action}</button></div><pre ref={block} className="diagnostic-result" tabIndex={0} aria-label={title}>{text}</pre>{state === 'selected' && <p className="field-help" role="status">Clipboard unavailable; the text is selected, press ⌘C to copy.</p>}<Steps steps={steps} /></div>
 }
 
 function ClientRow({ client }: { client: Client }) {

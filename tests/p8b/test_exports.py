@@ -29,6 +29,7 @@ def test_exports_and_snippets_embed_this_data_dir_token(client, data_dir, sandbo
     assert snippets['codex_command'] == f'codex mcp add superme --url {MCP_URL}  # then add the http_headers line from the snippet to ~/.codex/config.toml'  # P8c: English literal
     assert snippets['claude_code_command'] == f'claude mcp add --transport http --scope user superme {MCP_URL} --header "Authorization: Bearer {token}"'
     assert json.loads(snippets['claude_code_mcp_json']) == {'mcpServers': {'superme': {'type': 'http', 'url': MCP_URL, 'headers': {'Authorization': f'Bearer {token}'}}}}
+    assert snippets['generic_http'] == f'URL: {MCP_URL}\nTransport: Streamable HTTP\nHeader: Authorization: Bearer {token}'  # P9
     for archive in archives.values():  # the bridge takes the token from env: no member other than the two configs carries it
         for name in archive.namelist():
             assert (token.encode() in archive.read(name)) is (name in CARRIERS), name

@@ -11,16 +11,16 @@ export interface Client {
   calls: number
   enabled: boolean
 }
-export type Snippets = Record<'codex_toml' | 'codex_command' | 'claude_code_command' | 'claude_code_mcp_json', string>
+export type Snippets = Record<'codex_toml' | 'codex_command' | 'claude_code_command' | 'claude_code_mcp_json' | 'generic_http', string>
 export interface Onboarding { mcp_url: string; version: string; node_required: boolean; skills: string[]; snippets: Snippets }
 /** Same shape as MCPError so displayError treats every backend client alike. */
 export class ClientError extends MCPError {}
 
 export const clientKeys = { all: ['clients'] as const, onboarding: ['onboarding'] as const }
 // P8b §4: the archives need the token like every API request, so the UI fetches them and saves the Blob under a fixed name.
-export const exportFiles = { mcpb: { path: '/backend/api/v1/onboarding/claude-desktop.mcpb', filename: 'superme.mcpb' }, chatgpt: { path: '/backend/api/v1/onboarding/chatgpt-plugin.zip', filename: 'superme-chatgpt-plugin.zip' }, skills: { path: '/backend/api/v1/onboarding/skills.zip', filename: 'superme-skills.zip' } }
+export const exportFiles = { mcpb: { path: '/backend/api/v1/onboarding/claude-desktop.mcpb', filename: 'superme.mcpb' }, chatgpt: { path: '/backend/api/v1/onboarding/chatgpt-plugin.zip', filename: 'superme-chatgpt-plugin.zip' }, skills: { path: '/backend/api/v1/onboarding/skills.zip', filename: 'superme-skills.zip' }, backup: { path: '/backend/api/v1/backup', filename: 'superme-backup.zip' } }
 export type ExportFile = keyof typeof exportFiles
-const snippetKeys: Array<keyof Snippets> = ['codex_toml', 'codex_command', 'claude_code_command', 'claude_code_mcp_json']
+const snippetKeys: Array<keyof Snippets> = ['codex_toml', 'codex_command', 'claude_code_command', 'claude_code_mcp_json', 'generic_http']
 const stringArray = (value: unknown): value is string[] => Array.isArray(value) && value.every(item => typeof item === 'string')
 function isClient(value: unknown): value is Client {
   return isObject(value) && typeof value.name === 'string' && (value.version === null || typeof value.version === 'string') && typeof value.first_seen === 'string' && typeof value.last_seen === 'string' && Number.isInteger(value.calls) && Number(value.calls) >= 0 && typeof value.enabled === 'boolean'
@@ -61,6 +61,15 @@ async function request<T>(path: string, parse: (value: unknown) => T, method = '
     })])
   } finally { if (timer !== undefined) clearTimeout(timer) }
 }
+/** The backup archive and the file name the backend chose for it (Content-Disposition). */
+async function backup(): Promise<{ blob: Blob; filename: string }> {
+  let response: Response
+  try { response = await fetch(exportFiles.backup.path, { headers: authHeaders(), credentials: 'omit', cache: 'no-store' }) } catch { throw new ClientError('Could not read backend data. Make sure the backend is running and retry.') }
+  if (!response.ok) throw new ClientError(errorMessage(response.status), response.status)
+  const filename = /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') ?? '')?.[1] ?? exportFiles.backup.filename
+  try { return { blob: await response.blob(), filename } } catch { throw new ClientError('Backend response has an unexpected shape. Retry.', response.status) }
+}
+
 async function download(file: ExportFile): Promise<Blob> {
   let response: Response
   try { response = await fetch(exportFiles[file].path, { headers: authHeaders(), credentials: 'omit', cache: 'no-store' }) } catch { throw new ClientError('Could not read backend data. Make sure the backend is running and retry.') }
@@ -76,6 +85,7 @@ export const clientsAPI = {
   remove: (name: string) => request(`/clients/${encode(name)}`, () => undefined, 'DELETE'),
   onboarding: () => request('/onboarding', guide),
   download,
+  backup,
 }
 export function useClients() {
   return useQuery({ queryKey: clientKeys.all, queryFn: clientsAPI.list, networkMode: 'always', retry: false, refetchOnMount: 'always' })

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Annotated
 
 from fastapi import APIRouter, Query, Request, Response
@@ -9,7 +10,7 @@ from pathlib import Path
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from superme.core import library as library_module, onboarding
+from superme.core import backup as backup_module, library as library_module, onboarding
 from superme.core.errors import HubError
 
 from .models import (APICreate, APIPatch, APITest, CredentialCreate, CredentialPatch, MCPCreate, MCPEnabled,
@@ -375,6 +376,22 @@ async def library_search(request: Request, q: Annotated[str, Query(min_length=1,
         return library.search(folders, q, path, limit)
 
     return await run_in_threadpool(run)
+
+
+@router.get("/api/v1/backup")
+async def create_backup(request: Request):
+    runtime = ready_runtime(request)
+    started = time.perf_counter()
+    try:
+        data = await run_in_threadpool(backup_module.create, runtime.paths)
+    except HubError:
+        raise
+    except Exception:
+        raise HubError("backup_failed", "Backup could not be created.", 500) from None
+    await run_in_threadpool(runtime.log, "backup_created", bytes=len(data),
+                            duration_ms=round((time.perf_counter() - started) * 1000, 3))
+    return Response(data, media_type="application/zip", headers={
+        "Content-Disposition": f'attachment; filename="superme-backup-{backup_module.stamp()}.zip"', "Cache-Control": "no-store"})
 
 
 def ready_clients(request: Request):

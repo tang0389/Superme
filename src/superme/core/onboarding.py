@@ -145,6 +145,8 @@ def snippets(url: str, token: str) -> dict:
         "claude_code_command": f'claude mcp add --transport http --scope user superme {url} --header "Authorization: {bearer}"',
         "claude_code_mcp_json": json.dumps({"mcpServers": {"superme": {
             "type": "http", "url": url, "headers": {"Authorization": bearer}}}}, indent=2),
+        # P9: the same three facts for any client that connects to an HTTP MCP server with a custom header.
+        "generic_http": f"URL: {url}\nTransport: Streamable HTTP\nHeader: Authorization: {bearer}",
     }
 
 

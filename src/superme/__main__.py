@@ -15,6 +15,7 @@ from types import FrameType
 import uvicorn
 
 from superme.app import create_app
+from superme.core import backup
 from superme.core.errors import HubError
 from superme.interfaces.http.boundary import diagnostic_fields, safe_log
 
@@ -126,9 +127,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=_port, default=None, help="override the port for this run")
     parser.add_argument("--ui-dir", type=Path, default=os.environ.get("SUPERME_UI_DIR") or None,
                         help="serve the built Web UI from this directory (default: SUPERME_UI_DIR)")
+    parser.add_argument("--restore", type=Path, default=None, metavar="ZIP",
+                        help="restore a backup into --data-dir while Superme is stopped, then exit")
     args = parser.parse_args(argv)
     if args.data_dir is None:
         parser.error("--data-dir or SUPERME_DATA_DIR is required")
+    if args.restore is not None:
+        try:
+            print(backup.restore(Path(args.data_dir).absolute(), Path(args.restore)))
+        except backup.RestoreError as exc:
+            print(f"Restore refused: {exc}", file=sys.stderr)
+            return exc.code
+        except HubError as exc:
+            print(f"Restore refused ({exc.code}).", file=sys.stderr)
+            return 1
+        return 0
     try:
         # Keep symlink validation in the core path guard; only make a relative
         # CLI spelling absolute against the selected worktree's current cwd.
