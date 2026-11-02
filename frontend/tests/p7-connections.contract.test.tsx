@@ -48,18 +48,22 @@ describe('P7 frozen connections page with strict HTTP/DTO fixtures', () => {
   })
 
   it('shows the MCP address, the enabled skill count, three download buttons and two copyable snippets without fetching any archive', async () => {
-    const fixture = mockClients({ skills: ['pdf-tools', 'notes'] })
+    const fixture = mockClients({ skills: ['pdf-tools', 'notes'], clients: [dto({ name: 'codex-mcp-client' })] })
     const user = userEvent.setup()
     render(<App />)
     expect(await exports().findByText(mcpUrl, { exact: true })).toBeVisible()
+    // P9: a connected client's cards say "Connected" (ChatGPT and Codex share one name); their buttons move into "How to install".
+    expect(await exports().findAllByText('Connected', { exact: true })).toHaveLength(2)
     expect(exports().getByText('Enabled skills: 2', { exact: true })).toBeVisible()
     expect(exports().getByText(/Superme never writes to any client configuration\. It only provides downloads and steps/)).toBeVisible()
     // P8b: the archives are fetched with the token on click, so the exports are buttons and nothing is fetched until one is pressed.
     for (const name of ['Download Claude Desktop extension (.mcpb)', 'Download ChatGPT local plugin (zip)', 'Download Skills (zip)']) expect(exports().getByRole('button', { name })).toBeEnabled()
-    for (const step of [/Double-click the \.mcpb/, /Node 18\+ \(bundled with Claude Desktop\)/, /Unzip into your home directory ~ \(this creates \.agents\/plugins\/marketplace\.json and \.codex\/plugins\/superme\/; if marketplace\.json already exists, merge the plugins entries\)/, /local marketplace/, /~\/\.claude\/skills\/ or ~\/\.codex\/skills\//, /~\/\.codex\/config\.toml/, /\.mcp\.json at the project root/]) expect(exports().getByText(step)).toBeVisible()
+    for (const step of [/Double-click the \.mcpb/, /Node 18\+ \(bundled with Claude Desktop\)/, /Unzip into your home directory ~ \(this creates \.agents\/plugins\/marketplace\.json and \.codex\/plugins\/superme\/; if marketplace\.json already exists, merge the plugins entries\)/, /local marketplace/, /~\/\.claude\/skills\/ or ~\/\.codex\/skills\//, /~\/\.codex\/config\.toml/, /\.mcp\.json at the project root/]) expect(exports().getByText(step)).toBeInTheDocument()  // P9: steps sit behind each card's "How to install"
     const guide = onboarding()
     const write = vi.spyOn(navigator.clipboard, 'writeText')
-    await user.click(exports().getByRole('button', { name: 'Copy config snippet for Codex' }))  // P9: one install item per client
+    const codex = exports().getByRole('button', { name: 'Copy config snippet for Codex' })  // P9: one install item per client
+    await user.click(codex.closest('details')!.querySelector('summary')!)  // connected: the button sits under "How to install"
+    await user.click(codex)
     expect(write).toHaveBeenLastCalledWith(guide.snippets.codex_toml)
     expect(await exports().findByText('Copied', { exact: true })).toBeVisible()
     await user.click(exports().getByRole('button', { name: 'Copy install command for Claude Code' }))

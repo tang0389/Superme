@@ -79,6 +79,11 @@ pub fn run() {
                     open_in_browser(&backend::with_token(&url, &token));
                 }
             }
+            "reload" => {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.reload(); // the page keeps its token in localStorage, so a reload stays signed in
+                }
+            }
             "stop-backend" => {
                 if let Some((url, token)) = current(&menu_url) {
                     backend::request_shutdown(&url, &token);
@@ -108,8 +113,10 @@ fn install_menu(app: &AppHandle) -> tauri::Result<()> {
         .about(None).separator().item(&open).item(&stop).separator().quit().build()?;
     let edit = SubmenuBuilder::new(app, "Edit")
         .undo().redo().separator().cut().copy().paste().select_all().build()?;
+    let reload = MenuItemBuilder::with_id("reload", "Reload").accelerator("CmdOrCtrl+R").build(app)?;
+    let view = SubmenuBuilder::new(app, "View").item(&reload).build()?;
     let window_menu = SubmenuBuilder::new(app, "Window").minimize().close_window().build()?;
-    let menu = MenuBuilder::new(app).item(&application).item(&edit).item(&window_menu).build()?;
+    let menu = MenuBuilder::new(app).item(&application).item(&edit).item(&view).item(&window_menu).build()?;
     app.set_menu(menu)?;
     Ok(())
 }

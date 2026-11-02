@@ -36,7 +36,8 @@ def test_onboarding_fields_snippets_and_enabled_skill_names(client, sandbox, app
 
 def test_claude_desktop_mcpb_manifest_and_bridge(client, sandbox):
     archive = download(client, 'claude-desktop.mcpb')
-    assert archive.files == ['manifest.json', 'server/bridge.mjs']
+    assert archive.files == ['icon.png', 'manifest.json', 'server/bridge.mjs']  # P9: icon
+    assert archive.read('icon.png').startswith(b'\x89PNG')
     manifest = archive.json('manifest.json')
     assert set(manifest) == MANIFEST_FIELDS, manifest
     assert manifest['manifest_version'] == '0.3' and manifest['name'] == 'superme' and manifest['version'] == superme.__version__
@@ -54,12 +55,13 @@ def test_chatgpt_plugin_zip_layout_fields_readme_and_bridge_parity(client, data_
     copies = copy_tree(data_dir, alpha)
     assert sorted(copies) == ['SKILL.md', 'assets/sub/data.json', 'references/参考.md', 'scripts/run.py']
     archive = download(client, 'chatgpt-plugin.zip')
-    fixed = ['.agents/plugins/marketplace.json', '.codex/plugins/superme/mcp.json', '.codex/plugins/superme/plugin.json', '.codex/plugins/superme/server/bridge.mjs', 'README.txt']
+    fixed = ['.agents/plugins/marketplace.json', '.codex/plugins/superme/assets/icon.png', '.codex/plugins/superme/mcp.json', '.codex/plugins/superme/plugin.json', '.codex/plugins/superme/server/bridge.mjs', 'README.txt']
     assert archive.files == sorted(fixed + [f'.codex/plugins/superme/skills/alpha-skill/{relative}' for relative in copies])
     assert archive.under('.codex/plugins/superme/skills/alpha-skill/') == copies
     plugin = archive.json('.codex/plugins/superme/plugin.json')
     assert set(plugin) == PLUGIN_FIELDS and plugin['name'] == 'superme' and plugin['version'] == superme.__version__, plugin
     assert 'agent-plugins' in plugin['$schema'] and '1.0.0' in plugin['$schema'] and plugin['description'].strip() and plugin['author']
+    assert plugin['extensions']['com.openai']['interface']['logo'] == './assets/icon.png'  # P9: the logo file ships in the archive
     mcp = archive.json('.codex/plugins/superme/mcp.json')
     assert set(mcp) == {'$schema', 'mcpServers'} and isinstance(mcp['$schema'], str) and mcp['$schema']
     assert mcp['mcpServers'] == {'superme': {'type': 'stdio', 'command': 'node', 'args': ['${PLUGIN_ROOT}/server/bridge.mjs', MCP_URL],

@@ -11,6 +11,7 @@ import zipfile
 from superme import __version__
 
 DESCRIPTION = "Superme local capability hub: MCP tools, API endpoints, skills and memory from one local gateway."
+ICON = Path(__file__).with_name("assets") / "icon.png"  # 256 px copy of the app icon, shown by Claude Desktop and ChatGPT
 PLUGIN_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
 MCP_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"
 
@@ -157,8 +158,8 @@ def info(url: str, skills: list[tuple[str, Path]], token: str) -> dict:
 
 def _manifest(url: str, token: str) -> dict:
     return {
-        "manifest_version": "0.3", "name": "superme", "version": __version__, "description": DESCRIPTION,
-        "author": {"name": "Superme"},
+        "manifest_version": "0.3", "name": "superme", "display_name": "Superme", "version": __version__,
+        "description": DESCRIPTION, "author": {"name": "Superme"}, "icon": "icon.png",
         "server": {"type": "node", "entry_point": "server/bridge.mjs",
                    "mcp_config": {"command": "node", "args": ["${__dirname}/server/bridge.mjs", url],
                                   "env": {"SUPERME_TOKEN": token}}},
@@ -168,7 +169,11 @@ def _manifest(url: str, token: str) -> dict:
 
 def _plugin() -> dict:
     return {"$schema": PLUGIN_SCHEMA, "name": "superme", "version": __version__, "description": DESCRIPTION,
-            "author": {"name": "Superme"}}
+            "author": {"name": "Superme"},
+            "extensions": {"com.openai": {"interface": {
+                "displayName": "Superme", "shortDescription": "Shared memory, library and tools from your local Superme",
+                "developerName": "Superme", "category": "Productivity",
+                "composerIcon": "./assets/icon.png", "logo": "./assets/icon.png"}}}}
 
 
 def _mcp_json(url: str, token: str) -> dict:
@@ -205,6 +210,7 @@ def _zip(build) -> bytes:
 def mcpb_bundle(url: str, token: str) -> bytes:
     def build(archive):
         archive.writestr("manifest.json", _dump(_manifest(url, token)))
+        archive.writestr("icon.png", ICON.read_bytes())
         archive.writestr("server/bridge.mjs", BRIDGE_MJS)
     return _zip(build)
 
@@ -213,6 +219,7 @@ def chatgpt_bundle(url: str, skills: list[tuple[str, Path]], token: str) -> byte
     def build(archive):
         archive.writestr(MARKETPLACE_FILE, _dump(_marketplace()))
         archive.writestr(PLUGIN_DIR + "plugin.json", _dump(_plugin()))
+        archive.writestr(PLUGIN_DIR + "assets/icon.png", ICON.read_bytes())
         archive.writestr(PLUGIN_DIR + "mcp.json", _dump(_mcp_json(url, token)))
         archive.writestr(PLUGIN_DIR + "server/bridge.mjs", BRIDGE_MJS)
         for name, directory in skills:
