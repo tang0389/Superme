@@ -88,12 +88,21 @@ async def tick(url: str, token: str, upstream: tuple[str, dict] | None) -> tuple
                 return {}
         await call("memory_recall", {"query": "soak"})
         folders = (await call("library_browse", {})).get("folders") or []
-        for folder in folders[:1]:
-            await call("library_browse", {"folder": folder["name"]})
+        target = None
+        for folder in folders:  # every registered folder is browsed and searched each tick
+            entries = (await call("library_browse", {"folder": folder["name"]})).get("entries") or []
             hits = (await call("library_search", {"query": "the", "folder": folder["name"], "limit": 5})).get("hits") or []
-            readable = [hit for hit in hits if hit.get("kind") == "line"][:1]
-            for hit in readable:
-                await call("library_read", {"folder": folder["name"], "path": hit["path"], "start_line": hit["line"]})
+            # File-name matches come before line matches, so a common query can return no line hit: fall back to a
+            # text file named in the hits or at the folder's top level, so every tick also exercises library_read.
+            found = (next(({"path": hit["path"], "start_line": hit["line"]} for hit in hits if hit.get("kind") == "line"), None)
+                     or next(({"path": hit["path"]} for hit in hits if hit["path"].lower().endswith((".md", ".txt"))), None)
+                     or next(({"path": entry["name"]} for entry in entries if entry.get("kind") == "text"), None))
+            if target is None and found:
+                target = {"folder": folder["name"], **found}
+        if target:
+            await call("library_read", target)
+        elif folders:
+            errors.append("library_read no text file to read")
         if upstream:
             await call(*upstream)
     return health_ms, ok, errors
