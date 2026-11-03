@@ -18,6 +18,8 @@ import httpx2
 
 TIMEOUT = 5.0
 _GITHUB = re.compile(r"github\.com[/:]([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9_.-]+)")
+# Launchers run someone else's package; their own package (npm, uv) is not the server's publisher.
+_LAUNCHERS = {"npx", "node", "bunx", "bun", "pnpm", "deno", "uvx", "uv", "pipx", "python", "python3", "docker"}
 _owners: dict[str, str | None] = {}  # GitHub owner -> organization avatar URL, or None for a person
 _lock = threading.Lock()
 
@@ -110,6 +112,7 @@ def mcp_icon(config: dict, website: str | None) -> str | None:
     if config.get("transport") == "stdio":
         paths = [Path(arg) for arg in config.get("args", []) if arg.startswith("/")]
         command = shutil.which(config.get("command", ""))
+        command = None if command is None or Path(command).name in _LAUNCHERS else command
         text += "\n" + _package_text(paths + ([Path(command)] if command else []))
     owner = _owner(text)
     if owner:

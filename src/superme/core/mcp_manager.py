@@ -358,12 +358,13 @@ class MCPManager:
             server.update(tested=error is None, last_test_at=_now(),
                           last_error=None if error is None else {"code": error.code, "message": error.message})
             # P9 (user 2026-11-03): the first discovery of a newly added server selects every tool and
-            # switches it on; every later test keeps the selection and the switch as they are.
+            # switches it on; every later test keeps the selection and the switch as they are, a failed one
+            # too: tested=false keeps its tools off the gateway until a good test serves them again.
             first = tools is not None and not server["tools"]
             if tools is not None:
                 server["tools"] = [dict(tool, selected=True) for tool in tools] if first else tools
                 server["icon"] = icon
-            enabled = (snapshot["enabled"] or first) and error is None and any(tool["selected"] for tool in server["tools"])
+            enabled = (snapshot["enabled"] or first) and any(tool["selected"] for tool in server["tools"])
             row = self._cas(connection, snapshot["id"], snapshot["version"], enabled=enabled)
             connection.execute(update(mcp_servers).where(mcp_servers.c.resource_id == snapshot["id"]).values(**server))
             return server_dto(row, server)
@@ -505,9 +506,13 @@ class MCPManager:
         except Exception as exc:
             error = _upstream_error(exc)
         else:
-            if icon is None:  # P9: no icon of its own; try its publisher's logo or its site's favicon
-                icon = await asyncio.to_thread(icons.mcp_icon, snapshot["config"], website if isinstance(website, str) else None)
-            return await asyncio.to_thread(self._finish_test, snapshot, tools, None, icon)
+            if tools:
+                if icon is None:  # P9: no icon of its own; try its publisher's logo or its site's favicon
+                    icon = await asyncio.to_thread(icons.mcp_icon, snapshot["config"], website if isinstance(website, str) else None)
+                return await asyncio.to_thread(self._finish_test, snapshot, tools, None, icon)
+            # P9 review: an empty listing fails the test and keeps the stored tools and selections, so the
+            # next good test is not mistaken for a first discovery (which selects every tool).
+            error = HubError("upstream_no_tools", "The MCP server listed no tools.", 502)
         await asyncio.to_thread(self._finish_test, snapshot, None, error)
         raise error from None
 

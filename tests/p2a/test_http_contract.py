@@ -170,6 +170,12 @@ def test_name_description_edits_preserve_test_but_config_edit_clears_atomically(
     assert not edited['tested'] and edited['enabled'] and edited['tools']==item['tools']  # P9: switch and selection stay; served again only after a test
     assert edited['status']=='unconfigured'
     assert len(upstream.read('start'))==before
+    # P9 review (user 2026-11-03): a failed test keeps the switch and the selection; tested=false keeps it off the gateway
+    response=client.patch(f"{BASE}/{item['id']}",json={'expected_version':edited['version'],'config':{**upstream.config,'command':'/nonexistent/superme-mcp'}})
+    edited=server(response.json(),edited['version']+1)
+    assert client.post(f"{BASE}/{item['id']}/test",json={'expected_version':edited['version']}).status_code>=500
+    failed=client.get(f"{BASE}/{item['id']}").json()
+    assert failed['enabled'] and not failed['tested'] and failed['tools']==item['tools']
 
 
 def test_compare_and_swap_has_one_winner(client,upstream):

@@ -63,11 +63,12 @@ export function safeTestError(code?: string): string {
     case 'upstream_auth_required': return 'The server rejected the request as unauthorized. Check the key in its headers or environment variables.'
     case 'upstream_command_missing': return 'The launch command was not found. Install the MCP first, then enter the full path to its executable.'
     case 'upstream_redirect': return 'The server address redirects. Enter the final MCP address.'
+    case 'upstream_no_tools': return 'The server listed no tools. Check its configuration and test again.'
     default: return 'The last connection test failed. Check the configuration and retry.'
   }
 }
 function errorMessage(status: number, testing: boolean, code: string): string {
-  if (['unsupported_launcher', 'upstream_auth_required', 'upstream_command_missing', 'upstream_redirect'].includes(code)) return safeTestError(code)
+  if (['unsupported_launcher', 'upstream_auth_required', 'upstream_command_missing', 'upstream_redirect', 'upstream_no_tools'].includes(code)) return safeTestError(code)
   if (status === 409) return 'Configuration has changed. Refresh and retry.'
   if (status === 404) return 'This server no longer exists. Refresh the server list.'
   if (status === 422) return 'Configuration failed validation. Check the name, connection details and supported fields.'

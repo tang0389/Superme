@@ -31,9 +31,9 @@ def test_same_name_twice_conflicts_until_the_first_is_deleted(client, data_dir, 
     item = imported(client, data_dir, skills.demo)
     twin = skills.make('demo-skill', parent=skills.root / 'alt', files=FILES)
     error(client.post(BASE, json={'path': str(twin)}), 409, 'skill_exists', forbidden=(str(skills.root),))
-    error(client.post(BASE, json={'path': str(skills.demo)}), 409, 'skill_exists', forbidden=(str(skills.root),))
-    assert client.get(BASE).json() == {'items':[item]} and [p.name for p in (data_dir / 'skills').iterdir()] == [item['id']]
-    assert client.delete(f"{BASE}/{item['id']}", params={'expected_version': 1}).status_code == 204
+    item = client.post(BASE, json={'path': str(skills.demo)}).json()  # P9 review: the same place again updates it
+    assert item['version'] == 2 and client.get(BASE).json() == {'items':[item]} and [p.name for p in (data_dir / 'skills').iterdir()] == [item['id']]
+    assert client.delete(f"{BASE}/{item['id']}", params={'expected_version': 2}).status_code == 204
     again = imported(client, data_dir, twin)
     assert again['id'] != item['id'] and client.get(BASE).json() == {'items':[again]}
 

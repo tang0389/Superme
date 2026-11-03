@@ -70,7 +70,13 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
-                let _ = window.hide();
+                // A full-screen window has its own Space: hiding just the window leaves that Space empty (a
+                // black screen). There, hide the app like Cmd+H; the Dock icon brings it back (user 2026-11-03).
+                if window.is_fullscreen().unwrap_or(false) {
+                    let _ = window.app_handle().hide();
+                } else {
+                    let _ = window.hide();
+                }
             }
         })
         .on_menu_event(move |app, event| match event.id().0.as_str() {
@@ -97,6 +103,7 @@ pub fn run() {
         .run(|app, event| {
             // Dock icon clicked while the window is hidden: bring it back.
             if let RunEvent::Reopen { .. } = event {
+                let _ = app.show(); // unhides the app if the close button hid it from full screen
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.show();
                     let _ = window.set_focus();

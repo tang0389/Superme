@@ -269,7 +269,13 @@ class SkillManager:
         source = source_directory(path)
         collection = f"{match.group(1)}/{match.group(2)}" if match else source.name  # P9: one group in the list per batch
         if (source / "SKILL.md").exists():
-            return self._create_one(source)
+            try:
+                return self._create_one(source)
+            except HubError as exc:  # P9 review: importing the same place again updates it, as the form says
+                existing = self._same_source(source) if exc.code == "skill_exists" else None
+                if existing is None:
+                    raise
+                return self.reimport(existing["id"], existing["version"])
         found: list[Path] = []
         for current, directories, names in os.walk(source):
             if "SKILL.md" in names:
