@@ -22,7 +22,8 @@ from mcp_types import REQUEST_TIMEOUT
 from sqlalchemy import delete, select, update
 
 from .errors import HubError, validation_error
-from .mcp_config import import_document, metadata_fields, text, validate_config
+from . import icons
+from .mcp_config import credential_ids, import_document, metadata_fields, stored_names, text, validate_config
 from .registry import _id, _now, _version
 from .store import gateway_names, mcp_servers, resources
 
@@ -45,9 +46,19 @@ def denied() -> HubError:
 def server_dto(resource: dict, server: dict) -> dict:
     status = ("failed" if server["last_error"] else "unconfigured" if not server["tested"]
               else "ready" if resource["enabled"] else "stopped")
-    return dict(resource, status=status, **{key: server[key] for key in (
+    return dict(resource, status=status, icon=server.get("icon"), **{key: server[key] for key in (
         "config", "tested", "last_test_at", "last_error", "tools"
     )})
+
+
+def server_icon(info) -> str | None:
+    """P9: the server's own logo from its MCP serverInfo.icons (an https URL or a small data:image URI), if it has one."""
+    icons = list(getattr(info, "icons", None) or [])[:16]
+    for icon in sorted(icons, key=lambda item: getattr(item, "theme", None) == "dark"):
+        src = getattr(icon, "src", None)
+        if isinstance(src, str) and len(src) <= 65536 and re.match(r"https://|data:image/(png|jpeg|webp|gif|svg\+xml)[;,]", src):
+            return src
+    return None
 
 
 def _slug(value: str, limit: int) -> str:
@@ -127,7 +138,7 @@ async def _reject_redirect(response):
     if 300 <= response.status_code < 400:
         raise HubError("upstream_redirect", "MCP redirects are not supported.", 502)
     if response.status_code in {401, 403}:
-        raise HubError("upstream_auth_required", "MCP authentication is not supported in this stage.", 502)
+        raise HubError("upstream_auth_required", "The MCP server rejected the request as unauthorized; check its key or headers.", 502)
 
 
 def _http_client(**kwargs):
@@ -153,7 +164,7 @@ def _upstream_error(exc: BaseException) -> HubError:
         if isinstance(current, (TimeoutError, httpx2.TimeoutException)) or (isinstance(current, MCPError) and current.code == REQUEST_TIMEOUT):
             timeout = True
         if isinstance(current, httpx2.HTTPStatusError) and current.response.status_code in {401, 403}:
-            return HubError("upstream_auth_required", "MCP authentication is not supported in this stage.", 502)
+            return HubError("upstream_auth_required", "The MCP server rejected the request as unauthorized; check its key or headers.", 502)
         if isinstance(current, BaseExceptionGroup):
             pending.extend(current.exceptions[:64])
         pending.extend(item for item in (current.__cause__, current.__context__) if item is not None)
@@ -163,8 +174,9 @@ def _upstream_error(exc: BaseException) -> HubError:
 
 
 class MCPManager:
-    def __init__(self, runtime):
+    def __init__(self, runtime, credentials=None):
         self.runtime = runtime
+        self.credentials = credentials  # P9: env / headers may name a stored credential
         self._slots = asyncio.Semaphore(4)
         self._pending = 0
         self._tasks: set[asyncio.Task] = set()
@@ -205,13 +217,44 @@ class MCPManager:
             ids = connection.execute(select(resources.c.id).join(mcp_servers).order_by(resources.c.created_at, resources.c.id)).scalars()
             return [server_dto(*self._current(connection, resource_id)) for resource_id in ids]
 
+    def _check_credentials(self, connection, config: dict) -> None:
+        if any(self.credentials is None or not self.credentials.exists(connection, item) for item in credential_ids(config)):
+            raise validation_error()
+
+    def _keep_secrets(self, resource_id: str, config: dict, previous: dict) -> tuple[dict, bool]:
+        """Writes secrets typed into the form to the keyring; returns the config to store and whether a value changed."""
+        field = "env" if "env" in config else "headers" if "headers" in config else None
+        if field is None:
+            return config, False
+        extras, kept, written = dict(config[field]), stored_names(previous), False
+        for name, item in extras.items():
+            if item == {"stored": True} and name not in kept:
+                raise validation_error()
+            if isinstance(item, dict) and "secret" in item:
+                if self.credentials is None:
+                    raise HubError("credential_store_unavailable", "Credential store did not keep the secret.", 500)
+                self.credentials.write_secret(f"mcp:{resource_id}:{name}", item["secret"])
+                extras[name], written = {"stored": True}, True
+        return {**config, field: extras}, written
+
+    def _forget_secrets(self, resource_id: str, names) -> None:
+        for name in names if self.credentials else ():
+            self.credentials.forget_secret(f"mcp:{resource_id}:{name}")
+
     def _insert(self, connection, fields, config):
+        self._check_credentials(connection, config)
         now = _now()
         resource = dict(fields, id=str(uuid4()), version=1, status="unconfigured", created_at=now, updated_at=now)
-        server = {"resource_id": resource["id"], "config": config, "tested": False,
-                  "last_test_at": None, "last_error": None, "tools": []}
-        connection.execute(resources.insert().values(**resource))
-        connection.execute(mcp_servers.insert().values(**server))
+        typed = [name for name, item in (config.get("env") or config.get("headers") or {}).items() if isinstance(item, dict) and "secret" in item]
+        try:
+            config, _ = self._keep_secrets(resource["id"], config, {})
+            server = {"resource_id": resource["id"], "config": config, "tested": False,
+                      "last_test_at": None, "last_error": None, "tools": []}
+            connection.execute(resources.insert().values(**resource))
+            connection.execute(mcp_servers.insert().values(**server))
+        except Exception:
+            self._forget_secrets(resource["id"], typed)
+            raise
         return server_dto(resource, server)
 
     def create(self, payload: dict) -> dict:
@@ -242,14 +285,23 @@ class MCPManager:
         config = validate_config(changes["config"], self.runtime.paths.root) if "config" in changes else None
         with self.store.transaction(write=True) as connection:
             current, server = self._current(connection, resource_id)
+            if current["version"] != expected_version:
+                raise conflict()  # before any secret is written
+            previous = server["config"]
             fields = metadata_fields(changes.get("name", current["name"]), changes.get("description", current["description"]))
             values = {key: fields[key] for key in ("name", "description")}
-            if config is not None and config != server["config"]:
-                values["enabled"] = False
-                server.update(config=config, tested=False, last_test_at=None, last_error=None, tools=[])
+            written = False
+            if config is not None:
+                self._check_credentials(connection, config)
+                config, written = self._keep_secrets(resource_id, config, previous)
+            if config is not None and (config != previous or written):
+                # P9 (user 2026-11-03): the switch and the tool selection stay; the server is not
+                # served again until a test of the new configuration succeeds.
+                server.update(config=config, tested=False, last_test_at=None, last_error=None)
             row = self._cas(connection, resource_id, expected_version, **values)
             connection.execute(update(mcp_servers).where(mcp_servers.c.resource_id == resource_id).values(**server))
-            return server_dto(row, server)
+        self._forget_secrets(resource_id, stored_names(previous) - stored_names(server["config"]))
+        return server_dto(row, server)
 
     def select_tools(self, resource_id: str, expected_version: int, selected_tools: list[str]) -> dict:
         _version(expected_version)
@@ -285,12 +337,13 @@ class MCPManager:
         _version(expected_version)
         resource_id = _id(resource_id)
         with self.store.transaction(write=True) as connection:
-            resource, _ = self._current(connection, resource_id)
+            resource, server = self._current(connection, resource_id)
             if resource["version"] != expected_version:
                 raise conflict()
             connection.execute(delete(resources).where(resources.c.id == resource_id))
+        self._forget_secrets(resource_id, stored_names(server["config"]))
 
-    def _finish_test(self, snapshot: dict, tools: list[dict] | None, error: HubError | None) -> dict:
+    def _finish_test(self, snapshot: dict, tools: list[dict] | None, error: HubError | None, icon: str | None = None) -> dict:
         with self.store.transaction(write=True) as connection:
             try:
                 _, server = self._current(connection, snapshot["id"])
@@ -300,9 +353,13 @@ class MCPManager:
                 raise
             server.update(tested=error is None, last_test_at=_now(),
                           last_error=None if error is None else {"code": error.code, "message": error.message})
+            # P9 (user 2026-11-03): the first discovery of a newly added server selects every tool and
+            # switches it on; every later test keeps the selection and the switch as they are.
+            first = tools is not None and not server["tools"]
             if tools is not None:
-                server["tools"] = tools
-            enabled = snapshot["enabled"] and error is None and any(tool["selected"] for tool in server["tools"])
+                server["tools"] = [dict(tool, selected=True) for tool in tools] if first else tools
+                server["icon"] = icon
+            enabled = (snapshot["enabled"] or first) and error is None and any(tool["selected"] for tool in server["tools"])
             row = self._cas(connection, snapshot["id"], snapshot["version"], enabled=enabled)
             connection.execute(update(mcp_servers).where(mcp_servers.c.resource_id == snapshot["id"]).values(**server))
             return server_dto(row, server)
@@ -345,6 +402,19 @@ class MCPManager:
             "UV_OFFLINE": "true", "UV_PYTHON_DOWNLOADS": "never",
         }
 
+    async def _resolve(self, resource_id: str, extras: dict) -> dict[str, str]:
+        """Plain values as written; secrets from the keyring, only for this connection."""
+        result = {}
+        for name, item in extras.items():
+            if isinstance(item, dict):
+                key = item.get("credential") or f"mcp:{resource_id}:{name}"
+                value = await asyncio.to_thread(self.credentials.secret, key) if self.credentials else None
+                if value is None:
+                    raise HubError("credential_missing", "Credential secret is not available.", 502)
+                item = item.get("prefix", "") + value
+            result[name] = item
+        return result
+
     @asynccontextmanager
     async def _session(self, server: dict):
         config = validate_config(server["config"], self.runtime.paths.root)
@@ -359,13 +429,15 @@ class MCPManager:
                 if command is None:
                     raise HubError("upstream_command_missing", "MCP executable is not installed.", 502)
             with open(os.devnull, "w") as errlog:
+                env = self._environment(server["id"]) | await self._resolve(server["id"], config.get("env", {}))
                 transport = StdioTransport(command=command, args=config["args"], cwd=config["cwd"],
-                                           env=self._environment(server["id"]), keep_alive=False, log_file=errlog)
+                                           env=env, keep_alive=False, log_file=errlog)
                 async with Client(transport, name="superme-upstream", timeout=CALL_TIMEOUT, init_timeout=TEST_TIMEOUT,
                                   auth=None, cache=False, log_handler=_ignore_log, progress_handler=_ignore_log) as client:
                     yield client
         else:
-            transport = StreamableHttpTransport(url=config["url"], auth=None, httpx_client_factory=_http_client)
+            transport = StreamableHttpTransport(url=config["url"], headers=await self._resolve(server["id"], config.get("headers", {})),
+                                                auth=None, httpx_client_factory=_http_client)
             async with Client(transport, name="superme-upstream", timeout=CALL_TIMEOUT, init_timeout=TEST_TIMEOUT,
                               auth=None, cache=False, log_handler=_ignore_log, progress_handler=_ignore_log) as client:
                 yield client
@@ -411,15 +483,17 @@ class MCPManager:
         async def discover(current):
             async with self._session(current) as client:
                 found = await client.list_tools()
+                icon = server_icon(client.server_info)
+                website = getattr(client.server_info, "website_url", None)
             taken = await asyncio.to_thread(self._taken_names, current["id"])
             try:
                 # jsonschema metaschema checks cost ~1 ms/KiB; keep them off the loop.
-                return await asyncio.to_thread(discovered_tools, current, found, taken)
+                return await asyncio.to_thread(discovered_tools, current, found, taken), icon, website
             except Exception:
                 raise HubError("upstream_invalid_schema", "MCP tools have an invalid schema.", 502) from None
 
         try:
-            tools = await self._run(snapshot, discover, TEST_TIMEOUT)
+            tools, icon, website = await self._run(snapshot, discover, TEST_TIMEOUT)
         except HubError as exc:
             if exc.code in {"version_conflict", "not_found", "not_ready", "upstream_busy"}:
                 raise
@@ -427,7 +501,9 @@ class MCPManager:
         except Exception as exc:
             error = _upstream_error(exc)
         else:
-            return await asyncio.to_thread(self._finish_test, snapshot, tools, None)
+            if icon is None:  # P9: no icon of its own; try its publisher's logo or its site's favicon
+                icon = await asyncio.to_thread(icons.mcp_icon, snapshot["config"], website if isinstance(website, str) else None)
+            return await asyncio.to_thread(self._finish_test, snapshot, tools, None, icon)
         await asyncio.to_thread(self._finish_test, snapshot, None, error)
         raise error from None
 

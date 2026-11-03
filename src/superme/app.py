@@ -24,7 +24,7 @@ from superme.core.skills import SkillManager
 from superme.interfaces.http.boundary import ManagementBoundaryMiddleware, error_response
 from superme.interfaces.http.routes import router
 from superme.interfaces.http.ui import BackendPrefix, install_ui
-from superme.interfaces.mcp import ClientMiddleware, GatewayProvider
+from superme.interfaces.mcp import ClientMiddleware, EndSessions, GatewayProvider
 
 
 def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | None = None,
@@ -39,13 +39,14 @@ def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | N
     """
 
     runtime = HubRuntime(data_dir)
-    manager = MCPManager(runtime)
     credentials = CredentialStore(runtime, keyring if keyring is not None else keyring_backends.get_keyring())
+    manager = MCPManager(runtime, credentials)
     gateway = APIGateway(runtime, credentials, transport)
     memory = MemoryStore(runtime)
     library = Library(runtime)
     clients = ClientRegistry(runtime)
-    mcp = FastMCP("Superme", providers=[GatewayProvider(manager, gateway, memory, library)],
+    skills = SkillManager(runtime)
+    mcp = FastMCP("Superme", providers=[GatewayProvider(manager, gateway, memory, library, skills)],
                   middleware=[ClientMiddleware(clients)], mask_error_details=True,
                   strict_input_validation=False, dereference_schemas=False, tasks=False)
     # Stateful sessions keep the client's clientInfo across requests (needed for per-client
@@ -74,7 +75,7 @@ def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | N
     app.state.mcp_manager = manager
     app.state.api_gateway = gateway
     app.state.credentials = credentials
-    app.state.skills = SkillManager(runtime)
+    app.state.skills = skills
     app.state.memory = memory
     app.state.library = library
     app.state.clients = clients
@@ -83,7 +84,7 @@ def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | N
     app.include_router(router)
     # Preserve the FastMCP ASGI middleware and the exact /mcp path, while
     # letting FastAPI retain its uniform errors for other unknown routes.
-    app.add_route("/mcp", mcp_http, methods=["GET", "POST", "DELETE", "OPTIONS"])
+    app.add_route("/mcp", EndSessions(mcp_http, clients.presence), methods=["GET", "POST", "DELETE", "OPTIONS"])
     if ui_dir is not None:
         install_ui(app, ui_dir)
     app.add_middleware(ManagementBoundaryMiddleware, runtime_getter=lambda: app.state.runtime,

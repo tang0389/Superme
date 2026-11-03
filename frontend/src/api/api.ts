@@ -34,6 +34,7 @@ export type EditConnection = { expected_version: number; name?: string; descript
 export class APIError extends MCPError {}
 
 export const methods: Method[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']
+export type TestResult = { endpoint: string; status: number; duration_ms: number; body: string; truncated: boolean }
 export const capabilities: Capability[] = ['generate', 'decide', 'embed', 'rerank', 'search', 'other']
 export const connectionKeys = { all: ['api-connections'] as const, detail: (id: string) => ['api-connection', id] as const }
 export const credentialKeys = { all: ['credentials'] as const }
@@ -120,7 +121,8 @@ export const connectionsAPI = {
   get: (id: string) => request(`/api/connections/${encode(id)}`, connection.one),
   add: (body: NewConnection) => request('/api/connections', connection.one, 'POST', body),
   edit: (id: string, body: EditConnection) => request(`/api/connections/${encode(id)}`, connection.one, 'PATCH', body),
-  test: (id: string, version: number, endpoint: string) => request(`/api/connections/${encode(id)}/test`, connection.one, 'POST', { expected_version: version, endpoint }, true),
+  // P9: a passed test also carries test_result (status, duration and the first 4 KiB of the answer).
+  test: (id: string, version: number, endpoint: string): Promise<APIConnection & { test_result?: TestResult }> => request(`/api/connections/${encode(id)}/test`, connection.one, 'POST', { expected_version: version, endpoint }, true),
   enabled: (id: string, version: number, enabled: boolean) => request(`/api/connections/${encode(id)}/enabled`, connection.one, 'PUT', { expected_version: version, enabled }),
   remove: (id: string, version: number) => request(`/api/connections/${encode(id)}?expected_version=${version}`, () => undefined, 'DELETE'),
 }

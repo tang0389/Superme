@@ -66,6 +66,29 @@ def validate_headers(value) -> dict:
     return result
 
 
+def schema_from_sample(value, depth: int = 0) -> dict:
+    """P9 (user 2026-11-03): an endpoint without an input schema gets one from its sample request, so agents
+    send arrays and objects as JSON instead of text. Top-level keys of the sample are required."""
+    if depth > 8:
+        return {}
+    if isinstance(value, bool):
+        return {"type": "boolean"}
+    if isinstance(value, int):
+        return {"type": "integer"}
+    if isinstance(value, float):
+        return {"type": "number"}
+    if isinstance(value, str):
+        return {"type": "string"}
+    if isinstance(value, list):
+        return {"type": "array", **({"items": schema_from_sample(value[0], depth + 1)} if value else {})}
+    if isinstance(value, dict):
+        schema = {"type": "object", "properties": {key: schema_from_sample(item, depth + 1) for key, item in value.items()}}
+        if depth == 0 and value:
+            schema["required"] = list(value)
+        return schema
+    return {}
+
+
 def validate_endpoint(value) -> dict:
     allowed = {"name", "method", "path", "description", "capability", "input_schema", "sample", "enabled"}
     if not isinstance(value, dict) or not {"name", "method", "path"} <= value.keys() or not value.keys() <= allowed:

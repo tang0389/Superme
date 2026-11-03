@@ -94,7 +94,7 @@ def test_query_parameters_out_of_range_are_422_without_echo(client, folder, subt
     base = f"{ROOT}/folders/{folder['id']}"
     cases = [(f'{ROOT}/search', {'q': ''}), (f'{ROOT}/search', {'q': ECHO + 'q' * 200}), (f'{ROOT}/search', {'q': 'kickoff', 'limit': 0}),
              (f'{ROOT}/search', {'q': 'kickoff', 'limit': 101}), (f'{ROOT}/search', {'q': 'kickoff', 'limit': 'many'}), (f'{ROOT}/search', {}),
-             (f'{base}/entries', {'offset': -1}), (f'{base}/entries', {'offset': ECHO}), (f'{base}/read', {'path': 'notes/beta.txt', 'start_line': 0}),
+             (f'{base}/entries', {'offset': -1}), (f'{base}/entries', {'offset': ECHO}), (f'{base}/read', {'path': 'notes/beta.txt', 'start_line': 0}), (f'{base}/read', {'path': 'notes/beta.txt', 'start_line': 99999}),
              (f'{base}/read', {'path': 'notes/beta.txt', 'start_line': ECHO}), (f'{base}/read', {'path': 'doc.pdf', 'pages': ECHO})]
     for url, params in cases:
         with subtests.test(url=url[-8:], params=str(params)[:40]):

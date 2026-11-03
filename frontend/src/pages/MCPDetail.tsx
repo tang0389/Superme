@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useRef, useState, type MouseEvent } from 'react'
 import { useIsMutating, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, LoaderCircle, PenLine, RefreshCw, Save, Trash2 } from 'lucide-react'
-import { EmptyState, Modal } from '../components'
+import { EmptyState, Modal, ResourceIcon } from '../components'
 import { MCPError, disabledReason, displayError, mcpAPI, serverKeys, serverStatus, safeTestError, useServerMutation, type MCPServer } from '../api/mcp'
 import { MCPForm } from './MCPForms'
 
@@ -20,7 +20,7 @@ export function MCPRow({ server, onOpen, stale }: { server: MCPServer; onOpen: (
       toggle.reset()
     } catch (error) { setRefreshError(displayError(error)) }
   }
-  return <div className="mcp-row-wrap"><div className="resource-row"><span className="resource-icon"><span className="mcp-monogram">M</span></span><button type="button" className="resource-name" aria-label={server.name} onClick={onOpen}><span>{server.name}</span><small>{serverStatus(server)}</small></button><button type="button" role="switch" aria-checked={server.enabled} aria-label={`Enable ${server.name}`} aria-describedby={reason ? `mcp-enable-${server.id}` : undefined} title={reason || undefined} disabled={!!reason || toggle.isPending || stale || uncertain} className={`switch ${server.enabled ? 'checked' : ''}`} onClick={() => toggle.mutate(!server.enabled)}><span /></button></div>{reason && <p id={`mcp-enable-${server.id}`} className="row-help">{reason}</p>}{toggle.isPending && <p className="row-help" role="status">Saving switch…</p>}{toggle.isError && <div className="row-error"><p role="alert">{displayError(toggle.error)}</p>{uncertain && <button type="button" className="text-button" onClick={() => { void refresh() }}>Refresh server state</button>}</div>}{refreshError && <p className="row-error" role="alert">{refreshError}</p>}</div>
+  return <div className="mcp-row-wrap"><div className="resource-row"><ResourceIcon name={server.name} icon={server.icon} /><button type="button" className="resource-name" aria-label={server.name} onClick={onOpen}><span>{server.name}</span><small>{serverStatus(server)}</small></button><button type="button" role="switch" aria-checked={server.enabled} aria-label={`Enable ${server.name}`} aria-describedby={reason ? `mcp-enable-${server.id}` : undefined} title={reason || undefined} disabled={!!reason || toggle.isPending || stale || uncertain} className={`switch ${server.enabled ? 'checked' : ''}`} onClick={() => toggle.mutate(!server.enabled)}><span /></button></div>{reason && <p id={`mcp-enable-${server.id}`} className="row-help">{reason}</p>}{toggle.isPending && <p className="row-help" role="status">Saving switch…</p>}{toggle.isError && <div className="row-error"><p role="alert">{displayError(toggle.error)}</p>{uncertain && <button type="button" className="text-button" onClick={() => { void refresh() }}>Refresh server state</button>}</div>}{refreshError && <p className="row-error" role="alert">{refreshError}</p>}</div>
 }
 
 export default function MCPDetail({ id, onDeleted, onRenamed }: { id: string; onDeleted: () => void; onRenamed: (server: MCPServer) => void }) {
@@ -28,6 +28,17 @@ export default function MCPDetail({ id, onDeleted, onRenamed }: { id: string; on
   const [editing, setEditing] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [draft, setDraft] = useState<{ version: number; names: string[] } | null>(null)
+  // Tool descriptions show on hover in a top-layer popover (not clipped by the dialog); long ones scroll.
+  const [tip, setTip] = useState<{ text: string; left: number; width: number; top?: number; bottom?: number } | null>(null)
+  const hideTimer = useRef(0)
+  function showTip(event: MouseEvent<HTMLElement>, text: string | null) {
+    window.clearTimeout(hideTimer.current)
+    if (!text) { setTip(null); return }
+    const box = event.currentTarget.getBoundingClientRect()
+    const below = window.innerHeight - box.bottom > 220
+    setTip({ text, left: box.left + 24, width: Math.max(box.width - 24, 220), ...(below ? { top: box.bottom + 2 } : { bottom: window.innerHeight - box.top + 2 }) })
+  }
+  const hideTip = () => { window.clearTimeout(hideTimer.current); hideTimer.current = window.setTimeout(() => setTip(null), 150) }
   const [notice, setNotice] = useState('')
   const [refreshError, setRefreshError] = useState('')
   const testing = useServerMutation(id, (version: number) => mcpAPI.test(id, version), 'test')
@@ -54,6 +65,10 @@ export default function MCPDetail({ id, onDeleted, onRenamed }: { id: string; on
       return { version: current.version, names: checked ? [...current.names.filter(item => item !== name), name] : current.names.filter(item => item !== name) }
     })
   }
+  function chooseAll(checked: boolean) {
+    setNotice('')
+    setDraft(previous => ({ version: previous?.version ?? server!.version, names: checked ? server!.tools.map(tool => tool.name) : [] }))
+  }
   async function test() {
     setNotice('')
     try { await testing.mutateAsync(server!.version); setNotice('Connection test passed. Review the tool selection and save it explicitly.') } catch { /* safe error is rendered below */ }
@@ -75,8 +90,9 @@ export default function MCPDetail({ id, onDeleted, onRenamed }: { id: string; on
     {server.last_error && !testing.isError && <p className="field-error" role="alert">{safeTestError(server.last_error.code)}</p>}
     {(stale || uncertain) && <button type="button" className="button compact" disabled={query.isFetching} onClick={() => { void refresh() }}><RefreshCw size={13} className={query.isFetching ? 'spin' : ''} />Refresh server state</button>}
     {refreshError && <p role="alert" className="field-error">{refreshError}</p>}
-    <section className="mcp-tools" aria-labelledby="mcp-tools-title"><div className="tools-heading"><h3 id="mcp-tools-title">Tool selection</h3><span>{server.tools.length} tools</span></div><p className="field-help">Only the saved selection is exposed to Agents. Newly discovered tools start disabled.</p>
-      {server.tools.length ? <div className="tool-list">{server.tools.map(tool => <label className="tool-option" key={tool.name}><input type="checkbox" aria-label={`Expose ${tool.name}`} checked={names.includes(tool.name)} onChange={event => choose(tool.name, event.target.checked)} disabled={selection.isPending || removal.isPending} /><span><strong>{tool.name}</strong>{tool.description && <small>{tool.description}</small>}</span></label>)}</div> : <EmptyState title={server.tested ? 'This server has no tools' : 'Tools appear after a test'} detail={server.tested ? 'Test again, or edit the connection configuration.' : 'Saving a server does not connect to it.'} />}
+    <section className="mcp-tools" aria-labelledby="mcp-tools-title"><div className="tools-heading"><h3 id="mcp-tools-title">Tool selection</h3><span>{server.tools.length} tools{server.tools.length > 0 && <button type="button" className="text-button select-all" disabled={selection.isPending || removal.isPending} onClick={() => chooseAll(names.length !== server.tools.length)}>{names.length === server.tools.length ? 'Clear all' : 'Select all'}</button>}</span></div><p className="field-help">Only the saved selection is exposed to Agents. The first successful test selects every tool and switches the server on; tools found by later tests start unselected.</p>
+      {server.tools.length ? <div className="tool-list" onScroll={() => setTip(null)}>{server.tools.map(tool => <label className="tool-option" key={tool.name} onMouseEnter={event => showTip(event, tool.description)} onMouseLeave={hideTip}><input type="checkbox" aria-label={`Expose ${tool.name}`} checked={names.includes(tool.name)} onChange={event => choose(tool.name, event.target.checked)} disabled={selection.isPending || removal.isPending} /><span><strong>{tool.name}</strong></span></label>)}</div> : <EmptyState title={server.tested ? 'This server has no tools' : 'Tools appear after a test'} detail={server.tested ? 'Test again, or edit the connection configuration.' : 'Saving a server does not connect to it.'} />}
+      {tip && <div className="tool-tip" role="tooltip" popover="manual" ref={node => { try { node?.showPopover() } catch { /* already open, or no popover support */ } }} style={{ left: tip.left, width: tip.width, top: tip.top, bottom: tip.bottom }} onMouseEnter={() => window.clearTimeout(hideTimer.current)} onMouseLeave={hideTip}>{tip.text}</div>}
       {selection.isError && <p role="alert" className="field-error">{displayError(selection.error)}</p>}
       {draft && draft.version !== server.version && <p className="field-help">The backend version has changed. Your tool draft is kept; reload and review the selection.</p>}
       {draft && <button type="button" className="text-button" disabled={busy} onClick={() => { setDraft(null); selection.reset(); setNotice('Loaded the tool selection saved by the backend.') }}>Reload tool selection (replaces draft)</button>}

@@ -1,7 +1,24 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import * as Tooltip from '@radix-ui/react-tooltip'
 import { Search, X, Inbox, type LucideIcon } from 'lucide-react'
-import { useRef, type ReactNode } from 'react'
+import { useRef, useState, type CSSProperties, type ReactNode } from 'react'
+
+// P9: a resource's logo when one was found (its own MCP icon or its publisher's), else a letter tile coloured from the name.
+const hue = (name: string) => [...name].reduce((sum, char) => (sum * 31 + char.codePointAt(0)!) % 360, 7)
+// P9: the favicon of the site behind an https service address (api.example.com -> example.com); the tile falls back to a letter if it fails to load.
+export function siteIcon(address: string): string | null {
+  try {
+    const url = new URL(address)
+    if (url.protocol !== 'https:' || /^[\d.]+$|^\[/.test(url.hostname) || !url.hostname.includes('.')) return null
+    const labels = url.hostname.split('.')
+    return `https://${(labels.length > 2 && ['api', 'mcp', 'gateway'].includes(labels[0]) ? labels.slice(1) : labels).join('.')}/favicon.ico`
+  } catch { return null }
+}
+export function ResourceIcon({ name, icon }: { name: string; icon?: string | null }) {
+  const [broken, setBroken] = useState<string | null>(null)
+  if (icon && broken !== icon) return <span className="resource-icon logo" aria-hidden="true"><img src={icon} alt="" referrerPolicy="no-referrer" onError={() => setBroken(icon)} /></span>
+  return <span className="resource-icon monogram" style={{ '--hue': hue(name) } as CSSProperties} aria-hidden="true"><span className="mcp-monogram">{[...name.trim()][0]?.toLocaleUpperCase() ?? '?'}</span></span>
+}
 
 export function Tip({ label, children }: { label: string; children: ReactNode }) {
   return <Tooltip.Root><Tooltip.Trigger asChild>{children}</Tooltip.Trigger><Tooltip.Portal><Tooltip.Content className="tooltip" side="right" sideOffset={10}>{label}<Tooltip.Arrow className="tooltip-arrow" /></Tooltip.Content></Tooltip.Portal></Tooltip.Root>

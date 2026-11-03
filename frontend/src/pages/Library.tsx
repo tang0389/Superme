@@ -6,7 +6,7 @@ import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
 import 'katex/dist/katex.min.css'
 import katex from 'katex'
-import { BookOpen, ChevronRight, Maximize2, Minimize2, Copy, File, FileText, Folder as FolderIcon, FolderOpen, FolderSearch, Image as ImageIcon, LoaderCircle, Pencil, Plus, RefreshCw, Search, Trash2 } from 'lucide-react'
+import { BookOpen, ChevronRight, Maximize2, Minimize2, Copy, File, FileText, Folder as FolderIcon, FolderOpen, FolderSearch, Image as ImageIcon, LoaderCircle, Plus, RefreshCw, Search, Trash2 } from 'lucide-react'
 import { EmptyState, Modal, SearchField } from '../components'
 import { libraryAPI, libraryKeys, type Folder } from '../api/library'
 import { displayError } from '../api/mcp'
@@ -186,7 +186,7 @@ export default function LibraryPage() {
   const [opened, setOpened] = useState<Opened>()
   const [search, setSearch] = useState('')
   const [term, setTerm] = useState('')
-  const [dialog, setDialog] = useState<'add' | 'edit' | 'delete'>()
+  const [dialog, setDialog] = useState<'add' | 'delete'>()
   const [form, setForm] = useState<Form>({ path: '', name: '', description: '', excluded: '' })
   const [notice, setNotice] = useState('')
   // Focus mode: the reader covers the whole window until toggled off or Escape.
@@ -207,9 +207,8 @@ export default function LibraryPage() {
     getNextPageParam: (last, all) => last.truncated ? all.reduce((count, page) => count + page.entries.length, 0) : undefined })
   const results = useQuery({ queryKey: ['library', 'search', folder?.name, term], enabled: !!term, networkMode: 'always', retry: false, queryFn: () => libraryAPI.search(term, { folder: folder?.name, limit: 100 }) })
   const save = useMutation({ networkMode: 'always', retry: false,
-    mutationFn: async (input: Form) => dialog === 'add' ? libraryAPI.add({ path: input.path.trim(), ...(input.name.trim() ? { name: input.name.trim() } : {}), ...(input.description.trim() ? { description: input.description.trim() } : {}), ...(excludedList(input.excluded).length ? { excluded: excludedList(input.excluded) } : {}) })
-      : libraryAPI.edit(folder!.id, { expected_version: folder!.version, name: input.name.trim(), description: input.description.trim(), excluded: excludedList(input.excluded) }),
-    onSuccess: item => { setFolderId(item.id); if (dialog === 'add') { setDir(''); setOpened(undefined) } setDialog(undefined); setNotice(dialog === 'add' ? 'Folder added.' : 'Folder saved.') },
+    mutationFn: async (input: Form) => libraryAPI.add({ path: input.path.trim(), ...(input.name.trim() ? { name: input.name.trim() } : {}), ...(input.description.trim() ? { description: input.description.trim() } : {}), ...(excludedList(input.excluded).length ? { excluded: excludedList(input.excluded) } : {}) }),
+    onSuccess: item => { setFolderId(item.id); setDir(''); setOpened(undefined); setDialog(undefined); setNotice('Folder added.') },
     onSettled: async () => { await client.invalidateQueries({ queryKey: libraryKeys.folders }) } })
   const removal = useMutation({ networkMode: 'always', retry: false, mutationFn: (item: Folder) => libraryAPI.remove(item.id, item.version),
     onSuccess: () => { choose(undefined); setDialog(undefined); setNotice('Folder removed from the Library. Its files were not touched.') },
@@ -227,9 +226,9 @@ export default function LibraryPage() {
       else setNotice(`No file named ${wanted} in this folder.`)
     } catch (error) { setNotice(displayError(error)) }
   }
-  function openDialog(kind: 'add' | 'edit' | 'delete') {
+  function openDialog(kind: 'add' | 'delete') {
     save.reset(); removal.reset()
-    setForm(kind === 'edit' && folder ? { path: folder.path, name: folder.name, description: folder.description, excluded: folder.excluded.join('\n') } : { path: '', name: '', description: '', excluded: '' })
+    setForm({ path: '', name: '', description: '', excluded: '' })
     setDialog(kind)
   }
   function submit(event: FormEvent) { event.preventDefault(); if (!save.isPending) save.mutate(form) }
@@ -260,20 +259,20 @@ export default function LibraryPage() {
       <article className={focused ? 'reader-pane reader-focused' : 'reader-pane'} aria-label="Reader">
         {notice && <p role="status" className="mcp-notice">{notice}</p>}
         {folder && opened ? <FileView key={`${folder.id}:${opened.path}:${opened.anchor ?? ''}`} folder={folder} opened={opened} onOpen={(path, anchor) => open(folder, path, guessKind(path), anchor)} onWiki={name => { void wiki(name) }} actions={<><PathActions folder={folder} path={opened.path} inWindow={inWindow} onCopied={setNotice} /><button type="button" className="icon-button" aria-label={focused ? 'Exit focus mode' : 'Focus mode'} aria-pressed={focused} title={focused ? 'Exit focus mode (Esc)' : 'Focus mode'} onClick={() => setFocused(value => !value)}>{focused ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button></>} />
-          : folder ? <><div className="reader-kicker"><span className="type-label">Folder</span><span className="reader-actions"><PathActions folder={folder} path={dir} inWindow={inWindow} onCopied={setNotice} /><button type="button" className="button compact" onClick={() => openDialog('edit')}><Pencil size={14} />Edit</button><button type="button" className="icon-button" aria-label={`Remove ${folder.name}`} title="Remove folder" onClick={() => openDialog('delete')}><Trash2 size={16} /></button></span></div>
+          : folder ? <><div className="reader-kicker"><span className="type-label">Folder</span><span className="reader-actions"><PathActions folder={folder} path={dir} inWindow={inWindow} onCopied={setNotice} /><button type="button" className="icon-button" aria-label={`Remove ${folder.name}`} title="Remove folder" onClick={() => openDialog('delete')}><Trash2 size={16} /></button></span></div>
             <h2>{folder.name}</h2><p className="optional">{absolute(folder, dir)}</p>{folder.description && <p>{folder.description}</p>}
             {guide && <div className="reader-body library-body" ref={overview}><div className="reader-kicker"><span className="type-label">{guide.name}</span></div><MarkdownView text={guide.text} folder={folder} path={dir ? `${dir}/${guide.name}` : guide.name} onOpen={(path, anchor) => open(folder, path, guessKind(path), anchor)} onWiki={name => { void wiki(name) }} root={() => overview.current} /></div>}</>
           : <EmptyState title="Select a folder" detail={note} icon={BookOpen} />}
       </article>
     </div>
-    <Modal open={dialog === 'add' || dialog === 'edit'} onOpenChange={value => { if (!value) setDialog(undefined) }} title={dialog === 'edit' ? 'Edit folder' : 'Add folder'} description={note}>
+    <Modal open={dialog === 'add'} onOpenChange={value => { if (!value) setDialog(undefined) }} title="Add folder" description={note}>
       <form onSubmit={submit} noValidate className="dialog-form">
-        {dialog === 'add' && <><label htmlFor="library-folder-path">Folder path</label><div className="library-path-row"><input id="library-folder-path" value={form.path} placeholder="/Users/you/Documents/notes" autoComplete="off" onChange={event => setForm({ ...form, path: event.target.value })} aria-invalid={!!formError} />{inWindow && <button type="button" className="button" onClick={pick}>Choose…</button>}</div></>}
-        <label htmlFor="library-folder-name">Name {dialog === 'add' && <span className="optional">optional, defaults to the folder name</span>}</label><input id="library-folder-name" value={form.name} maxLength={64} autoComplete="off" onChange={event => setForm({ ...form, name: event.target.value })} />
-        <label htmlFor="library-folder-description">Description <span className="optional">optional</span></label><textarea id="library-folder-description" rows={3} maxLength={500} value={form.description} onChange={event => setForm({ ...form, description: event.target.value })} />
+        <><label htmlFor="library-folder-path">Folder path</label><div className="library-path-row"><input id="library-folder-path" value={form.path} placeholder="/Users/you/Documents/notes" autoComplete="off" onChange={event => setForm({ ...form, path: event.target.value })} aria-invalid={!!formError} />{inWindow && <button type="button" className="button" onClick={pick}>Choose…</button>}</div></>
+        <label htmlFor="library-folder-name">Name <span className="optional">optional, defaults to the folder name</span></label><input id="library-folder-name" value={form.name} maxLength={64} autoComplete="off" onChange={event => setForm({ ...form, name: event.target.value })} />
+        <label htmlFor="library-folder-description">Description <span className="optional">optional, shown to Agents with the folder list</span></label><textarea id="library-folder-description" rows={3} maxLength={500} value={form.description} onChange={event => setForm({ ...form, description: event.target.value })} />
         <label htmlFor="library-folder-excluded">Excluded paths <span className="optional">optional, one per line</span></label><textarea id="library-folder-excluded" rows={2} value={form.excluded} placeholder="outputs" onChange={event => setForm({ ...form, excluded: event.target.value })} /><p className="optional">Agents and this reader never see these subfolders.</p>
         {formError && <p role="alert" className="field-error">{formError}</p>}
-        <div className="dialog-actions"><button type="button" className="button" onClick={() => setDialog(undefined)}>Cancel</button><button type="submit" className="button primary" disabled={save.isPending || (dialog === 'add' ? !form.path.trim() : !form.name.trim())}>{save.isPending && <LoaderCircle size={15} className="spin" />}{dialog === 'edit' ? 'Save' : 'Add'}</button></div>
+        <div className="dialog-actions"><button type="button" className="button" onClick={() => setDialog(undefined)}>Cancel</button><button type="submit" className="button primary" disabled={save.isPending || !form.path.trim()}>{save.isPending && <LoaderCircle size={15} className="spin" />}Add</button></div>
       </form>
     </Modal>
     <Modal open={dialog === 'delete'} onOpenChange={value => { if (!value) setDialog(undefined) }} title="Remove this folder?" description={`"${folder?.name ?? ''}" will be removed from the Library. The folder and its files are not touched.`}>{removal.isError && <p role="alert" className="field-error">{displayError(removal.error)}</p>}<div className="dialog-actions"><button type="button" className="button" onClick={() => setDialog(undefined)}>Cancel</button><button type="button" className="button danger" disabled={removal.isPending || !folder} onClick={() => { if (folder) removal.mutate(folder) }}>{removal.isPending ? <LoaderCircle size={15} className="spin" /> : <Trash2 size={15} />}Remove folder</button></div></Modal>

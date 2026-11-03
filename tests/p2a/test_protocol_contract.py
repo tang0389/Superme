@@ -62,6 +62,7 @@ async def test_discovery_preserves_schemas_and_gateway_exposes_selected_only(cli
     assert echo['output_schema']['type']=='object'
     starts=len(upstream.read('start'))
     async with Client(client.app.state.mcp) as gateway:
+        item=write(client,item,'tools',{'selected_tools':[]})  # P9: the first discovery exposed every tool; start from none
         assert await gateway_tools(gateway)==[]
         item=write(client,item,'tools',{'selected_tools':['echo']})
         assert await gateway_tools(gateway)==[]

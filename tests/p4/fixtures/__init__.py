@@ -27,7 +27,6 @@ INVALID = [  # directory name, SKILL.md content (None = absent), accepted error 
     ('double--hyphen', skill_md('double--hyphen'), {'skill_invalid'}),
     ('-leading', skill_md('-leading'), {'skill_invalid'}),
     ('trailing-', skill_md('trailing-'), {'skill_invalid'}),
-    ('mismatch', skill_md('other-name'), {'skill_invalid'}),
     ('long-description', skill_md('long-description', 'd' * 1001 + BODY), {'skill_invalid'}),
     ('x' * 65, skill_md('x' * 65), {'skill_invalid'}),
     ('not-utf8', b'---\nname: not-utf8\ndescription: \xff\xfe\n---\n' + BODY.encode(), {'skill_invalid'}),

@@ -9,9 +9,9 @@ from keyring.errors import PasswordDeleteError
 from sqlalchemy import delete, select, update
 
 from .errors import HubError, validation_error
-from .mcp_config import text
+from .mcp_config import credential_ids, text
 from .registry import _id, _now
-from .store import api_connections, credentials
+from .store import api_connections, credentials, mcp_servers
 
 SERVICE = "superme"
 MAX_SECRET = 8192
@@ -57,7 +57,7 @@ class CredentialStore:
             raise HubError("not_ready", "Backend is not ready.", 503)
         return self.runtime._store
 
-    def _write_secret(self, credential_id: str, secret: str) -> None:
+    def write_secret(self, credential_id: str, secret: str) -> None:
         # A backend that silently discards writes (keyring's null backend) must
         # not be reported as a saved credential.
         try:
@@ -68,7 +68,7 @@ class CredentialStore:
         if kept != secret:
             raise unavailable()
 
-    def _forget_secret(self, credential_id: str) -> None:
+    def forget_secret(self, credential_id: str) -> None:
         try:
             self.backend.delete_password(SERVICE, credential_id)
         except Exception:
@@ -98,9 +98,9 @@ class CredentialStore:
         with self.store.transaction(write=True) as connection:
             connection.execute(credentials.insert().values(**row))
             try:
-                self._write_secret(row["id"], secret)
+                self.write_secret(row["id"], secret)
             except HubError:
-                self._forget_secret(row["id"])
+                self.forget_secret(row["id"])
                 raise
         return credential_dto(row)
 
@@ -121,7 +121,7 @@ class CredentialStore:
             row = connection.execute(update(credentials).where(credentials.c.id == credential_id)
                                      .values(**values).returning(*credentials.c)).mappings().first()
             if secret is not None:
-                self._write_secret(credential_id, secret)
+                self.write_secret(credential_id, secret)
             return credential_dto(row)
 
     def delete(self, credential_id: str) -> None:
@@ -132,8 +132,10 @@ class CredentialStore:
                                       .where(api_connections.c.credential_id == credential_id)).first()
             if used is not None:
                 raise HubError("credential_in_use", "Credential is referenced by an API connection.", 409)
+            if any(credential_id in credential_ids(config) for config in connection.execute(select(mcp_servers.c.config)).scalars()):
+                raise HubError("credential_in_use", "Credential is referenced by an MCP server.", 409)
             connection.execute(delete(credentials).where(credentials.c.id == credential_id))
-        self._forget_secret(credential_id)
+        self.forget_secret(credential_id)
 
     def secret(self, credential_id: str) -> str | None:
         try:

@@ -17,7 +17,7 @@ from .errors import HubError
 from .paths import RuntimePaths
 
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 10
 metadata = MetaData()
 resources = Table(
     "resources", metadata,
@@ -48,6 +48,7 @@ mcp_servers = Table(
     Column("last_test_at", String(32), nullable=True),
     Column("last_error", JSON, nullable=True),
     Column("tools", JSON, nullable=False),
+    Column("icon", JSON, nullable=True),  # P9: the server's own logo (https URL or data:image URI) from its last test
 )
 
 credentials = Table(
@@ -83,6 +84,8 @@ skills = Table(
     Column("file_count", Integer, nullable=False),
     Column("byte_count", Integer, nullable=False),
     Column("imported_at", String(32), nullable=False),
+    Column("icon", JSON, nullable=True),  # P9: the publisher's logo, when a GitHub organization publishes the skill
+    Column("collection", Text, nullable=True),  # P9: the folder or owner/repo a batch import came from; None for one skill
 )
 
 memory_entries = Table(
@@ -188,8 +191,25 @@ def _migration_7(connection: Connection) -> None:
     library_folders.create(connection, checkfirst=False)
 
 
+def _migration_8(connection: Connection) -> None:
+    # Migration 2 creates mcp_servers from the current table definition, which already has the column.
+    if "icon" not in {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(mcp_servers)")}:
+        connection.exec_driver_sql("ALTER TABLE mcp_servers ADD COLUMN icon JSON")
+
+
+def _migration_9(connection: Connection) -> None:
+    # Migration 4 creates skills from the current table definition, which already has the column.
+    if "icon" not in {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(skills)")}:
+        connection.exec_driver_sql("ALTER TABLE skills ADD COLUMN icon JSON")
+
+
+def _migration_10(connection: Connection) -> None:
+    if "collection" not in {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(skills)")}:
+        connection.exec_driver_sql("ALTER TABLE skills ADD COLUMN collection TEXT")
+
+
 MIGRATIONS = ((1, _migration_1), (2, _migration_2), (3, _migration_3), (4, _migration_4), (5, _migration_5),
-              (6, _migration_6), (7, _migration_7))
+              (6, _migration_6), (7, _migration_7), (8, _migration_8), (9, _migration_9), (10, _migration_10))
 
 
 class SQLiteStore:

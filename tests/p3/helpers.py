@@ -103,7 +103,11 @@ def write(client, item, operation, payload):
     method = {'patch':client.patch,'test':client.post}.get(operation, client.put)
     response = method(f"{BASE}/{item['id']}" + ('' if operation == 'patch' else f'/{operation}'), json={'expected_version':item['version'], **payload})
     assert response.status_code == 200, response.text
-    return connection(response.json(), item['version']+1)
+    value = response.json()
+    if operation == 'test':  # P9: a passed test also reports what the endpoint answered
+        result = value.pop('test_result')
+        assert result['endpoint'] == payload['endpoint'] and 200 <= result['status'] < 300 and isinstance(result['body'], str)
+    return connection(value, item['version']+1)
 
 def ready(client, provider, endpoints, auth=None, **changes):
     """Register, test the first endpoint against the fixture, enable. Bearer unless auth is given."""
@@ -120,4 +124,4 @@ def gateway_name(item, name):
 
 async def gateway_tools(client):
     """Upstream tools only; the hub's two fixed memory tools (P5) are excluded."""
-    return [tool for tool in await client.list_tools() if tool.name not in {'memory_remember', 'memory_recall', 'library_browse', 'library_read', 'library_search'}]
+    return [tool for tool in await client.list_tools() if tool.name not in {'memory_remember', 'memory_recall', 'library_browse', 'library_read', 'library_search', 'skill_list', 'skill_read'}]

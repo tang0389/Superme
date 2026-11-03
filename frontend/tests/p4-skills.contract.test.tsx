@@ -16,10 +16,10 @@ async function openSkill(user: User, name: string) {
   await user.click(actions[0])
 }
 async function importPath(user: User, path: string) {
-  const field = screen.getByRole('textbox', { name: 'Skill directory' })
+  const field = screen.getByRole('textbox', { name: 'Skill folder or GitHub address' })
   await user.clear(field)
   await user.type(field, path)
-  await user.click(screen.getByRole('button', { name: 'Import skill' }))
+  await user.click(screen.getByRole('button', { name: 'Import' }))
 }
 
 describe('P4 frozen skills user flow with strict HTTP/DTO fixtures', () => {
@@ -32,7 +32,7 @@ describe('P4 frozen skills user flow with strict HTTP/DTO fixtures', () => {
     expect(skills().queryAllByRole('switch')).toHaveLength(0)
     await user.click(skills().getByRole('button', { name: 'Add Skill' }))
     expect(screen.getByRole('combobox', { name: 'Resource type' })).toHaveValue('Skills')
-    expect(screen.getByText(/^Copied to the local backend; the original directory is untouched/)).toBeVisible()
+    expect(screen.getByText(/^Superme keeps its own copy/)).toBeVisible()
     await importPath(user, sourcePath)
     const toggle = await skills().findByRole('switch', { name: 'Enable pdf-tools' })
     expect(toggle).toBeEnabled()
@@ -62,19 +62,19 @@ describe('P4 frozen skills user flow with strict HTTP/DTO fixtures', () => {
     await skills().findByRole('switch', { name: 'Enable pdf-tools' })
     await user.click(screen.getByRole('button', { name: 'Add resource' }))
     await user.selectOptions(screen.getByRole('combobox', { name: 'Resource type' }), 'Skills')
-    await user.click(screen.getByRole('button', { name: 'Import skill' }))
+    await user.click(screen.getByRole('button', { name: 'Import' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(/Enter /)
     expect(fixture.mutations()).toHaveLength(0)
     const refusals: Array<[string, string]> = [
       ['/skills/missing', 'Path does not exist or is not a directory.'],
-      ['/skills/broken', 'Invalid SKILL.md frontmatter (name and description are required, and name must equal the directory name).'],
+      ['/skills/broken', 'No valid SKILL.md found. Its frontmatter needs a name (lowercase letters, digits and single hyphens, at most 64) and a description (at most 1024 characters).'],
       ['/skills/huge', 'The skill directory exceeds the size limit.'],
       [sourcePath, 'A skill with this name already exists.'],
     ]
     for (const [path, text] of refusals) {
       await importPath(user, path)
       expect(await screen.findByText(text, { exact: true })).toBeVisible()
-      const field = screen.getByRole('textbox', { name: 'Skill directory' })
+      const field = screen.getByRole('textbox', { name: 'Skill folder or GitHub address' })
       expect(field).toHaveValue(path)
       expect(field).toHaveAttribute('aria-invalid', 'true')
       expectNoServerText()
@@ -106,7 +106,7 @@ describe('P4 frozen skills user flow with strict HTTP/DTO fixtures', () => {
     expect(fixture.state.skills[0]).toMatchObject({ version: 3, description: '处理 PDF 与扫描件的技能', enabled: false })
     fixture.state.sources[sourcePath] = source({ name: 'renamed-skill' })
     await user.click(screen.getByRole('button', { name: 'Reimport' }))
-    expect(await screen.findByText(/Invalid SKILL\.md frontmatter/)).toBeVisible()
+    expect(await screen.findByText(/No valid SKILL\.md found/)).toBeVisible()
     expectNoServerText()
     expect(fixture.state.skills[0]).toMatchObject({ skill_name: 'pdf-tools', version: 3 })
     expect(copyRegion().getByText(/description: 处理 PDF 与扫描件的技能/)).toBeVisible()

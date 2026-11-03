@@ -14,7 +14,7 @@ const spaced = 'Claude Desktop/beta 2'
 
 describe('P7 frozen connections page with strict HTTP/DTO fixtures', () => {
   it('lists clients newest first with version, last connection and calls, and the switch sends PUT enabled false then true', async () => {
-    const fixture = mockClients({ clients: [dto(), dto({ name: 'Codex', version: null, calls: 0, last_seen: '2026-10-28T10:00:00+00:00', enabled: false })] })
+    const fixture = mockClients({ clients: [dto(), dto({ name: 'Codex', version: null, calls: 0, last_seen: '2026-10-28T10:00:00+00:00', enabled: false, online: false })] })
     const user = userEvent.setup()
     render(<App />)
     expect(await clients().findByRole('switch', { name: 'Enable Claude Code' })).toHaveAttribute('aria-checked', 'true')
@@ -22,6 +22,8 @@ describe('P7 frozen connections page with strict HTTP/DTO fixtures', () => {
     expect(clients().getByText(`2.1.0 · Last connected ${new Date(dto().last_seen).toLocaleString()} · Calls: 12`)).toBeVisible()
     expect(clients().getByText(/^Unknown version · Last connected .+ · Calls: 0$/)).toBeVisible()
     expect(clients().getByRole('switch', { name: 'Enable Codex' })).toHaveAttribute('aria-checked', 'false')
+    expect(clients().getByText('Online', { exact: true })).toBeVisible()  // P9: presence; Claude Code is online, Codex offline
+    expect(clients().getByText('Offline', { exact: true })).toBeVisible()
     expect(clients().getByText(/Clients are identified by their self-reported name; a disabled client can neither see nor call tools/)).toBeVisible()
     await user.click(control())
     await waitFor(() => { expect(control()).toHaveAttribute('aria-checked', 'false'); expect(control()).toBeEnabled() })

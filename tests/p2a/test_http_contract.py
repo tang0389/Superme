@@ -47,9 +47,11 @@ def test_enable_requires_successful_test_and_selection_without_version_increment
     error(client.put(f"{BASE}/{item['id']}/enabled",json={'expected_version':1,'enabled':True}),409)
     assert get(client,item)==item
     item=write(client,item,'test',{})
-    assert item['tested'] is True and item['status']=='stopped'
-    assert all(not tool['selected'] for tool in item['tools'])
-    error(client.put(f"{BASE}/{item['id']}/enabled",json={'expected_version':2,'enabled':True}),409)
+    assert item['tested'] is True and item['enabled'] is True  # P9: the first discovery selects every tool and enables
+    assert all(tool['selected'] for tool in item['tools'])
+    item=write(client,item,'tools',{'selected_tools':[]})
+    assert item['enabled'] is False
+    error(client.put(f"{BASE}/{item['id']}/enabled",json={'expected_version':item['version'],'enabled':True}),409)
     assert get(client,item)==item
 
 
@@ -60,7 +62,7 @@ def test_enable_requires_successful_test_and_selection_without_version_increment
     {'transport':'stdio','command':'python','args':['x\x00y']},
     {'transport':'stdio','command':'python\x00'},
     {'transport':'stdio','command':'python','url':'http://127.0.0.1/mcp'},
-    {'transport':'stdio','command':'python','env':{'P2A_TOKEN':'SECRET_VALIDATION_SENTINEL'}},
+    {'transport':'stdio','command':'python','env':{'BAD NAME':'SECRET_VALIDATION_SENTINEL'}},  # P9 allows env; names must be valid
     {'transport':'stdio','command':'python','shell':True},
     {'transport':'stdio','command':'python','headers':{'Authorization':'SECRET_VALIDATION_SENTINEL'}},
     {'transport':'stdio','command':'python','args':['x']*129},
@@ -71,7 +73,7 @@ def test_enable_requires_successful_test_and_selection_without_version_increment
     {'transport':'streamable-http','url':'http://127.0.0.1/mcp?token=SECRET_VALIDATION_SENTINEL'},
     {'transport':'streamable-http','url':'http://127.0.0.1/mcp#SECRET_VALIDATION_SENTINEL'},
     {'transport':'streamable-http','url':'http://127.0.0.1/mcp\x00'},
-    {'transport':'streamable-http','url':'http://127.0.0.1/mcp','headers':{}},
+    {'transport':'streamable-http','url':'http://127.0.0.1/mcp','headers':{'X-Key':'SECRET_VALIDATION_SENTINEL\r\nX-Other: 1'}},  # P9 allows headers; no CR/LF
     {'transport':'streamable-http','url':'https://remote.invalid/mcp','command':'python'},
 ])
 def test_strict_config_rejects_without_echo_or_partial_write(client,bad_config):
@@ -95,7 +97,7 @@ def test_names_remain_strict(client,upstream,bad_name):
 
 
 @pytest.mark.parametrize('entries',[
-    {'good':{'command':'python'},'bad':{'command':'python','env':{}}},
+    {'good':{'command':'python'},'bad':{'command':'python','env':{'1BAD':'x'}}},  # P9: env is imported, invalid names are not
     {'good':{'url':'http://127.0.0.1:9/mcp'},'bad':{'type':'sse','url':'http://127.0.0.1:9/mcp'}},
     {'good':{'command':'python'},'bad':{'command':'python','headers':{}}},
     {'good':{'command':'python'},'bad':{'command':'python','unknown':'SECRET_IMPORT_SENTINEL'}},
@@ -165,7 +167,7 @@ def test_name_description_edits_preserve_test_but_config_edit_clears_atomically(
     response=client.patch(f"{BASE}/{item['id']}",json={'expected_version':edited['version'],'config':{**upstream.config,'args':upstream.config['args']+['unused']}})
     assert response.status_code==200
     edited=server(response.json(),edited['version']+1)
-    assert not edited['tested'] and not edited['enabled'] and edited['tools']==[]
+    assert not edited['tested'] and edited['enabled'] and edited['tools']==item['tools']  # P9: switch and selection stay; served again only after a test
     assert edited['status']=='unconfigured'
     assert len(upstream.read('start'))==before
 
@@ -202,9 +204,9 @@ def test_restart_preserves_config_selection_switch_without_any_execution(app_fac
         assert get(active,item)==item
         assert len(upstream.read('start'))==starts
         assert active.get('/api/v1/settings').json()['schema_version']==1
-        assert active.get('/ready').json()['schema_version'] == 7
+        assert active.get('/ready').json()['schema_version'] == 10
     with sqlite3.connect(data_dir/'state/superme.sqlite') as db:
-        assert db.execute('PRAGMA user_version').fetchone()==(7,)
+        assert db.execute('PRAGMA user_version').fetchone()==(10,)
         assert db.execute('PRAGMA foreign_key_check').fetchall()==[]
 
 
@@ -221,7 +223,7 @@ def test_actual_frozen_v1_database_migrates_without_replacing_old_resources(app_
             assert sorted(actual,key=lambda x:x['id'])==sorted(expected,key=lambda x:x['id'])
             assert active.get(BASE).json()=={'items':[]}
         with sqlite3.connect(database) as db:
-            assert db.execute('PRAGMA user_version').fetchone()==(7,)
+            assert db.execute('PRAGMA user_version').fetchone()==(10,)
             assert db.execute('PRAGMA integrity_check').fetchone()==('ok',)
 
 

@@ -8,7 +8,7 @@ import time
 from typing import Any
 
 from fastmcp.exceptions import ToolError
-from fastmcp.server.dependencies import get_context
+from fastmcp.server.dependencies import get_context, get_http_headers
 from fastmcp.server.middleware import Middleware
 from fastmcp.server.providers import Provider
 from fastmcp.tools import Tool, ToolResult
@@ -17,11 +17,13 @@ import base64
 from mcp.types import ImageContent, TextContent
 from pydantic import PrivateAttr
 
+from superme.core.api_config import schema_from_sample
 from superme.core.api_gateway import APIGateway
 from superme.core.clients import ClientRegistry, client_name, client_version
 from superme.core.errors import HubError
 from superme.core.mcp_manager import MCPManager, tool_identity
 from superme.core.library import Library
+from superme.core.skills import SkillManager
 from superme.core.memory import MemoryStore
 
 _STRING = {"type": "string"}
@@ -76,9 +78,12 @@ class EndpointTool(Tool):
     _endpoint: str = PrivateAttr()
 
     def __init__(self, gateway: APIGateway, connection: dict, endpoint: dict):
-        super().__init__(name=endpoint["gateway_name"],
-                         description=endpoint["description"] or f"{endpoint['method']} {endpoint['path']}",
-                         parameters=endpoint["input_schema"] or {"type": "object"})
+        description = endpoint["description"] or f"{endpoint['method']} {endpoint['path']}"
+        if endpoint["sample"] is not None:  # P9: the sample shows agents a working request
+            example = json.dumps(endpoint["sample"], ensure_ascii=False)
+            description += "\nExample arguments: " + (example if len(example) <= 1500 else example[:1500] + " …")
+        super().__init__(name=endpoint["gateway_name"], description=description,
+                         parameters=endpoint["input_schema"] or (schema_from_sample(endpoint["sample"]) if isinstance(endpoint["sample"], dict) else None) or {"type": "object"})
         self._gateway = gateway
         self._resource_id = connection["id"]
         self._endpoint = endpoint["name"]
@@ -142,7 +147,7 @@ LIBRARY_TOOLS = {
         "folder is organised. Up to 500 entries per call; use offset when 'truncated' is true."),
     "library_read": ({"type": "object", "required": ["folder", "path"], "properties": {
         "folder": _FOLDER, "path": _PATH,
-        "start_line": {"type": "integer", "minimum": 1, "description": "Continue a text file from this line."},
+        "start_line": {"type": "integer", "minimum": 1, "description": "Continue a text file from this line (at most total_lines)."},
         "anchor": {"type": "string", "description": "Read only one section: an id=\"X\" anchor or a Markdown heading text."},
         "pages": {"type": "string", "description": "PDF pages, e.g. '5' or '5-8' (at most 20 per call)."}}},
         "Read a file from a registered folder (read-only). Text, Markdown and HTML (as plain text) come in chunks of "
@@ -155,7 +160,8 @@ LIBRARY_TOOLS = {
         "Search registered folders on demand: file names first, then matching lines in text and Markdown files. "
         "PDF, HTML and image contents are not searched; find them through a wiki or index page, or by file name. "
         "To open a [[name]] wiki link, search for its name. Narrow with folder and path (e.g. a wiki directory) when "
-        "results are truncated."),
+        "results are truncated. truncated with scanned_files 0 means file names alone filled the limit and no file "
+        "contents were searched: use more specific words, a folder or path, or a higher limit."),
 }
 LIBRARY_ERROR = "Invalid library arguments."
 
@@ -208,13 +214,64 @@ class LibraryTool(Tool):
         return ToolResult(content=content, structured_content=result)
 
 
+SKILL_TOOLS = {
+    "skill_list": ({"type": "object", "properties": {}},
+        "List the skills shared through Superme: reusable instructions for particular kinds of tasks (name and "
+        "description). Check it when you start a task; when a skill fits, read it with skill_read and follow it."),
+    "skill_read": ({"type": "object", "required": ["name"], "properties": {
+        "name": {"type": "string", "description": "Skill name from skill_list."},
+        "path": {"type": "string", "description": "A file inside the skill, '/'-separated (default SKILL.md)."},
+        "start_line": {"type": "integer", "minimum": 1, "description": "Continue from this line (at most total_lines)."}}},
+        "Read a skill's SKILL.md (with the list of its other files) or one of those files, in chunks of about 32 KiB; "
+        "follow next_start_line. Files a skill refers to are read the same way. Reading SKILL.md also returns directory, "
+        "the skill's folder on this computer: if you can run commands, run the skill's scripts from there; Superme itself "
+        "never runs them."),
+}
+SKILL_ERROR = "Invalid skill arguments."
+
+
+class SkillTool(Tool):
+    _skills: SkillManager = PrivateAttr()
+
+    def __init__(self, skills: SkillManager, name: str):
+        schema, description = SKILL_TOOLS[name]
+        super().__init__(name=name, description=description, parameters=schema)
+        self._skills = skills
+
+    def _call(self, arguments: dict[str, Any]) -> dict:
+        if not isinstance(arguments, dict) or not arguments.keys() <= set(SKILL_TOOLS[self.name][0]["properties"]):
+            raise HubError("validation_error", SKILL_ERROR, 422)
+        if self.name == "skill_list":
+            return self._skills.tool_list()
+        return self._skills.tool_read(arguments.get("name"), arguments.get("path"), arguments.get("start_line"))
+
+    async def run(self, arguments: dict[str, Any]) -> ToolResult:
+        started = time.perf_counter()
+        fields: dict[str, Any] = {"endpoint": self.name, "status": "ok"}
+        try:
+            result = await asyncio.to_thread(self._call, arguments)
+        except HubError as exc:
+            fields["status"], fields["error_type"] = "error", exc.code
+            raise ToolError(SKILL_ERROR if exc.code == "validation_error" else exc.message) from None
+        finally:
+            fields["duration_ms"] = round((time.perf_counter() - started) * 1000, 3)
+            try:
+                await asyncio.to_thread(self._skills.runtime.log, "skill_tool", **fields)
+            except Exception:
+                pass
+        return ToolResult(content=[TextContent(type="text", text=json.dumps(result, ensure_ascii=False))],
+                          structured_content=result)
+
+
 class GatewayProvider(Provider):
-    def __init__(self, manager: MCPManager, gateway: APIGateway, memory: MemoryStore, library: Library):
+    def __init__(self, manager: MCPManager, gateway: APIGateway, memory: MemoryStore, library: Library,
+                 skills: SkillManager):
         super().__init__()
         self.manager = manager
         self.gateway = gateway
         self.memory = memory
         self.library = library
+        self.skills = skills
 
     async def _list_tools(self):
         if not self.manager.runtime.started:
@@ -224,7 +281,8 @@ class GatewayProvider(Provider):
         return [GatewayTool(self.manager, server, tool) for server, tool in exposed] + [
             EndpointTool(self.gateway, connection, endpoint) for connection, endpoint in endpoints] + [
             MemoryTool(self.memory, "memory_remember"), MemoryTool(self.memory, "memory_recall")] + [
-            LibraryTool(self.library, name) for name in LIBRARY_TOOLS]
+            LibraryTool(self.library, name) for name in LIBRARY_TOOLS] + [
+            SkillTool(self.skills, name) for name in SKILL_TOOLS]
 
     async def _get_tool(self, name: str, version=None):
         for tool in await self._list_tools():
@@ -234,7 +292,7 @@ class GatewayProvider(Provider):
 
 
 class ClientMiddleware(Middleware):
-    """Registers self-reported clients and enforces the per-client enable switch."""
+    """Registers self-reported clients when they list or call tools and enforces the per-client enable switch."""
 
     DISABLED = "Client is disabled in Superme."
 
@@ -262,12 +320,13 @@ class ClientMiddleware(Middleware):
         except Exception:
             return True
 
+    # P9 (user 2026-11-02): a client is registered when it lists or calls tools, not at the handshake, so probes and
+    # health checks that only shake hands (e.g. Claude Desktop's "<name>-era-probe") never appear on the Clients page.
+    # Every later request only marks the client present (in memory, per session).
     async def on_request(self, context, call_next):
-        # Over HTTP `initialize` passes through here; the in-memory transport skips it, and
-        # every client follows the handshake with `server/discover` or `tools/list` anyway.
-        # tools/list and tools/call are registered by their own hooks below.
-        if context.method not in {"tools/call", "tools/list"}:
-            await self._touch(context, call=False)
+        if context.method != "initialize":
+            session = get_http_headers(include_all=True).get("mcp-session-id")
+            self.registry.presence.touch(self._identity(context)[0], session)
         return await call_next(context)
 
     async def on_list_tools(self, context, call_next):
@@ -279,3 +338,17 @@ class ClientMiddleware(Middleware):
         if not await self._touch(context, call=True):
             raise ToolError(self.DISABLED)
         return await call_next(context)
+
+
+class EndSessions:
+    """ASGI wrapper for /mcp: a client that ends its session (DELETE) is no longer present in it."""
+
+    def __init__(self, app, presence):
+        self.app, self.presence = app, presence
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("method") == "DELETE":
+            session = dict(scope.get("headers") or []).get(b"mcp-session-id")
+            if session:
+                self.presence.end(session.decode("latin-1"))
+        await self.app(scope, receive, send)

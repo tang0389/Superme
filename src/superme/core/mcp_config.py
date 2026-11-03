@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -13,6 +14,11 @@ from .registry import ResourceCreate
 MAX_CONFIG_BYTES = 32768
 MAX_ARGS = 128
 MAX_IMPORT = 32
+MAX_EXTRAS = 32
+_ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
+_HEADER_NAME = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}")
+SECRET_NAME = re.compile(r"key|token|secret|password|passwd|auth|cookie|credential", re.IGNORECASE)
+_RESERVED_HEADERS = {"accept", "content-type", "content-length", "host", "mcp-session-id", "mcp-protocol-version", "last-event-id"}
 
 
 def text(value, maximum: int, *, empty: bool = False) -> str:
@@ -31,6 +37,50 @@ def metadata_fields(name, description="") -> dict:
     return row.model_dump()
 
 
+def _extras(value, header: bool) -> dict:
+    """P9: env (stdio) or headers (HTTP): name -> plain string, {"credential": id}, a secret typed into the form
+    ({"secret": value}, write-only: saved to the keyring) or {"stored": true} (keep this server's saved secret)."""
+    if not isinstance(value, dict) or len(value) > MAX_EXTRAS:
+        raise validation_error()
+    result = {}
+    for name, item in value.items():
+        if not isinstance(name, str) or not (_HEADER_NAME if header else _ENV_NAME).fullmatch(name):
+            raise validation_error()
+        if header and name.lower() in _RESERVED_HEADERS:
+            raise validation_error()
+        if item == {"stored": True}:
+            result[name] = item
+        elif isinstance(item, dict) and item.keys() == {"secret"}:
+            result[name] = {"secret": text(item["secret"], 8192)}
+            if header and ("\r" in item["secret"] or "\n" in item["secret"]):
+                raise validation_error()
+        elif isinstance(item, dict):  # a stored credential, optionally after fixed text such as "Bearer "
+            if not {"credential"} <= item.keys() <= {"credential", "prefix"}:
+                raise validation_error()
+            result[name] = {"credential": text(item["credential"], 64)}
+            if item.get("prefix"):
+                result[name]["prefix"] = text(item["prefix"], 256)
+                if "\r" in item["prefix"] or "\n" in item["prefix"]:
+                    raise validation_error()
+        else:
+            result[name] = text(item, 4096, empty=True)
+            if header and ("\r" in item or "\n" in item):
+                raise validation_error()
+    return result
+
+
+def credential_ids(config: dict) -> set[str]:
+    """Credentials a validated config refers to."""
+    extras = config.get("env") or config.get("headers") or {}
+    return {item["credential"] for item in extras.values() if isinstance(item, dict) and "credential" in item}
+
+
+def stored_names(config: dict) -> set[str]:
+    """Names whose value is this server's own secret in the keyring."""
+    extras = config.get("env") or config.get("headers") or {}
+    return {name for name, item in extras.items() if item == {"stored": True}}
+
+
 def validate_config(value, root: Path) -> dict:
     if not isinstance(value, dict):
         raise validation_error()
@@ -41,7 +91,7 @@ def validate_config(value, root: Path) -> dict:
         raise validation_error() from None
     transport = value.get("transport")
     if transport == "stdio":
-        if not {"transport", "command"} <= value.keys() or not value.keys() <= {"transport", "command", "args", "cwd"}:
+        if not {"transport", "command"} <= value.keys() or not value.keys() <= {"transport", "command", "args", "cwd", "env"}:
             raise validation_error()
         command = text(value["command"], 2048)
         args = value.get("args", [])
@@ -58,11 +108,13 @@ def validate_config(value, root: Path) -> dict:
                 raise validation_error()
         except (OSError, ValueError, RuntimeError):
             raise validation_error() from None
-        return {"transport": transport, "command": command, "args": args, "cwd": str(path)}
+        env = _extras(value["env"], header=False) if "env" in value else {}
+        return {"transport": transport, "command": command, "args": args, "cwd": str(path), **({"env": env} if env else {})}
     if transport == "streamable-http":
-        if set(value) != {"transport", "url"}:
+        if not {"transport", "url"} <= value.keys() or not value.keys() <= {"transport", "url", "headers"}:
             raise validation_error()
-        return {"transport": transport, "url": validate_url(value["url"])}
+        headers = _extras(value["headers"], header=True) if "headers" in value else {}
+        return {"transport": transport, "url": validate_url(value["url"]), **({"headers": headers} if headers else {})}
     raise validation_error()
 
 
@@ -97,7 +149,7 @@ def import_document(document, root: Path) -> list[tuple[dict, dict]]:
     result = []
     for name, config in entries.items():
         fields = metadata_fields(name)
-        if not isinstance(config, dict) or not config.keys() <= {"type", "command", "args", "cwd", "url"}:
+        if not isinstance(config, dict) or not config.keys() <= {"type", "command", "args", "cwd", "url", "env", "headers"}:
             raise validation_error()
         kind = config.get("type")
         if kind is None:
@@ -106,5 +158,9 @@ def import_document(document, root: Path) -> list[tuple[dict, dict]]:
             raise validation_error()
         normalized = {key: item for key, item in config.items() if key != "type"}
         normalized["transport"] = "streamable-http" if kind in {"http", "streamable-http"} else "stdio"
+        for key in ("env", "headers"):  # values under secret-looking names go to the keyring, not the database
+            if isinstance(normalized.get(key), dict):
+                normalized[key] = {name: {"secret": item} if isinstance(item, str) and item.strip() and SECRET_NAME.search(name) else item
+                                   for name, item in normalized[key].items()}
         result.append((fields, validate_config(normalized, root)))
     return result

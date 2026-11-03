@@ -42,7 +42,7 @@ export function expectNoContractViolations() {
 }
 function validConfig(config: Record<string, unknown>) {
   if (config.transport === 'stdio') {
-    expect(Object.keys(config).every((key) => ['transport', 'command', 'args', 'cwd'].includes(key))).toBe(true)
+    expect(Object.keys(config).every((key) => ['transport', 'command', 'args', 'cwd', 'env'].includes(key))).toBe(true)  // P9 adds env
     expect(typeof config.command).toBe('string')
     expect((config.command as string).trim().length).toBeGreaterThan(0)
     if ('args' in config) {
@@ -51,10 +51,13 @@ function validConfig(config: Record<string, unknown>) {
     }
   } else {
     expect(config.transport).toBe('streamable-http')
-    expect(Object.keys(config).sort()).toEqual(['transport', 'url'])
+    expect(Object.keys(config).filter((key) => key !== 'headers').sort()).toEqual(['transport', 'url'])  // P9 adds headers
     expect(typeof config.url).toBe('string')
   }
 }
+// P9: the backend keeps {secret} values in the Keychain and answers {stored: true}
+const keep = (config: Record<string, unknown>) => Object.fromEntries(Object.entries(config).map(([key, value]) => [key, key === 'env' || key === 'headers' ?
+  Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([name, item]) => [name, typeof item === 'object' && item !== null && 'secret' in item ? { stored: true } : item])) : value])) as Config
 export function mockMcp(initial: Server[] = []) {
   contractViolations = []
   const state = {
@@ -92,7 +95,7 @@ export function mockMcp(initial: Server[] = []) {
       validConfig(body!.config as Record<string, unknown>)
       if (state.saveFailure) return failure(422, 'validation_error', '服务配置无效')
       const item = dto({ id: `2e4ad9f5-64a0-40df-88b5-${String(state.items.length + 1).padStart(12, '0')}`,
-        name: body!.name as string, description: body!.description as string ?? '', config: body!.config as Config })
+        name: body!.name as string, description: body!.description as string ?? '', config: keep(body!.config as Record<string, unknown>) })
       state.items.push(item)
       return reply(item, 201)
     }
@@ -157,8 +160,8 @@ export function mockMcp(initial: Server[] = []) {
       if (configChanged) validConfig(body!.config as Record<string, unknown>)
       return save({ ...item, name: body!.name as string ?? item.name,
         description: body!.description as string ?? item.description,
-        config: body!.config as Config ?? item.config, version: item.version + 1,
-        ...(configChanged ? { enabled: false, tested: false, tools: [], status: 'unconfigured', last_error: null } : {}) })
+        config: body!.config ? keep(body!.config as Record<string, unknown>) : item.config, version: item.version + 1,
+        ...(configChanged ? { tested: false, status: 'unconfigured', last_error: null } : {}) })  // P9: switch and selection stay
     }
     if (method === 'DELETE' && !match[2]) {
       state.items = state.items.filter((candidate) => candidate.id !== item.id)

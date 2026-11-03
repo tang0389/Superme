@@ -95,7 +95,10 @@ pub fn spawn_backend(repo_root: &Path, data_dir: &Path) -> Result<u32, String> {
     let (program, args) = launch_command(repo_root, data_dir);
     let mut command = Command::new(&program);
     command.args(&args).current_dir(repo_root).stdin(Stdio::null())
-        .stdout(Stdio::from(log)).stderr(Stdio::from(errors)).process_group(0);
+        .stdout(Stdio::from(log)).stderr(Stdio::from(errors)).process_group(0)
+        // The user's own Superme keeps secrets in the macOS Keychain (user 2026-11-02);
+        // tests and development runs keep the runner's null or in-memory backend.
+        .env("SUPERME_KEYRING_BACKEND", "keyring.backends.macOS.Keyring");
     for (key, _) in std::env::vars_os() {
         if key.to_string_lossy().ends_with("_API_KEY") {
             command.env_remove(&key);

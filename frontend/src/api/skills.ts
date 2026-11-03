@@ -20,6 +20,8 @@ export interface Skill {
   frontmatter: Record<string, unknown>
   file_count: number
   byte_count: number
+  icon?: string | null  // P9: the publisher's logo, when a GitHub organization publishes it
+  collection?: string | null  // P9: the folder or owner/repo of a batch import; the list groups by it
   imported_at: string
 }
 /** Same shape as MCPError so displayError treats all three resource clients alike. */
@@ -28,18 +30,22 @@ export class SkillError extends MCPError {}
 export const skillKeys = { all: ['skills'] as const, detail: (id: string) => ['skill', id] as const, content: (id: string) => ['skill', id, 'content'] as const }
 const count = (value: unknown) => Number.isInteger(value) && Number(value) >= 0
 function isSkill(value: unknown): value is Skill {
-  return isObject(value) && typeof value.id === 'string' && value.type === 'skill' && typeof value.name === 'string' && typeof value.description === 'string' && typeof value.enabled === 'boolean' && Array.isArray(value.capabilities) && value.credential_ref === null && Number.isInteger(value.version) && Number(value.version) > 0 && ['ready', 'stopped'].includes(String(value.status)) && typeof value.created_at === 'string' && typeof value.updated_at === 'string' && typeof value.skill_name === 'string' && typeof value.source_path === 'string' && isObject(value.frontmatter) && count(value.file_count) && count(value.byte_count) && typeof value.imported_at === 'string'
+  return isObject(value) && typeof value.id === 'string' && value.type === 'skill' && typeof value.name === 'string' && typeof value.description === 'string' && typeof value.enabled === 'boolean' && Array.isArray(value.capabilities) && value.credential_ref === null && Number.isInteger(value.version) && (value.icon === undefined || value.icon === null || typeof value.icon === 'string') && (value.collection === undefined || value.collection === null || typeof value.collection === 'string') && Number(value.version) > 0 && ['ready', 'stopped'].includes(String(value.status)) && typeof value.created_at === 'string' && typeof value.updated_at === 'string' && typeof value.skill_name === 'string' && typeof value.source_path === 'string' && isObject(value.frontmatter) && count(value.file_count) && count(value.byte_count) && typeof value.imported_at === 'string'
 }
 const one = (value: unknown): Skill => { if (!isSkill(value)) throw new Error('invalid_response'); return value }
+export type FolderImport = { items: Skill[]; updated: Skill[]; skipped: Array<{ path: string; code: string; message: string }> }
+const oneOrBatch = (value: unknown): Skill | FolderImport => isSkill(value) ? value : batch(value)  // P9: a folder without SKILL.md imports every skill inside
+const batch = (value: unknown): FolderImport => { if (!isObject(value) || !Array.isArray(value.skipped) || !value.skipped.every(item => isObject(item) && typeof item.path === 'string' && typeof item.code === 'string')) throw new Error('invalid_response'); return { items: many(value), updated: Array.isArray(value.updated) && value.updated.every(isSkill) ? value.updated : [], skipped: value.skipped as FolderImport['skipped'] } }
 const many = (value: unknown): Skill[] => { if (!isObject(value) || !Array.isArray(value.items) || !value.items.every(isSkill)) throw new Error('invalid_response'); return value.items }
 const text = (value: unknown): string => { if (!isObject(value) || typeof value.skill_md !== 'string') throw new Error('invalid_response'); return value.skill_md }
 
 // Fixed texts per contract §5: the backend never echoes the path or SKILL.md, and the UI never renders its message.
 const codeText: Record<string, string> = {
   path_not_found: 'Path does not exist or is not a directory.',
-  skill_invalid: 'Invalid SKILL.md frontmatter (name and description are required, and name must equal the directory name).',
+  skill_invalid: 'No valid SKILL.md found. Its frontmatter needs a name (lowercase letters, digits and single hyphens, at most 64) and a description (at most 1024 characters).',
   skill_too_large: 'The skill directory exceeds the size limit.',
   skill_exists: 'A skill with this name already exists.',
+  skill_download_failed: 'The repository could not be downloaded from GitHub. Check the address and the network.',
   version_conflict: 'Configuration has changed. Refresh and retry.',
 }
 function errorMessage(status: number, code: string): string {
@@ -82,7 +88,7 @@ export const skillsAPI = {
   list: () => request('', many),
   get: (id: string) => request(`/${encode(id)}`, one),
   content: (id: string) => request(`/${encode(id)}/content`, text),
-  add: (path: string) => request('', one, 'POST', { path }),
+  add: (path: string) => request('', oneOrBatch, 'POST', { path }),
   reimport: (id: string, version: number) => request(`/${encode(id)}/reimport`, one, 'POST', { expected_version: version }),
   enabled: (id: string, version: number, enabled: boolean) => request(`/${encode(id)}/enabled`, one, 'PUT', { expected_version: version, enabled }),
   remove: (id: string, version: number) => request(`/${encode(id)}?expected_version=${version}`, () => undefined, 'DELETE'),

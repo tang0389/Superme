@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { LoaderCircle, RefreshCw, Trash2 } from 'lucide-react'
-import { Modal } from '../components'
+import { Modal, ResourceIcon } from '../components'
 import { SkillError, formatBytes, skillKeys, skillStatus, skillsAPI, useSkillMutation, type Skill } from '../api/skills'
 import { displayError } from '../api/mcp'
 
@@ -10,7 +10,7 @@ export function SkillRow({ skill, onOpen, stale }: { skill: Skill; onOpen: () =>
   const toggle = useSkillMutation(skill.id, (enabled: boolean) => skillsAPI.enabled(skill.id, skill.version, enabled))
   const uncertain = toggle.error instanceof SkillError && toggle.error.uncertain
   // A skill has nothing to test, so the switch is operable whenever the list is current.
-  return <div className="mcp-row-wrap"><div className="resource-row"><span className="resource-icon"><span className="mcp-monogram">S</span></span><button type="button" className="resource-name" aria-label={skill.name} onClick={onOpen}><span>{skill.name}</span><small>{skillStatus(skill)}</small></button><button type="button" role="switch" aria-checked={skill.enabled} aria-label={`Enable ${skill.name}`} disabled={toggle.isPending || stale || uncertain} className={`switch ${skill.enabled ? 'checked' : ''}`} onClick={() => toggle.mutate(!skill.enabled)}><span /></button></div>{toggle.isPending && <p className="row-help" role="status">Saving switch…</p>}{toggle.isError && <div className="row-error"><p role="alert">{displayError(toggle.error)}</p>{uncertain && <button type="button" className="text-button" onClick={() => { toggle.reset(); void client.invalidateQueries({ queryKey: skillKeys.all }) }}>Refresh skill state</button>}</div>}</div>
+  return <div className="mcp-row-wrap"><div className="resource-row"><ResourceIcon name={skill.name} icon={skill.icon} /><button type="button" className="resource-name" aria-label={skill.name} onClick={onOpen}><span>{skill.name}</span><small>{skillStatus(skill)}</small></button><button type="button" role="switch" aria-checked={skill.enabled} aria-label={`Enable ${skill.name}`} disabled={toggle.isPending || stale || uncertain} className={`switch ${skill.enabled ? 'checked' : ''}`} onClick={() => toggle.mutate(!skill.enabled)}><span /></button></div>{toggle.isPending && <p className="row-help" role="status">Saving switch…</p>}{toggle.isError && <div className="row-error"><p role="alert">{displayError(toggle.error)}</p>{uncertain && <button type="button" className="text-button" onClick={() => { toggle.reset(); void client.invalidateQueries({ queryKey: skillKeys.all }) }}>Refresh skill state</button>}</div>}</div>
 }
 
 export default function SkillDetail({ id, onDeleted }: { id: string; onDeleted: () => void }) {

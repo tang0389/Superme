@@ -3,13 +3,13 @@ import { expect, vi } from 'vitest'
 import { onboarding } from './contract-helpers'
 import { failure, reply, type Recorded } from './p2a-mcp-fixture'
 
-export type Client = { name: string; version: string | null; first_seen: string; last_seen: string; calls: number; enabled: boolean }
+export type Client = { name: string; version: string | null; first_seen: string; last_seen: string; calls: number; enabled: boolean; online: boolean }
 export const clientsRoot = '/backend/api/v1/clients'
 export const onboardingRoot = '/backend/api/v1/onboarding'
 const SENTINEL = 'trace-7a8b9c0d'
 const unauthorized = () => failure(401, 'unauthorized', `Access token is required. ${SENTINEL}`)
 export function dto(overrides: Partial<Client> = {}): Client {
-  return { name: 'Claude Code', version: '2.1.0', first_seen: '2026-10-28T08:00:00+00:00', last_seen: '2026-10-28T09:30:00+00:00', calls: 12, enabled: true, ...overrides }
+  return { name: 'Claude Code', version: '2.1.0', first_seen: '2026-10-28T08:00:00+00:00', last_seen: '2026-10-28T09:30:00+00:00', calls: 12, enabled: true, online: true, ...overrides }
 }
 let contractViolations: unknown[] = []
 export function expectNoContractViolations() {

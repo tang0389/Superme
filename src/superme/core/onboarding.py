@@ -62,19 +62,43 @@ async function readEvents(response) {
   }
   if (buffer.trim()) flush(buffer);
 }
-async function forward(message) {
+let opening = null;  // the client's own initialize, replayed when the hub has lost the session
+async function post(message) {
   const headers = { "content-type": "application/json", accept: "application/json, text/event-stream", ...auth };
   if (protocolVersion) headers["mcp-protocol-version"] = protocolVersion;
   if (sessionId) headers["mcp-session-id"] = sessionId;
+  const response = await fetch(url, { method: "POST", headers, body: JSON.stringify(message) });
+  // Only a successful reply establishes a session: a refused opening request names a session the hub already discarded.
+  const issued = response.headers.get("mcp-session-id");
+  if (issued && response.ok) sessionId = issued;
+  return response;
+}
+// A restarted hub, or one that closed a session idle for 30 minutes, answers 404: shake hands again with the client's own
+// initialize (its reply is not passed on), so the request can be sent once more and the client never sees the gap.
+async function reopen() {
+  sessionId = null;
+  const response = await post(opening);
+  await response.arrayBuffer().catch(() => {});
+  if (!response.ok || !sessionId) return false;
+  await (await post({ jsonrpc: "2.0", method: "notifications/initialized" })).arrayBuffer().catch(() => {});
+  return true;
+}
+async function forward(message) {
+  // An initialize always opens a new session (clients may probe with another request first).
+  const initialize = !Array.isArray(message) && Boolean(message) && message.method === "initialize";
+  if (initialize) { sessionId = null; protocolVersion = null; opening = message; }
   let response;
   try {
-    response = await fetch(url, { method: "POST", headers, body: JSON.stringify(message) });
+    response = await post(message);
+    if (response.status === 404 && sessionId && opening && !initialize) {
+      await response.arrayBuffer().catch(() => {});
+      if (await reopen()) response = await post(message);
+    }
   } catch {
     if (isRequest(message)) fail(message, "Superme is not reachable.");
     return;
   }
-  const issued = response.headers.get("mcp-session-id");
-  if (issued) sessionId = issued;
+  if (response.status === 404) sessionId = null;  // the session is gone; the client's next initialize opens a new one
   if (response.status === 202 || response.status === 204) return;
   if (!response.ok) {
     if (isRequest(message)) fail(message, "Superme returned HTTP " + response.status + ".");

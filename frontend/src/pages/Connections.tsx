@@ -98,6 +98,7 @@ function ClientRow({ client }: { client: Client }) {
   return <div className="mcp-row-wrap"><div className="client-row">
     <span className="client-icon"><Plug size={21} strokeWidth={1.5} /></span>
     <div className="client-name"><h3>{client.name}</h3><p>{client.version ?? 'Unknown version'} · Last connected {new Date(client.last_seen).toLocaleString()} · Calls: {client.calls}</p></div>
+    <span className="client-presence" title="Online: a request in the last 30 minutes and the session is still open"><span className={`health-dot ${client.online ? 'connected' : 'offline'}`} />{client.online ? 'Online' : 'Offline'}</span>
     {confirming ? <div className="editor-actions"><button type="button" className="button compact" disabled={busy} onClick={() => setConfirming(false)}>Cancel</button><button type="button" className="button compact danger" aria-label={`Confirm forget ${client.name}`} disabled={busy || uncertain} onClick={() => removal.mutate()}>{removal.isPending ? <LoaderCircle size={13} className="spin" /> : <Trash2 size={13} />}Confirm forget</button></div> : <button type="button" className="button compact" aria-label={`Forget ${client.name}`} disabled={busy} onClick={() => { removal.reset(); setConfirming(true) }}><Trash2 size={13} />Forget</button>}
     <button type="button" role="switch" aria-checked={client.enabled} aria-label={`Enable ${client.name}`} disabled={busy || uncertain} className={`switch ${client.enabled ? 'checked' : ''}`} onClick={() => toggle.mutate(!client.enabled)}><span /></button>
   </div>

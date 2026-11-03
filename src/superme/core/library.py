@@ -421,7 +421,8 @@ class Library:
                 raise validation_error()
             start, stop = _section(lines, _text(anchor, MAX_DESCRIPTION))
         else:
-            if start_line is not None and (type(start_line) is not int or start_line < 1):
+            # P9 (user feedback 2026-11-02): past the last line is an error, as a page past the last PDF page already is.
+            if start_line is not None and (type(start_line) is not int or not 1 <= start_line <= len(lines)):
                 raise validation_error()
             start, stop = (start_line or 1) - 1, len(lines)
         body, end = _lines(lines, min(start, len(lines)), stop)

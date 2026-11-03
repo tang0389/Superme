@@ -51,11 +51,12 @@ def client(app_factory, data_dir):
         yield active
 
 @asynccontextmanager
-async def serve(app):
+async def serve(app, port=0):
     import uvicorn
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
-        sock.bind(('127.0.0.1', 0))
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)  # P9: a restarted hub listens on the same port again
+        sock.bind(('127.0.0.1', port))
         sock.listen(128)
     except OSError:
         sock.close()

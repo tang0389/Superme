@@ -5,7 +5,7 @@ import re
 from uuid import UUID
 
 BASE = '/api/v1/mcp/servers'
-FIELDS = {'id','type','name','description','enabled','capabilities','credential_ref',
+FIELDS = {'id','type','name','description','enabled','capabilities','credential_ref','icon',
           'version','status','created_at','updated_at','config','tested','last_test_at',
           'last_error','tools'}
 TOOL_FIELDS = {'name','gateway_name','description','input_schema','output_schema','selected'}
@@ -95,4 +95,4 @@ def gateway_name(item, raw='echo'):
 
 async def gateway_tools(client):
     """Upstream tools only; the hub's two fixed memory tools (P5) are excluded."""
-    return [tool for tool in await client.list_tools() if tool.name not in {'memory_remember', 'memory_recall', 'library_browse', 'library_read', 'library_search'}]
+    return [tool for tool in await client.list_tools() if tool.name not in {'memory_remember', 'memory_recall', 'library_browse', 'library_read', 'library_search', 'skill_list', 'skill_read'}]

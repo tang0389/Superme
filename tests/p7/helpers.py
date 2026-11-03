@@ -13,10 +13,10 @@ ONBOARDING = '/api/v1/onboarding'
 MEMORY = '/api/v1/memory/entries'
 SKILLS = '/api/v1/skills'
 MCP_URL = 'http://127.0.0.1:8766/mcp'  # contract §1: http://<settings.host>:<port>/mcp with the default settings.yaml (127.0.0.1, 8766)
-TOOLS = {'memory_remember', 'memory_recall', 'library_browse', 'library_read', 'library_search'}
+TOOLS = {'memory_remember', 'memory_recall', 'library_browse', 'library_read', 'library_search', 'skill_list', 'skill_read'}  # P9 adds the skill tools
 DISABLED = 'Client is disabled in Superme.'
 PROBE = 'p7-probe'
-CLIENT_FIELDS = {'name', 'version', 'first_seen', 'last_seen', 'calls', 'enabled'}
+CLIENT_FIELDS = {'name', 'version', 'first_seen', 'last_seen', 'calls', 'enabled', 'online'}  # P9 adds online
 ONBOARDING_FIELDS = {'mcp_url', 'version', 'node_required', 'skills', 'snippets'}
 SNIPPETS = {'codex_toml', 'codex_command', 'claude_code_command', 'claude_code_mcp_json', 'generic_http'}  # P9 adds generic_http
 MANIFEST_FIELDS = {'manifest_version', 'name', 'version', 'description', 'author', 'server', 'compatibility', 'display_name', 'icon'}  # P9 adds the icon
@@ -53,7 +53,7 @@ def record(value):
     assert set(value) == CLIENT_FIELDS, value
     assert isinstance(value['name'], str) and 0 < len(value['name']) <= 64 and value['name'].isprintable(), value['name']
     assert value['version'] is None or (isinstance(value['version'], str) and len(value['version']) <= 32), value['version']
-    assert type(value['calls']) is int and value['calls'] >= 0 and type(value['enabled']) is bool
+    assert type(value['calls']) is int and value['calls'] >= 0 and type(value['enabled']) is bool and type(value['online']) is bool
     assert moment(value['first_seen']) <= moment(value['last_seen'])
     return value
 

@@ -2,18 +2,23 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import shutil
 import threading
 from uuid import uuid4
+import zipfile
 
+import httpx2
 import yaml
 from sqlalchemy import delete, select, update
 
+from . import icons
 from .errors import HubError, validation_error
+from .library import _lines
 from .mcp_manager import conflict
 from .registry import _id, _now, _version
 from .store import resources, skills
@@ -22,6 +27,13 @@ MAX_SKILL_MD = 262144
 MAX_FILES = 2000
 MAX_BYTES = 64 * 1024 * 1024
 MAX_FRONTMATTER = 16384
+READ_MAX = 2 * 1024 * 1024  # P9 skill_read: one file
+MAX_BATCH = 200  # P9 folder import
+_NOT_SKILLS = {"node_modules", "__pycache__"}
+# P9 (user 2026-11-03): "owner/repo" or a github.com address, optionally /tree/<ref>/<folder>, is downloaded into
+# <data>/skill-sources/ and imported from there; nothing is installed into any agent.
+_GITHUB_SOURCE = re.compile(r"(?:https?://github\.com/)?([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9_.-]{1,100}?)(?:\.git)?(?:/tree/([^/\s]+)(?:/(\S*?))?)?/?")
+MAX_ARCHIVE = 64 * 1024 * 1024
 _NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 _FRONTMATTER = re.compile(r"\A---\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.S)
 _SKILL_COLUMNS = ("skill_name", "source_path", "frontmatter", "file_count", "byte_count", "imported_at")
@@ -35,12 +47,16 @@ def path_not_found() -> HubError:
     return HubError("path_not_found", "Path is not an existing directory.", 422)
 
 
+def download_failed() -> HubError:
+    return HubError("skill_download_failed", "The repository could not be downloaded from GitHub.", 502)
+
+
 def too_large() -> HubError:
     return HubError("skill_too_large", "Skill directory exceeds the size limits.", 422)
 
 
 def skill_dto(resource: dict, skill: dict) -> dict:
-    return dict(resource, status="ready" if resource["enabled"] else "stopped",
+    return dict(resource, status="ready" if resource["enabled"] else "stopped", icon=skill.get("icon"), collection=skill.get("collection"),
                 **{key: skill[key] for key in _SKILL_COLUMNS})
 
 
@@ -72,7 +88,7 @@ def parse_header(text: str) -> dict:
 def source_directory(value) -> Path:
     if not isinstance(value, str) or "\x00" in value or not value.strip() or len(value) > 4096:
         raise validation_error()
-    path = Path(value)
+    path = Path(value.strip()).expanduser()
     if not path.is_absolute():
         raise path_not_found()
     path = Path(os.path.normpath(path))
@@ -82,7 +98,8 @@ def source_directory(value) -> Path:
 
 
 def read_header(source: Path) -> tuple[str, dict, str]:
-    """Validate SKILL.md of a skill directory; the name must equal the directory name."""
+    """Validate SKILL.md of a skill directory. The copy is named after the header (P9, user 2026-11-03:
+    a folder such as `my-skill-folder` holding `name: my-skill` is accepted)."""
     skill_md = source / "SKILL.md"
     try:
         if not skill_md.is_file():
@@ -93,8 +110,6 @@ def read_header(source: Path) -> tuple[str, dict, str]:
     except (OSError, UnicodeDecodeError):
         raise invalid() from None
     header = parse_header(text)
-    if header["name"] != source.name:
-        raise invalid()
     return header["name"], header, text
 
 
@@ -194,8 +209,94 @@ class SkillManager:
             raise HubError("skill_copy_failed", "Skill files could not be copied.", 500) from None
         return name, header, len(files), total
 
+    def _download(self, owner: str, repo: str, ref: str | None, folder: str | None) -> Path:
+        """Fetch a GitHub repository archive into <data>/skill-sources/<owner>-<repo>, replacing an earlier download."""
+        if folder and any(part in {"", ".", ".."} for part in folder.split("/")):
+            raise validation_error()
+        target = self.runtime.paths.data / "skill-sources" / f"{owner}-{repo}".lower()
+        staging = target.with_name(f"{target.name}.new-{uuid4().hex}")
+        staging.mkdir(parents=True)
+        try:
+            buffer = io.BytesIO()
+            with httpx2.Client(timeout=60, follow_redirects=True, max_redirects=5) as client:
+                with client.stream("GET", f"https://github.com/{owner}/{repo}/archive/{ref or 'HEAD'}.zip") as response:
+                    if response.status_code != 200:
+                        raise download_failed()
+                    for chunk in response.iter_bytes():
+                        buffer.write(chunk)
+                        if buffer.tell() > MAX_ARCHIVE:
+                            raise too_large()
+            with zipfile.ZipFile(buffer) as archive:
+                members = [member for member in archive.infolist() if not member.is_dir()]
+                if len(members) > 5 * MAX_FILES or sum(member.file_size for member in members) > 4 * MAX_BYTES:
+                    raise too_large()
+                for member in members:
+                    parts = PurePosixPath(member.filename).parts[1:]  # GitHub wraps everything in <repo>-<ref>/
+                    if not parts or any(part in {"", ".", ".."} for part in parts) or (member.external_attr >> 16) & 0o170000 == 0o120000:
+                        continue  # no escapes, no links
+                    destination = staging.joinpath(*parts)
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    with archive.open(member) as source, open(destination, "wb") as copy:
+                        shutil.copyfileobj(source, copy)
+        except HubError:
+            shutil.rmtree(staging, ignore_errors=True)
+            raise
+        except Exception:
+            shutil.rmtree(staging, ignore_errors=True)
+            raise download_failed() from None
+        previous = target.with_name(f"{target.name}.old-{uuid4().hex}")
+        with self._swap:
+            if target.exists():
+                os.rename(target, previous)
+            os.rename(staging, target)
+        shutil.rmtree(previous, ignore_errors=True)
+        return target.joinpath(*folder.split("/")) if folder else target
+
+    def _same_source(self, folder: Path) -> dict | None:
+        with self.store.transaction() as connection:
+            row = connection.execute(select(resources.c.id, resources.c.version).join(skills)
+                                     .where(skills.c.source_path == str(folder))).mappings().first()
+        return dict(row) if row else None
+
     def create(self, path) -> dict:
+        """P9 (user 2026-11-03): a folder holding a SKILL.md is one skill; any other folder imports every skill
+        found inside it (at most four levels down, hidden folders skipped), updates the ones already imported
+        from the same place, and reports the ones it skipped. A GitHub address is downloaded first."""
+        text = path.strip() if isinstance(path, str) else ""
+        match = _GITHUB_SOURCE.fullmatch(text) if not text.startswith(("/", "~", ".")) else None
+        if match:
+            path = str(self._download(*match.groups()))
         source = source_directory(path)
+        collection = f"{match.group(1)}/{match.group(2)}" if match else source.name  # P9: one group in the list per batch
+        if (source / "SKILL.md").exists():
+            return self._create_one(source)
+        found: list[Path] = []
+        for current, directories, names in os.walk(source):
+            if "SKILL.md" in names:
+                found.append(Path(current))
+                directories[:] = []  # skills do not nest
+                continue
+            depth = len(Path(current).relative_to(source).parts)
+            directories[:] = sorted(name for name in directories if not name.startswith(".") and name not in _NOT_SKILLS) if depth < 4 else []
+            if len(found) >= MAX_BATCH:
+                break
+        if not found:
+            raise invalid()
+        items, updated, skipped = [], [], []
+        for folder in found[:MAX_BATCH]:
+            try:
+                try:
+                    items.append(self._create_one(folder, collection))
+                except HubError as exc:
+                    existing = self._same_source(folder) if exc.code == "skill_exists" else None
+                    if existing is None:
+                        raise
+                    updated.append(self.reimport(existing["id"], existing["version"], collection))  # imported from here before: refresh it
+            except HubError as exc:
+                skipped.append({"path": folder.relative_to(source).as_posix(), "code": exc.code, "message": exc.message})
+        return {"items": items, "updated": updated, "skipped": skipped}
+
+    def _create_one(self, source: Path, collection: str | None = None) -> dict:
         name, header, _ = read_header(source)
         with self.store.transaction() as connection:
             if self._taken(connection, name):
@@ -207,7 +308,8 @@ class SkillManager:
         resource = {"id": resource_id, "type": "skill", "name": name, "description": header["description"][:500],
                     "enabled": False, "capabilities": [], "credential_ref": None, "version": 1,
                     "status": "unconfigured", "created_at": now, "updated_at": now}
-        skill = {"resource_id": resource_id, "skill_name": name, "source_path": str(source), "frontmatter": header,
+        icon = icons.skill_icon(source, name)
+        skill = {"resource_id": resource_id, "skill_name": name, "source_path": str(source), "frontmatter": header, "icon": icon, "collection": collection,
                  "file_count": count, "byte_count": total, "imported_at": now}
         try:
             with self.store.transaction(write=True) as connection:
@@ -220,7 +322,7 @@ class SkillManager:
             raise
         return skill_dto(resource, skill)
 
-    def reimport(self, resource_id: str, expected_version: int) -> dict:
+    def reimport(self, resource_id: str, expected_version: int, collection: str | None = None) -> dict:
         _version(expected_version)
         resource_id = _id(resource_id)
         with self.store.transaction() as connection:
@@ -235,7 +337,8 @@ class SkillManager:
         attempt = uuid4().hex
         staging, previous = self._directory(resource_id, ".new-" + attempt), self._directory(resource_id, ".old-" + attempt)
         name, header, count, total = self._stage(source, staging)
-        changes = {"frontmatter": header, "file_count": count, "byte_count": total, "imported_at": _now()}
+        changes = {"frontmatter": header, "file_count": count, "byte_count": total, "imported_at": _now(), "icon": icons.skill_icon(source, name),
+                   **({"collection": collection} if collection else {})}
         try:
             with self._swap:
                 with self.store.transaction(write=True) as connection:
@@ -288,3 +391,43 @@ class SkillManager:
         except (OSError, UnicodeDecodeError):
             raise HubError("not_found", "Skill files were not found.", 404) from None
         return {"skill_md": text}
+
+    # ----- P9 gateway tools: skill_list / skill_read over the enabled copies (read-only, nothing is run) -----
+
+    def tool_list(self) -> dict:
+        return {"skills": [{"name": item["skill_name"], "description": item["frontmatter"].get("description", "")}
+                           for item in self.list() if item["enabled"]]}
+
+    def tool_read(self, name, path=None, start_line=None) -> dict:
+        if not isinstance(name, str) or not (path is None or isinstance(path, str)):
+            raise validation_error()
+        item = next((item for item in self.list() if item["enabled"] and item["skill_name"] == name), None)
+        if item is None:
+            raise HubError("not_found", "Skill was not found.", 404)
+        root = (self._directory(item["id"]) / name).resolve()
+        target = (root / (path or "SKILL.md")).resolve()
+        if root not in target.parents or not target.is_file():
+            raise HubError("not_found", "Skill file was not found.", 404)
+        try:
+            if target.stat().st_size > READ_MAX:
+                raise ValueError
+            text = target.read_text(encoding="utf-8")
+        except (OSError, ValueError):  # UnicodeDecodeError is a ValueError
+            raise HubError("skill_file_unreadable", "Skill file is not UTF-8 text of at most 2 MiB.", 422) from None
+        lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+        if len(lines) > 1 and lines[-1] == "":
+            lines.pop()
+        if start_line is not None and (type(start_line) is not int or not 1 <= start_line <= len(lines)):
+            raise validation_error()
+        start = (start_line or 1) - 1
+        body, end = _lines(lines, start, len(lines))
+        relative = target.relative_to(root).as_posix()
+        result = {"name": name, "path": relative, "total_lines": len(lines), "start_line": start + 1, "end_line": end,
+                  "text": body, "next_start_line": end + 1 if end < len(lines) else None}
+        if relative == "SKILL.md":
+            # P9 (user 2026-11-03): where the skill's copy is on this computer, so an agent that can run
+            # commands runs the skill's scripts from there; the path stays the same across re-imports.
+            result["directory"] = str(root)
+            result["files"] = sorted(file.relative_to(root).as_posix() for file in root.rglob("*")
+                                     if file.is_file() and file != target)[:MAX_FILES]
+        return result

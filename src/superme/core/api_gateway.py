@@ -341,8 +341,9 @@ class APIGateway:
             raise validation_error()
         if endpoint["sample"] is None:
             raise HubError("sample_required", "Endpoint has no sample request to test with.", 422)
+        started = time.monotonic()
         try:
-            status, _, _ = await self._invoke(snapshot, endpoint, endpoint["sample"], TEST_TIMEOUT)
+            status, _, body = await self._invoke(snapshot, endpoint, endpoint["sample"], TEST_TIMEOUT)
         except HubError as exc:
             if exc.code in {"not_ready", "validation_error"}:
                 raise
@@ -350,7 +351,18 @@ class APIGateway:
         else:
             error = None if 200 <= status < 300 else HubError("upstream_status", f"Upstream returned HTTP {status}.", 502)
         if error is None:
-            return await asyncio.to_thread(self._finish_test, snapshot, None)
+            # P9 (user 2026-11-03): the UI shows what the endpoint answered, next to its Test button.
+            elapsed = round((time.monotonic() - started) * 1000)
+            preview = await asyncio.to_thread(lambda: body if isinstance(body, str) else json.dumps(body, ensure_ascii=False))
+            try:
+                secret = await self._secret(snapshot)
+            except HubError:
+                secret = None
+            if secret:  # an upstream that echoes the request must not show the key in the UI
+                preview = preview.replace(secret, "[credential]")
+            dto = await asyncio.to_thread(self._finish_test, snapshot, None)
+            return dict(dto, test_result={"endpoint": endpoint_name, "status": status, "duration_ms": elapsed,
+                                          "body": preview[:4096], "truncated": len(preview) > 4096})
         await asyncio.to_thread(self._finish_test, snapshot, error)
         raise error
 

@@ -56,7 +56,7 @@ def start(data_dir):
 @pytest.fixture
 def populated(start, sandbox):
     """One memory, one imported skill, one library folder on a running backend; yields (client, listings, stop)."""
-    source = sandbox / 'sources/p9-skill'
+    source = sandbox / 'sources/p9-skill-folder'  # P9: the folder name may differ from the header name
     (source / 'references').mkdir(parents=True)
     (source / 'SKILL.md').write_text(f'---\nname: p9-skill\ndescription: P9 fixture skill\n---\n# p9-skill\n\n{BODY}\n')
     (source / 'references/notes.md').write_text('# notes\n')

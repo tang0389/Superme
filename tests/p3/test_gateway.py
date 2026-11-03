@@ -31,7 +31,7 @@ async def test_list_tools_exposes_enabled_endpoints_of_enabled_tested_connection
         tools = {tool.name:tool for tool in await gateway_tools(gateway)}
         emb, models = tools[gateway_name(item, 'emb')], tools[gateway_name(item, 'models')]
         assert set(tools) == {emb.name, models.name}
-        assert emb.description == 'Embed text' and emb.input_schema == SCHEMA
+        assert emb.description.startswith('Embed text\nExample arguments: {') and emb.input_schema == SCHEMA  # P9: the sample is shown as an example
         assert models.description == 'GET /v1/models' and models.input_schema == {'type':'object'}
         twin = ready(client, provider, [endpoint('emb','/v1/embeddings',sample=SAMPLE)], name=item['name'])
         assert twin['name'] == item['name'] and gateway_name(twin, 'emb') != emb.name

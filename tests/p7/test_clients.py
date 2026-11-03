@@ -1,4 +1,4 @@
-"""Frozen client-identification acceptance: handshake registration, per-client switch, forget, encoded names, restart."""
+"""Frozen client-identification acceptance: registration on tool listing or call (P9: not at the handshake), per-client switch, forget, encoded names, restart."""
 from __future__ import annotations
 
 import sqlite3
@@ -12,10 +12,10 @@ NOTE = {'title': 'Disabled probe note', 'approach': 'must never be stored', 'sco
 async def test_handshake_registers_name_and_version_and_tool_calls_count(client):
     assert clients(client) == {}
     async with agent(client) as gateway:
-        on_handshake = clients(client)  # contract §2: initialize alone registers; asserted last so the rest still runs
+        on_handshake = clients(client)  # P9: a handshake alone registers nothing; asserted last so the rest still runs
         assert {tool.name for tool in await gateway.list_tools()} == TOOLS
         first = clients(client)[PROBE]
-        assert first['version'] == '9.9' and first['calls'] == 0 and first['enabled'] is True
+        assert first['version'] == '9.9' and first['calls'] == 0 and first['enabled'] is True and first['online'] is True
         for n in range(1, 4):
             await gateway.call_tool('memory_recall', {'scope': 'probe'})
             item = clients(client)[PROBE]
@@ -27,7 +27,7 @@ async def test_handshake_registers_name_and_version_and_tool_calls_count(client)
     seen = clients(client)
     assert seen[PROBE]['version'] == '10.0' and seen[PROBE]['calls'] == 4 and seen[PROBE]['first_seen'] == first['first_seen']
     assert moment(seen[PROBE]['last_seen']) >= moment(item['last_seen']) and seen[PROBE]['enabled'] is True
-    assert set(on_handshake) == {PROBE} and set(seen) == {PROBE, 'second-probe'} and seen['second-probe']['calls'] == 0
+    assert on_handshake == {} and set(seen) == {PROBE}  # 'second-probe' only shook hands
 
 async def test_unprintable_names_record_unknown_and_long_values_truncate(client, subtests):
     cases = [('empty-name', '', '1.0', 'unknown', '1.0'), ('control-chars', '\x00\x01\x7f', '1.0', 'unknown', '1.0'),
@@ -79,7 +79,6 @@ async def test_encoded_names_unknown_names_and_strict_payloads(client, subtests)
     name = 'Probe Client/v2'
     assert path_of(name) == f'{CLIENTS}/Probe%20Client%2Fv2'
     async with agent(client, name) as gateway:
-        on_handshake = client.put(f'{path_of(name)}/enabled', json={'enabled': False})  # contract §2: registered at initialize; asserted last
         await gateway.list_tools()
     assert enabled(client, name, False)['name'] == name and clients(client)[name]['enabled'] is False
     error(client.put(f'{CLIENTS}/absent-client/enabled', json={'enabled': True}), 404)
@@ -93,21 +92,21 @@ async def test_encoded_names_unknown_names_and_strict_payloads(client, subtests)
     forget(client, name)
     assert clients(client) == {}
     error(client.put(f'{path_of(name)}/enabled', json={'enabled': True}), 404)
-    assert on_handshake.status_code == 200, on_handshake.text
 
 async def test_restart_restores_clients_and_generic_resources_exclude_them(app_factory, data_dir):
     with TestClient(app_factory(data_dir), base_url='http://localhost') as active:
         async with agent(active, 'RESTART_SENTINEL_A') as gateway:
             await gateway.call_tool('memory_recall', {'scope': 'probe'})
         async with agent(active, 'RESTART_SENTINEL_B', '3.1') as gateway:
-            on_handshake = clients(active)  # contract §2: registered at initialize; asserted last
             await gateway.list_tools()
         enabled(active, 'RESTART_SENTINEL_B', False)
         before = clients(active)
         assert set(before) == {'RESTART_SENTINEL_A', 'RESTART_SENTINEL_B'}
         assert active.get('/api/v1/resources').json() == {'items': []}
     with TestClient(app_factory(data_dir), base_url='http://localhost') as active:
-        assert clients(active) == before and active.get('/ready').json()['schema_version'] == 7
+        # P9: presence lives in memory, so after a restart every client is offline until it makes a request
+        assert clients(active) == {name: {**item, 'online': False} for name, item in before.items()}
+        assert active.get('/ready').json()['schema_version'] == 10
         async with agent(active, 'RESTART_SENTINEL_B') as gateway:
             assert await gateway.list_tools() == []
         async with agent(active, 'RESTART_SENTINEL_A') as gateway:
@@ -117,5 +116,4 @@ async def test_restart_restores_clients_and_generic_resources_exclude_them(app_f
         assert after['RESTART_SENTINEL_B']['enabled'] is False and after['RESTART_SENTINEL_B']['first_seen'] == before['RESTART_SENTINEL_B']['first_seen']
         assert 'RESTART_SENTINEL' not in active.get('/api/v1/resources').text
     with sqlite3.connect(data_dir / 'state/superme.sqlite') as db:
-        assert db.execute('PRAGMA user_version').fetchone() == (7,) and db.execute('PRAGMA integrity_check').fetchone() == ('ok',)
-    assert 'RESTART_SENTINEL_B' in on_handshake
+        assert db.execute('PRAGMA user_version').fetchone() == (10,) and db.execute('PRAGMA integrity_check').fetchone() == ('ok',)

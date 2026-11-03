@@ -69,7 +69,6 @@ const at = (id: string) => `/folders/${encodeURIComponent(id)}`
 export const libraryAPI = {
   folders: () => request('/folders', json(folders)),
   add: (body: { path: string; name?: string; description?: string; excluded?: string[] }) => request('/folders', json(folder), 'POST', body),
-  edit: (id: string, body: { expected_version: number; name?: string; description?: string; excluded?: string[] }) => request(at(id), json(folder), 'PATCH', body),
   remove: (id: string, version: number) => request(`${at(id)}?expected_version=${version}`, async () => undefined, 'DELETE'),
   entries: (id: string, path = '', offset = 0) => request(`${at(id)}/entries${query({ path, offset: offset || undefined })}`, json(listing)),
   read: (id: string, path: string, options: { start_line?: number; anchor?: string; pages?: string } = {}) => request(`${at(id)}/read${query({ path, ...options })}`, json(read)),
