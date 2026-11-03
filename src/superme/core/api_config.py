@@ -68,7 +68,8 @@ def validate_headers(value) -> dict:
 
 def schema_from_sample(value, depth: int = 0) -> dict:
     """P9 (user 2026-11-03): an endpoint without an input schema gets one from its sample request, so agents
-    send arrays and objects as JSON instead of text. Top-level keys of the sample are required."""
+    send arrays and objects as JSON instead of text. Top-level keys of the sample are required. Nested objects are
+    only typed: their keys may be free names (Clef's questions), so the example in the description shows them."""
     if depth > 8:
         return {}
     if isinstance(value, bool):
@@ -82,8 +83,10 @@ def schema_from_sample(value, depth: int = 0) -> dict:
     if isinstance(value, list):
         return {"type": "array", **({"items": schema_from_sample(value[0], depth + 1)} if value else {})}
     if isinstance(value, dict):
-        schema = {"type": "object", "properties": {key: schema_from_sample(item, depth + 1) for key, item in value.items()}}
-        if depth == 0 and value:
+        if depth:
+            return {"type": "object"}
+        schema = {"type": "object", "properties": {key: schema_from_sample(item, 1) for key, item in value.items()}}
+        if value:
             schema["required"] = list(value)
         return schema
     return {}

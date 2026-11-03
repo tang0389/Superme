@@ -12,7 +12,7 @@ def test_endpoint_tool_takes_its_parameters_and_an_example_from_the_sample():
     tool = EndpointTool(None, {'id': 'connection'}, endpoint)
     assert tool.parameters == {'type': 'object', 'required': ['query', 'contexts', 'top_k'], 'properties': {
         'query': {'type': 'string'}, 'top_k': {'type': 'integer'},
-        'contexts': {'type': 'array', 'items': {'type': 'object', 'properties': {'text': {'type': 'string'}}}}}}
+        'contexts': {'type': 'array', 'items': {'type': 'object'}}}}  # nested keys may be free names
     assert 'Example arguments: {"query": "What is Superme?"' in tool.description
     own = EndpointTool(None, {'id': 'connection'}, {**endpoint, 'input_schema': {'type': 'object', 'properties': {}}})
     assert own.parameters == {'type': 'object', 'properties': {}}  # a schema the user wrote wins

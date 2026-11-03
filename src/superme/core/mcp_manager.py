@@ -66,7 +66,11 @@ def _slug(value: str, limit: int) -> str:
 
 
 def gateway_name(server_name: str, raw_name: str) -> str:
-    return (_slug(server_name, 24) or "mcp") + "_" + (_slug(raw_name, 30) or "tool")
+    """server_tool, at most 50 characters so a client prefix like mcp__superme__ stays within OpenAI's 64 (user
+    2026-11-03). The tool part keeps the original name whole when it fits, so names other tools' descriptions
+    and results mention still match; it takes whatever length the server part leaves."""
+    server = _slug(server_name, 24) or "mcp"
+    return server + "_" + (_slug(raw_name, 49 - len(server)) or "tool")
 
 
 def tool_identity(tool: dict) -> tuple:
