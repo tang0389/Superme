@@ -70,10 +70,16 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
-                // A full-screen window has its own Space: hiding just the window leaves that Space empty (a
-                // black screen). There, hide the app like Cmd+H; the Dock icon brings it back (user 2026-11-03).
+                // A full-screen window has its own Space: hiding the window there leaves that Space empty (a
+                // black screen) and hiding the app only switches away from it. Leave full screen first, then
+                // hide once the exit animation (about half a second) is over (user 2026-11-03).
                 if window.is_fullscreen().unwrap_or(false) {
-                    let _ = window.app_handle().hide();
+                    let _ = window.set_fullscreen(false);
+                    let window = window.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_millis(1000));
+                        let _ = window.hide();
+                    });
                 } else {
                     let _ = window.hide();
                 }
@@ -103,7 +109,6 @@ pub fn run() {
         .run(|app, event| {
             // Dock icon clicked while the window is hidden: bring it back.
             if let RunEvent::Reopen { .. } = event {
-                let _ = app.show(); // unhides the app if the close button hid it from full screen
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.show();
                     let _ = window.set_focus();
