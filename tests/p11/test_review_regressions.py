@@ -33,7 +33,7 @@ def test_an_unstorable_entity_name_is_dropped_and_extraction_goes_on(start, fake
     fake.extract.update({'kgodd': '{"entities": [{"name": "bad\\ud800name", "type": "tool"}, {"name": "Okname", "type": "tool"}], "relationships": []}'})
     with start() as active:
         create(active, title='kgold an older entry', approach=f'Still extracted. {BODY}', scope='graph')
-        create(active, title='kgodd odd model reply', approach=f'Reply has a lone surrogate. {BODY}', scope='graph')
+        create(active, title='kgodd odd model reply', approach=f'Reply has a lone surrogate next to Okname. {BODY}', scope='graph')  # P12: names must occur in the text
         cf = connect(active, 'cloudflare', CF_URL, CLOUDFLARE)
         turn_on(active, 'graph', (cf, 'llama'))
         value = settle(active, graph=2)['graph']
@@ -45,7 +45,7 @@ def test_extraction_reads_the_json_object_with_entities_even_after_other_json(st
     fake.extract.update({'kgthink': 'Draft {"entities": [{"name": "Draftname", "type": "tool"}]} {"step": 1} answer '
                                     '{"entities": [{"name": "Okname", "type": "tool"}], "relationships": []}'})
     with start() as active:
-        entry = create(active, title='kgthink a model that thinks out loud', approach=f'Reply has JSON before the answer. {BODY}', scope='graph')
+        entry = create(active, title='kgthink a model that thinks out loud', approach=f'Reply has JSON before the answer about Okname. {BODY}', scope='graph')  # P12: names must occur in the text
         cf = connect(active, 'cloudflare', CF_URL, CLOUDFLARE)
         turn_on(active, 'graph', (cf, 'llama'))
         value = settle(active, graph=1)['graph']

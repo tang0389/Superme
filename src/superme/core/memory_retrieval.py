@@ -25,30 +25,37 @@ from sqlalchemy.dialects.sqlite import insert as upsert
 
 from .errors import HubError, validation_error
 from .mcp_manager import conflict
-from .memory import _CJK, MemoryStore, capped, header, recall_arguments, typed
+from .memory import _CJK, SIMILAR, MemoryStore, capped, header, recall_arguments, same_scope, typed
+from .memory_rules import fuzzy_matches, generic, shingle_index
 from .registry import _version
 from .store import (memory_entities, memory_entries, memory_index_state, memory_mentions, memory_relationships,
                     memory_retrieval)
 
 LOG = logging.getLogger(__name__)
 LAYERS = ("semantic", "graph")
-RANKING = {"keyword_weight": 1.0, "semantic_weight": 0.6, "graph_weight": 0.3, "min_similarity": 0.35, "max_depth": 2,
-           "entity_threshold": 0.75, "duplicate_threshold": 0.85, "recency_weight": 0.3, "half_life_days": 90, "top_k": 5}
+# P12 defaults (user 2026-11-06): min_similarity is Mem0's per-lane semantic floor (0.1, mem0/memory/main.py) until the user
+# calibrates it on their own data; duplicate_threshold is memory-lancedb-pro's 0.7 on its score 1/(1 + cosine distance),
+# i.e. cosine >= 2 - 1/0.7 = 0.57 (smart-extractor.ts SIMILARITY_THRESHOLD, store.ts score).
+RANKING = {"keyword_weight": 1.0, "semantic_weight": 0.6, "graph_weight": 0.3, "min_similarity": 0.1, "max_depth": 2,
+           "entity_threshold": 0.75, "duplicate_threshold": 0.57, "recency_weight": 0.3, "half_life_days": 90, "top_k": 5}
 RANGES = {"keyword_weight": (0, 1), "semantic_weight": (0, 1), "graph_weight": (0, 1), "min_similarity": (0, 0.9), "max_depth": (1, 2),
           "entity_threshold": (0.5, 0.99), "duplicate_threshold": (0.5, 0.99), "recency_weight": (0, 1),
           "half_life_days": (7, 3650), "top_k": (1, 20)}
 INTEGERS = {"max_depth", "half_life_days", "top_k"}
-BATCH, CANDIDATES, RERANK, RRF_K, SIMILAR, SEEDS = 32, 50, 20, 60, 3, 5
+BATCH, CANDIDATES, RERANK, RRF_K, SEEDS = 32, 50, 20, 60, 5
 TEST_TIMEOUT, QUERY_TIMEOUT, KEYWORDS_TIMEOUT, INDEX_TIMEOUT, PAUSE, ATTEMPTS = 30.0, 10.0, 5.0, 60.0, 60.0, 3
 ENTITY_TYPES = ("tool", "library", "language", "project", "concept", "error", "method", "data", "other")
+NAMED_TYPES = frozenset({"tool", "library", "language", "project"})
 RELATIONSHIP_TYPES = ("uses", "fixes", "causes", "depends_on", "part_of", "alternative_to", "conflicts_with", "related_to")
-MAX_ENTITIES, MAX_ALIASES, MAX_RELATIONSHIPS, MAX_NAME, KNOWN, ALIASES_KEPT = 20, 5, 30, 80, 50, 20
+MAX_ENTITIES, MAX_ALIASES, MAX_RELATIONSHIPS, MAX_NAME, ALIASES_KEPT = 20, 5, 30, 80, 20
+KNOWN, KNOWN_SIMILARITY = 15, 0.6  # P12: Graphiti nominates at most 15 existing entities with cosine >= 0.6
 
 EXTRACT_PROMPT = (
     "You build a knowledge graph from one research or software-development experience note. Return only a JSON object: "
     '{"entities": [{"name": str, "type": str, "aliases": [str]}], "relationships": [{"source": str, "type": str, '
     '"target": str}]}. Entities are the specific tools, libraries, languages, projects, concepts, errors, methods or '
-    f"data sets the note names or clearly implies; at most {MAX_ENTITIES}. type is one of: {', '.join(ENTITY_TYPES)}. "
+    f"data sets the note explicitly names; at most {MAX_ENTITIES}. type is one of: {', '.join(ENTITY_TYPES)}. "
+    "Do not extract pronouns, abstract concepts, generic nouns or dates; when in doubt, do not extract. "
     f"aliases are other spellings of the same thing or its name in another language; at most {MAX_ALIASES}. When an "
     "entity is the same thing as one in KNOWN ENTITIES, use exactly that name. Relationships connect two of your "
     f"entity names; type is one of: {', '.join(RELATIONSHIP_TYPES)}; at most {MAX_RELATIONSHIPS}. No other text.")
@@ -201,12 +208,12 @@ def parse_graph(value) -> tuple[list[dict], list[tuple[str, str, str]]]:
     entities: list[dict] = []
     for item in data["entities"]:
         name = _name(item.get("name")) if isinstance(item, dict) else None
-        if name is None:
-            continue
+        kind = item.get("type") if item.get("type") in ENTITY_TYPES else "other"
+        if name is None or (generic(name) and kind not in NAMED_TYPES):  # P12: stop words (spaCy, GraphRAG), short numbers
+            continue  # (LightRAG); a typed tool / library / language / project such as Go or make is kept (user 2026-11-06)
         aliases = [alias for alias in map(_name, item.get("aliases") if isinstance(item.get("aliases"), list) else [])
-                   if alias is not None][:MAX_ALIASES]
-        entities.append({"name": name, "type": item.get("type") if item.get("type") in ENTITY_TYPES else "other",
-                         "aliases": aliases})
+                   if alias is not None and not generic(alias)][:MAX_ALIASES]
+        entities.append({"name": name, "type": kind, "aliases": aliases})
         if len(entities) == MAX_ENTITIES:
             break
     known = {norm(name) for entity in entities for name in (entity["name"], *entity["aliases"])}
@@ -591,11 +598,16 @@ class MemoryRetrieval:
         names: dict[str, str] = {}
         entities: dict[str, dict] = {}
         with self.store.transaction() as connection:
-            for row in connection.execute(select(memory_entities)).mappings():
+            rows = list(connection.execute(select(memory_entities)).mappings())
+            for row in rows:
                 entities[row["id"]] = {"name": row["name"], "type": row["type"], "aliases": list(row["aliases"])}
                 graph.add_node("entity:" + row["id"])
-                for name in (row["name"], *row["aliases"]):
-                    names.setdefault(norm(name), row["id"])
+                if not generic(row["name"]):  # P12: generic words never seed a search
+                    names.setdefault(norm(row["name"]), row["id"])
+            for row in rows:  # P12: an alias never takes over another entity's name as a search start
+                for alias in row["aliases"]:
+                    if not generic(alias):
+                        names.setdefault(norm(alias), row["id"])
             for entry_id, entity_id in connection.execute(select(memory_mentions.c.entry_id, memory_mentions.c.entity_id)):
                 graph.add_edge("entry:" + entry_id, "entity:" + entity_id, key="mentions")
             for row in connection.execute(select(memory_relationships)).mappings():
@@ -606,7 +618,7 @@ class MemoryRetrieval:
     def _seeds(self, query: str, keywords: list[str]) -> set[str]:
         text = norm(query)
         seeds = {entity_id for name, entity_id in self._names.items() if mentioned(name, text)}
-        seeds.update(self._names[norm(word)] for word in keywords if norm(word) in self._names)
+        seeds.update(self._names[norm(word)] for word in keywords if not generic(word) and norm(word) in self._names)
         return seeds
 
     def _graph_ranked(self, seeds: set[str], depth: int) -> list[tuple[str, float]]:
@@ -792,17 +804,17 @@ class MemoryRetrieval:
             await self._failed("entities", [], exc, started)
 
     def _known(self, row: dict, semantic: dict) -> list[str]:
-        """Existing entity names to offer the extraction model: vector neighbours first, then names in the text."""
-        names: list[str] = []
+        """Existing entity names to offer the extraction model (Graphiti: candidates are only nominated, the LLM decides):
+        names found in the text, then vector neighbours with cosine >= 0.6, at most 15."""
         with self._lock:
+            text = norm(entry_text(row))
+            names = [self._entities[item]["name"] for name, item in self._names.items() if mentioned(name, text)]
             if semantic["enabled"] and semantic["key"]:
                 entries = self._collection("entries", semantic["key"])
                 found = self._client().retrieve(entries, ids=[row["id"]], with_vectors=True) if entries else []
                 if found and found[0].vector:
-                    names += [self._entities[item]["name"] for item, _ in
-                              self._search("entities", semantic["key"], found[0].vector, KNOWN) if item in self._entities]
-            text = norm(entry_text(row))
-            names += [self._entities[item]["name"] for name, item in self._names.items() if mentioned(name, text)]
+                    names += [self._entities[item]["name"] for item, _ in self._search(
+                        "entities", semantic["key"], found[0].vector, KNOWN, KNOWN_SIMILARITY) if item in self._entities]
         return list(dict.fromkeys(names))[:KNOWN]
 
     async def _extract(self, config: dict, row: dict) -> None:
@@ -833,22 +845,32 @@ class MemoryRetrieval:
                 return False
             connection.execute(delete(memory_relationships).where(memory_relationships.c.entry_id == row["id"]))
             connection.execute(delete(memory_mentions).where(memory_mentions.c.entry_id == row["id"]))
-            known: dict[str, str] = {}
+            # P12: an entity is kept only when its name or an alias occurs in the text (LangExtract's exact alignment);
+            # it merges by its exact name (LightRAG) or Graphiti's fuzzy name rule; aliases are search labels, not merge keys.
+            text = norm(entry_text(row))
+            exact: dict[str, str] = {}
             stored: dict[str, dict] = {}
             for item in connection.execute(select(memory_entities)).mappings():
                 stored[item["id"]] = dict(item, aliases=list(item["aliases"]))
-                for name in (item["name"], *item["aliases"]):
-                    known.setdefault(norm(name), item["id"])
+                exact.setdefault(norm(item["name"]), item["id"])
+            index = shingle_index({item_id: item["name"] for item_id, item in stored.items()})
             local: dict[str, str] = {}
             for entity in entities:
                 names = [entity["name"], *entity["aliases"]]
-                entity_id = next((known[norm(name)] for name in names if norm(name) in known), None)
+                if not any(mentioned(norm(name), text) for name in names):
+                    continue
+                entity_id = exact.get(norm(entity["name"]))
+                if entity_id is None:
+                    matches = fuzzy_matches(entity["name"], index)
+                    entity_id = max(matches, key=matches.get) if matches else None
                 if entity_id is None:
                     entity_id = str(uuid4())
                     aliases = list({norm(alias): alias for alias in entity["aliases"] if norm(alias) != norm(entity["name"])}.values())
                     connection.execute(insert(memory_entities).values(id=entity_id, name=entity["name"], type=entity["type"],
                                                                       aliases=aliases, embedded=False))
                     stored[entity_id] = {"name": entity["name"], "aliases": aliases}
+                    exact[norm(entity["name"])] = entity_id
+                    index.update(shingle_index({entity_id: entity["name"]}))
                 else:
                     current = stored[entity_id]
                     seen = {norm(name) for name in (current["name"], *current["aliases"])}
@@ -857,9 +879,9 @@ class MemoryRetrieval:
                         current["aliases"] = (current["aliases"] + list({norm(name): name for name in added}.values()))[:ALIASES_KEPT]
                         connection.execute(update(memory_entities).where(memory_entities.c.id == entity_id)
                                            .values(aliases=current["aliases"], embedded=False))
-                for name in names:
-                    known[norm(name)] = entity_id
-                    local[norm(name)] = entity_id
+                local[norm(entity["name"])] = entity_id  # a name wins over another entity's alias for relationships
+                for alias in entity["aliases"]:
+                    local.setdefault(norm(alias), entity_id)
                 connection.execute(upsert(memory_mentions).values(entry_id=row["id"], entity_id=entity_id)
                                    .on_conflict_do_nothing())
             for source, kind, target in relationships:
@@ -882,9 +904,9 @@ class MemoryRetrieval:
         except Exception:
             return None
 
-    def _near(self, key: str, vector: list[float], threshold: float) -> list[str]:
+    def _near(self, key: str, vector: list[float], threshold: float) -> list[tuple[str, float]]:
         with self._lock:
-            return [item for item, _ in self._search("entries", key, vector, SIMILAR, threshold)]
+            return self._search("entries", key, vector, SIMILAR, threshold)
 
     async def remember(self, arguments, client: str | None) -> dict:
         fields, allow_similar, early = await asyncio.to_thread(self.memory.remember_check, arguments)
@@ -895,7 +917,7 @@ class MemoryRetrieval:
         vector, near = None, []
         if semantic["enabled"]:
             vector = await self._query_vector(semantic, entry_text(fields))
-            if vector is not None and not allow_similar:
+            if vector is not None:  # P12: meaning candidates are shown even when the agent already decided to create
                 near = await asyncio.to_thread(self._near, semantic["key"], vector, config["ranking"]["duplicate_threshold"])
         result = await asyncio.to_thread(self.memory.remember, fields, allow_similar, client, near)
         if result["status"] == "created":
@@ -919,7 +941,10 @@ class MemoryRetrieval:
             entry.update(await asyncio.to_thread(self.entry_graph, entry["id"]))
             return entry
         found = await self._search_entries(recall_arguments(arguments))
-        return {"entries": capped([header(found["rows"][item]) for item in found["ordered"][:found["limit"]]]),
+        lanes = ("keyword", "semantic", "graph")
+        return {"entries": capped([dict(header(found["rows"][item]), matched=[lane for lane in lanes
+                                                                              if lane in found["lanes"].get(item, {})])
+                                   for item in found["ordered"][:found["limit"]]]),
                 "semantic": found["semantic"]}
 
     async def explain(self, payload) -> dict:
@@ -1001,7 +1026,8 @@ class MemoryRetrieval:
         missing = [item for lane, pairs in lanes.items() if lane != "keyword" for item, _ in pairs if item not in rows]
         for item, row in self.memory.rows(list(dict.fromkeys(missing))).items():
             if (not row["suppressed"] and (superseded is None or not row["superseded"])
-                    and (args["scope"] is None or row["scope"] == args["scope"]) and set(args["tags"]) <= set(row["tags"])):
+                    and (args["scope"] is None or same_scope(row["scope"], args["scope"]))
+                    and set(args["tags"]) <= set(row["tags"])):
                 rows[item] = row
         weights = {"keyword": ranking["keyword_weight"], "semantic": ranking["semantic_weight"], "graph": ranking["graph_weight"]}
         now = datetime.now(timezone.utc)

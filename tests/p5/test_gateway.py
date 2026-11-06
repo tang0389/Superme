@@ -34,7 +34,7 @@ async def test_remember_creates_with_client_info_header_and_full_entry(client):
     fields = remembered(0, tags=['agent', 'dup', 'agent'], verified=True)
     async with agent(client) as gateway:
         result = result_of(await gateway.call_tool('memory_remember', fields))
-    assert result['status'] == 'created' and 'entry' in result and set(result) <= {'status', 'entry', 'similar'}
+    assert result['status'] == 'created' and 'entry' in result and set(result) <= {'status', 'entry', 'similar', 'new_scope', 'known_scopes'}  # P12 scope hint
     head = header(result['entry'])
     assert head['title'] == fields['title'] and head['scope'] == 'fixture' and head['tags'] == ['agent', 'dup'] and head['verified'] is True and head['pinned'] is False
     item = get(client, head['id'])
@@ -58,15 +58,17 @@ async def test_remember_exists_suppressed_similar_and_allow_similar(client):
         assert suppressed['status'] == 'suppressed' and first['id'] not in json.dumps(suppressed) and first['title'] not in json.dumps(suppressed)
         assert listed(client) == [] and listed(client, suppressed='true') == [hidden]
         second = create(client, title='Deploy FastAPI behind nginx', approach=f'proxy {BODY}', scope='superme')
-        similar = result_of(await gateway.call_tool('memory_remember', remembered(2, title='Deploy FastAPI on macOS')))
+        # P12: near-identical titles only (Graphiti's fuzzy name rule); candidates carry reason and score
+        similar = result_of(await gateway.call_tool('memory_remember', remembered(2, title='Deploy FastAPI behind nginx!')))
         assert similar['status'] == 'similar' and 'entry' not in similar and ids(map(header, similar['similar'])) == [second['id']]
+        assert similar['similar'][0]['reason'] == 'title' and similar['similar'][0]['score'] == 1.0
         more = [create(client, title=f'Deploy FastAPI variant {n}', approach=f'variant {n} {BODY}', scope='superme') for n in range(4)]
-        similar = result_of(await gateway.call_tool('memory_remember', remembered(2, title='Deploy FastAPI on macOS')))
-        assert similar['status'] == 'similar' and len(similar['similar']) == 3 and set(ids(map(header, similar['similar']))) <= {second['id'], *ids(more)}
+        similar = result_of(await gateway.call_tool('memory_remember', remembered(2, title='Deploy FastAPI variant')))
+        assert similar['status'] == 'similar' and len(similar['similar']) == 4 and set(ids(map(header, similar['similar']))) == set(ids(more))
         assert first['id'] not in json.dumps(similar) and len(listed(client)) == 5
-        created = result_of(await gateway.call_tool('memory_remember', remembered(2, title='Deploy FastAPI on macOS', allow_similar=True)))
-        assert created['status'] == 'created' and header(created['entry'])['title'] == 'Deploy FastAPI on macOS' and len(listed(client)) == 6
-        again = result_of(await gateway.call_tool('memory_remember', remembered(2, title='Deploy FastAPI on macOS', allow_similar=True)))
+        created = result_of(await gateway.call_tool('memory_remember', remembered(2, title='Deploy FastAPI variant', allow_similar=True)))
+        assert created['status'] == 'created' and header(created['entry'])['title'] == 'Deploy FastAPI variant' and len(listed(client)) == 6
+        again = result_of(await gateway.call_tool('memory_remember', remembered(2, title='Deploy FastAPI variant', allow_similar=True)))
         assert again['status'] == 'exists' and len(listed(client)) == 6
         unrelated = result_of(await gateway.call_tool('memory_remember', remembered(3, title='Rotate database credentials quarterly')))
         assert unrelated['status'] == 'created' and len(listed(client)) == 7
@@ -111,7 +113,8 @@ async def test_recall_by_id_filters_limit_default_order_and_suppression(client, 
         assert len(by_scope) == 5 and [h['updated_at'] for h in by_scope] == sorted((h['updated_at'] for h in by_scope), reverse=True)
         assert len(await recall(gateway, scope='bulk', limit=1)) == 1 and len(await recall(gateway, tags=['bulk'], limit=6)) == 6
         heads = {h['id']: h for h in await recall(gateway, scope='superme')}
-        assert heads[e1['id']] == {key: e1[key] for key in HEADER} and heads[e3['id']]['pinned'] is True and heads[e1['id']]['pinned'] is False
+        # P12 adds matched to recall headers
+        assert {k: v for k, v in heads[e1['id']].items() if k != 'matched'} == {key: e1[key] for key in HEADER} and heads[e3['id']]['pinned'] is True and heads[e1['id']]['pinned'] is False
         assert heads[e1['id']]['verified'] is True and heads[e3['id']]['verified'] is False
     assert full == unused(e3) and full['pinned'] is True
 
@@ -133,9 +136,9 @@ async def test_pinned_entries_are_never_changed_by_tool_calls(client):
         assert {tool.name for tool in await gateway.list_tools()} == TOOLS
         exists = result_of(await gateway.call_tool('memory_remember', {'title': 'PINNED guidance', 'approach': f'KEEP {BODY}', 'outcome': 'Stable', 'scope': 'SUPERME', 'tags': ['other'], 'verified': True}))
         assert exists['status'] == 'exists' and get(client, pinned) == pinned
-        similar = result_of(await gateway.call_tool('memory_remember', remembered(5, title='Pinned guidance revisited')))
+        similar = result_of(await gateway.call_tool('memory_remember', remembered(5, title='Pinned guidance!')))  # P12: near-identical title
         assert similar['status'] == 'similar' and ids(similar['similar']) == [pinned['id']] and header(similar['similar'][0])['pinned'] is True
-        created = result_of(await gateway.call_tool('memory_remember', remembered(5, title='Pinned guidance revisited', allow_similar=True)))
+        created = result_of(await gateway.call_tool('memory_remember', remembered(5, title='Pinned guidance!', allow_similar=True)))
         assert created['status'] == 'created' and created['entry']['id'] != pinned['id']
         full = await recalled(gateway, pinned)
         assert set(ids(await recall(gateway, query='pinned guidance'))) <= {pinned['id'], created['entry']['id']}
@@ -149,7 +152,7 @@ async def test_memory_text_never_reaches_logs_while_tool_events_do(client, data_
     error(client.post(BASE, json={'title': item['title'], 'approach': item['approach'], 'outcome': item['outcome'], 'scope': item['scope']}), 409, 'memory_exists')
     async with agent(client) as gateway:
         assert result_of(await gateway.call_tool('memory_remember', remembered(6, title='LOG_TITLE_SENTINEL_P5 second', allow_similar=True)))['status'] == 'created'
-        assert result_of(await gateway.call_tool('memory_remember', remembered(6, title='LOG_TITLE_SENTINEL_P5 third')))['status'] == 'similar'
+        assert result_of(await gateway.call_tool('memory_remember', remembered(6, title='LOG_TITLE_SENTINEL_P5 second!')))['status'] == 'similar'  # P12: near-identical title
         assert await recall(gateway, query='LOG_TITLE_SENTINEL_P5') and await recall(gateway, scope='LOG_SCOPE_SENTINEL_P5', tags=['LOG_TAG_SENTINEL_P5'])
         full = await recalled(gateway, item)
         await failed(gateway, 'memory_remember', {'title': 'LOG_TITLE_SENTINEL_P5', 'approach': 'y' * 5000, 'scope': 'LOG_SCOPE_SENTINEL_P5'})

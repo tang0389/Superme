@@ -30,8 +30,8 @@ HEADER = {'id', 'title', 'scope', 'verified', 'tags', 'pinned', 'superseded', 'u
 FIELDS = {'id', 'title', 'approach', 'outcome', 'scope', 'verified', 'tags', 'source_client', 'pinned', 'suppressed', 'content_hash', 'version',
           'created_at', 'updated_at', 'superseded', 'superseded_reason', 'superseded_by', 'updated_by', 'use_count', 'last_used_at'}
 SNAPSHOT = {'title', 'approach', 'outcome', 'scope', 'tags', 'verified', 'pinned', 'suppressed', 'superseded', 'superseded_reason', 'superseded_by'}
-RANKING = {'keyword_weight': 1.0, 'semantic_weight': 0.6, 'graph_weight': 0.3, 'min_similarity': 0.35, 'max_depth': 2, 'entity_threshold': 0.75,
-           'duplicate_threshold': 0.85, 'recency_weight': 0.3, 'half_life_days': 90, 'top_k': 5}
+RANKING = {'keyword_weight': 1.0, 'semantic_weight': 0.6, 'graph_weight': 0.3, 'min_similarity': 0.1, 'max_depth': 2, 'entity_threshold': 0.75,
+           'duplicate_threshold': 0.57, 'recency_weight': 0.3, 'half_life_days': 90, 'top_k': 5}
 
 def endpoint(name, path, capability, sample):
     return {'name': name, 'method': 'POST', 'path': path, 'description': '', 'capability': capability, 'input_schema': None, 'sample': sample, 'enabled': True}
@@ -317,7 +317,7 @@ class Agent:
         value = self.do('memory_recall', **arguments)
         assert set(value) == {'entries', 'semantic'} and type(value['semantic']) is bool, value
         for head in value['entries']:
-            assert set(head) == HEADER and BODY not in json.dumps(head, ensure_ascii=False), head
+            assert set(head) == HEADER | {'matched'} and BODY not in json.dumps(head, ensure_ascii=False), head  # P12 adds matched
         return [head['id'] for head in value['entries']], value['semantic']
 
 def age(data_dir, item, days):

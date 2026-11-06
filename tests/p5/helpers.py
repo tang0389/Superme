@@ -53,7 +53,7 @@ def entry(value, version=None):
     return value
 
 def header(value):
-    assert set(value) == HEADER and str(UUID(value['id'])) == value['id']
+    assert set(value) - {'matched', 'reason', 'score'} == HEADER and str(UUID(value['id'])) == value['id']  # P12: recall adds matched, similar adds reason / score
     assert isinstance(value['title'], str) and isinstance(value['scope'], str) and isinstance(value['tags'], list)
     assert type(value['verified']) is bool and type(value['pinned']) is bool and stamp(value['updated_at'])
     assert BODY not in json.dumps(value)

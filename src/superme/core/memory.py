@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import unicodedata
 from uuid import uuid4
 
 from sqlalchemy import delete, insert, select, update
@@ -12,10 +13,11 @@ from sqlalchemy import delete, insert, select, update
 from .errors import HubError, validation_error
 from .mcp_manager import conflict
 from .registry import _id, _now, _version
+from .memory_rules import fuzzy_matches, shingle_index
 from .store import memory_entries, memory_history, memory_index_state
 
 MAX_TITLE, MAX_BODY, MAX_SCOPE, MAX_TAGS, MAX_TAG, MAX_REASON = 120, 4000, 200, 10, 32, 500
-RECALL_LIMIT, RECALL_MAX, RECALL_BYTES, SIMILAR = 5, 20, 8192, 3
+RECALL_LIMIT, RECALL_MAX, RECALL_BYTES, SIMILAR = 5, 20, 8192, 5  # P12: 5 candidates as in memory-lancedb-pro and LangMem
 LIST_LIMIT, LIST_MAX = 50, 200
 _CJK = r"[぀-ヿ㐀-鿿豈-﫿]"
 _TOKEN = re.compile(_CJK + r"+|[^\s぀-ヿ㐀-鿿豈-﫿]+")
@@ -229,13 +231,12 @@ class MemoryStore:
             sql += " JOIN memory_fts f ON f.rowid = e.seq"
             where.append("memory_fts MATCH ?")
             params.append(match)
-        if scope is not None:
-            where.append("e.scope = ?")
-            params.append(scope)
         sql += " WHERE " + " AND ".join(where)
         sql += " ORDER BY bm25(memory_fts), e.updated_at DESC" if match is not None else " ORDER BY e.updated_at DESC, e.seq DESC"
         with self.store.transaction() as connection:
             rows = [typed(row) for row in connection.exec_driver_sql(sql, tuple(params)).mappings()]
+        if scope is not None:  # P12: ignore case and surrounding blanks, the same comparison as the other lanes
+            rows = [row for row in rows if same_scope(row["scope"], scope)]
         if tags:
             rows = [row for row in rows if set(tags) <= set(row["tags"])]
         return [entry_dto(row) for row in rows[:limit]]
@@ -317,30 +318,53 @@ class MemoryStore:
             return fields, allow_similar, None
         return fields, allow_similar, {"status": "suppressed"} if same["suppressed"] else {"status": "exists", "entry": header(same)}
 
-    def remember(self, fields: dict, allow_similar: bool, source_client: str | None, near: list[str] = ()) -> dict:
-        """near: ids of entries whose vectors are close to this one, closest first."""
+    def remember(self, fields: dict, allow_similar: bool, source_client: str | None,
+                 near: list[tuple[str, float]] = ()) -> dict:
+        """P12: candidates are listed for the calling agent to decide, as Mem0, memory-lancedb-pro and LangMem leave it to an
+        LLM. near: (id, cosine) of entries whose vectors pass the Duplicate threshold, closest first."""
+        scores: dict[str, tuple[str, float]] = {}
+        if not allow_similar:  # titles: Graphiti's fuzzy name rule, computed before taking the write lock
+            with self.store.transaction() as connection:
+                titles = dict(connection.execute(select(memory_entries.c.id, memory_entries.c.title)
+                                                 .where(memory_entries.c.suppressed.is_(False))).all())
+            scores.update((entry_id, ("title", score)) for entry_id, score in fuzzy_matches(fields["title"], shingle_index(titles)).items())
         with self.store.transaction(write=True) as connection:
             same = self._by_hash(connection, self._indexed(fields)["content_hash"])
             if same is not None:
                 return {"status": "suppressed"} if same["suppressed"] else {"status": "exists", "entry": header(same)}
-            if not allow_similar:
-                similar: dict[str, dict] = {}
-                if near:
-                    rows = connection.execute(select(memory_entries).where(memory_entries.c.id.in_(list(near)),
-                                                                           memory_entries.c.suppressed.is_(False))).mappings().all()
-                    found = {row["id"]: row for row in rows}
-                    similar.update((key, header(found[key])) for key in near if key in found)
-                match = fts_query(fields["title"], "OR")
-                if match is not None:
-                    rows = connection.exec_driver_sql(
-                        "SELECT e.* FROM memory_entries e JOIN memory_fts f ON f.rowid = e.seq "
-                        "WHERE memory_fts MATCH ? AND e.suppressed = 0 ORDER BY bm25(memory_fts) LIMIT ?",
-                        ("title_search : (" + match + ")", SIMILAR)).mappings().all()
-                    for row in rows:
-                        similar.setdefault(row["id"], header(typed(row)))
-                if similar:
-                    return {"status": "similar", "similar": list(similar.values())[:SIMILAR]}
-            return {"status": "created", "entry": header(self._insert(connection, fields, source_client))}
+            for entry_id, score in near:
+                if score > scores.get(entry_id, ("", -1.0))[1]:
+                    scores[entry_id] = ("meaning", score)
+            similar = self._candidates(connection, scores)
+            if similar and not allow_similar:
+                return {"status": "similar", "similar": similar}
+            entry = self._insert(connection, fields, source_client)
+            result = {"status": "created", "entry": header(entry), **self._scope_hint(connection, entry["id"], entry["scope"])}
+            if similar:  # allow_similar: the agent decided; it may still supersede the older entries
+                result["similar"] = similar
+            return capped_hint(result)
+
+    @staticmethod
+    def _candidates(connection, scores: dict[str, tuple[str, float]]) -> list[dict]:
+        if not scores:
+            return []
+        rows = {row["id"]: row for row in connection.execute(select(memory_entries).where(
+            memory_entries.c.id.in_(list(scores)), memory_entries.c.suppressed.is_(False))).mappings()}
+        ranked = sorted((item for item in scores if item in rows), key=lambda item: -scores[item][1])[:SIMILAR]
+        return [dict(header(rows[item]), reason=scores[item][0], score=round(scores[item][1], 2)) for item in ranked]
+
+    @staticmethod
+    def _scope_hint(connection, entry_id: str, scope: str) -> dict:
+        """P12: a scope no other enabled entry uses gets the list of known scopes, so agents converge on one vocabulary."""
+        used = connection.exec_driver_sql(
+            "SELECT trim(scope), COUNT(*) FROM memory_entries WHERE suppressed = 0 AND id != ? "
+            "GROUP BY lower(trim(scope)) ORDER BY COUNT(*) DESC, trim(scope)", (entry_id,)).all()
+        names: dict[str, str] = {}
+        for name, _ in used:  # SQLite's lower() folds ASCII only; group again with NFKC + casefold
+            names.setdefault(scope_key(name), name)
+        if scope_key(scope) in names:
+            return {}
+        return {"new_scope": True, "known_scopes": list(names.values())}
 
     def update_tool(self, arguments, client: str | None) -> tuple[dict, bool]:
         """An agent's edit. Returns the result and whether the content changed."""
@@ -375,7 +399,8 @@ class MemoryStore:
                 row = self._write(connection, current, changes, client)
             except HubError as exc:
                 raise changed() if exc.code == "version_conflict" else exc
-        return {"status": "updated", "entry": header(row)}, any(current[key] != row[key] for key in CONTENT)
+            hint = self._scope_hint(connection, row["id"], row["scope"]) if row["scope"] != current["scope"] else {}
+        return capped_hint({"status": "updated", "entry": header(row), **hint}), any(current[key] != row[key] for key in CONTENT)
 
     def read_tool(self, entry_id) -> dict:
         """recall by id: the full entry, counted as one use."""
@@ -387,6 +412,24 @@ class MemoryStore:
             connection.execute(update(memory_entries).where(memory_entries.c.id == entry_id)
                                .values(use_count=memory_entries.c.use_count + 1, last_used_at=_now()))
             return entry_dto(self._row(connection, entry_id))
+
+
+def scope_key(scope: str) -> str:
+    return unicodedata.normalize("NFKC", scope).strip().casefold()
+
+
+def same_scope(first: str, second: str) -> bool:
+    return scope_key(first) == scope_key(second)
+
+
+def capped_hint(result: dict) -> dict:
+    """known_scopes is cut so the whole tool result stays within the 8 KiB recall cap."""
+    known = result.get("known_scopes")
+    if known:
+        size = len(json.dumps(result, ensure_ascii=False).encode("utf-8"))
+        while known and size > RECALL_BYTES:
+            size -= len(json.dumps(known.pop(), ensure_ascii=False).encode("utf-8")) + 2
+    return result
 
 
 def recall_arguments(arguments) -> dict:

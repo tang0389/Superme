@@ -42,7 +42,7 @@ def test_similar_then_update_keeps_versions_history_and_who_changed(start):
         assert made['status'] == 'created' and set(made['entry']) == HEADER and made['entry']['version'] == 1 and made['entry']['superseded'] is False
         first = get(active, made['entry']['id'])
         assert (first['use_count'], first['last_used_at'], first['entities'], first['relationships']) == (0, None, [], [])
-        similar = claude.do('memory_remember', title='Pin python version for the uv tool', approach=f'other {BODY}', scope='superme')
+        similar = claude.do('memory_remember', title='Pin uv python versions', approach=f'other {BODY}', scope='superme')  # P12: near-identical title
         assert similar['status'] == 'similar' and [(head['id'], head['version']) for head in similar['similar']] == [(first['id'], 1)]
         updated = claude.do('memory_update', id=first['id'], version=1, outcome=f'stable CI and local runs {BODY}', verified=True)
         assert updated['status'] == 'updated' and updated['entry']['version'] == 2 and updated['entry']['verified'] is True

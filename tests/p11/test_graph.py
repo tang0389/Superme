@@ -58,8 +58,8 @@ ALIASES = {
     'aliasone': ({'title': 'aliasone Quillmesh local mode needs close', 'approach': f'Call close() before reopening the directory. {BODY}', 'scope': 'graph'},
                  {'entities': [entity('Quillmesh', 'library', 'quillmesh-py')], 'relationships': []}),
     'aliastwo': ({'title': 'aliastwo Snapshots with quillmesh-py', 'approach': f'create_snapshot, then copy the file. {BODY}', 'scope': 'graph'},
-                 {'entities': [entity('QUILLMESH-PY', 'library', '羽网库')], 'relationships': []}),
-    'aliasthree': ({'title': 'aliasthree Payload indexes speed up filters', 'approach': f'Index the scope field. {BODY}', 'scope': 'graph'},
+                 {'entities': [entity('Quillmesh', 'library', 'QUILLMESH-PY', '羽网库')], 'relationships': []}),  # P12: the model reuses the offered name; aliases no longer merge
+    'aliasthree': ({'title': 'aliasthree Payload indexes speed up Quillmesh filters', 'approach': f'Index the scope field. {BODY}', 'scope': 'graph'},  # P12: names must occur in the text
                    {'entities': [entity('Ｑｕｉｌｌｍｅｓｈ', 'library')], 'relationships': []}),  # full width: the same name after NFKC
 }
 
@@ -93,7 +93,7 @@ def test_bad_json_is_failed_until_reindex_and_off_then_on_does_not_extract_again
                          'kgsix': 'I could not find anything to extract here.'})
     with start() as active:
         good = create(active, title='kgfive Zephyrine needs a config file', approach=f'Write zephyrine.toml first. {BODY}', scope='graph')
-        bad = create(active, title='kgsix Notes without structure', approach=f'Loose thoughts. {BODY}', scope='graph')
+        bad = create(active, title='kgsix Notes without structure', approach=f'Loose thoughts on Marblestack. {BODY}', scope='graph')  # P12: names must occur in the text
         cf = connect(active, 'cloudflare', CF_URL, CLOUDFLARE)
         turn_on(active, 'graph', (cf, 'llama'))
         value = settle(active, graph=2)['graph']
