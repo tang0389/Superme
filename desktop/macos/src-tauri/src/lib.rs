@@ -1,5 +1,6 @@
 //! The Superme macOS window: a WebView over the local backend. It starts the backend only
-//! when none is running, reuses a running one, and leaves it running when the window closes.
+//! when none is running, reuses a running one, leaves it running when the window closes and
+//! stops it on Quit Superme (Cmd+Q).
 
 pub mod backend;
 
@@ -19,6 +20,7 @@ type SharedUrl = Arc<Mutex<Option<(String, String)>>>;
 pub fn run() {
     let shared: SharedUrl = Arc::new(Mutex::new(None));
     let menu_url = shared.clone();
+    let exit_url = shared.clone();
     tauri::Builder::default()
         .setup(move |app| {
             // WKWebView cancels downloads unless a handler exists. wry already proposes
@@ -65,8 +67,8 @@ pub fn run() {
             std::thread::spawn(move || connect(&window, &worker));
             Ok(())
         })
-        // The close button only hides the window (macOS convention); Quit / Cmd+Q exits the window
-        // program; the backend keeps running in every case.
+        // The close button only hides the window (macOS convention) and the backend keeps serving Agents;
+        // Quit Superme (Cmd+Q) exits the window and stops the backend it shows (user 2026-11-05: one Quit).
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
@@ -96,33 +98,35 @@ pub fn run() {
                     let _ = window.reload(); // the page keeps its token in localStorage, so a reload stays signed in
                 }
             }
-            "stop-backend" => {
-                if let Some((url, token)) = current(&menu_url) {
-                    backend::request_shutdown(&url, &token);
-                }
-                app.exit(0);
-            }
+            "quit" => app.exit(0),  // the backend is stopped in RunEvent::Exit below
             _ => {}
         })
         .build(tauri::generate_context!())
         .expect("Superme window failed to start")
-        .run(|app, event| {
+        .run(move |app, event| match event {
             // Dock icon clicked while the window is hidden: bring it back.
-            if let RunEvent::Reopen { .. } = event {
+            RunEvent::Reopen { .. } => {
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.show();
                     let _ = window.set_focus();
                 }
             }
+            // Quitting stops the backend too, so Agents no longer reach Superme until it is opened again.
+            RunEvent::Exit => {
+                if let Some((url, token)) = current(&exit_url) {
+                    backend::request_shutdown(&url, &token);
+                }
+            }
+            _ => {}
         });
 }
 
 fn install_menu(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItemBuilder::with_id("open-browser", "Open in Browser").build(app)?;
-    let stop = MenuItemBuilder::with_id("stop-backend", "Stop Backend and Quit").build(app)?;
-    // macOS: the first submenu is the application menu. Its Quit item closes only the window.
+    let quit = MenuItemBuilder::with_id("quit", "Quit Superme").accelerator("CmdOrCtrl+Q").build(app)?;
+    // macOS: the first submenu is the application menu. Quit Superme stops the backend as well.
     let application = SubmenuBuilder::new(app, "Superme")
-        .about(None).separator().item(&open).item(&stop).separator().quit().build()?;
+        .about(None).separator().item(&open).separator().item(&quit).build()?;
     let edit = SubmenuBuilder::new(app, "Edit")
         .undo().redo().separator().cut().copy().paste().select_all().build()?;
     let reload = MenuItemBuilder::with_id("reload", "Reload").accelerator("CmdOrCtrl+R").build(app)?;
@@ -187,13 +191,15 @@ fn reveal_in_finder(path: &std::path::Path) {
     NSWorkspace::sharedWorkspace().selectFile_inFileViewerRootedAtPath(Some(&full), &NSString::from_str(""));
 }
 
-/// superme-window://pick-folder hands the chosen folder to the page; superme-window://reveal?path=… shows a file in Finder.
+/// superme-window://pick-folder (or pick-file, P10) hands the chosen path to the page; superme-window://reveal?path=… shows a file in Finder.
 fn window_action(app: &AppHandle, request: &Url) {
     match request.host_str() {
-        Some("pick-folder") => {
-            if let (Some(path), Some(window)) = (pick_folder(), app.get_webview_window("main")) {
+        Some(kind @ ("pick-folder" | "pick-file")) => {
+            let folder = kind == "pick-folder";
+            if let (Some(path), Some(window)) = (pick_path(folder), app.get_webview_window("main")) {
                 let text = serde_json::to_string(&path).unwrap_or_default();
-                let _ = window.eval(format!("window.supermeFolderPicked && window.supermeFolderPicked({text})"));
+                let callback = if folder { "supermeFolderPicked" } else { "supermeFilePicked" };
+                let _ = window.eval(format!("window.{callback} && window.{callback}({text})"));
             }
         }
         Some("reveal") => {
@@ -206,14 +212,14 @@ fn window_action(app: &AppHandle, request: &Url) {
     }
 }
 
-/// The macOS folder chooser (directories only, single selection); runs on the main thread.
-fn pick_folder() -> Option<String> {
+/// The macOS chooser for one folder or one file; runs on the main thread.
+fn pick_path(folder: bool) -> Option<String> {
     use objc2_app_kit::{NSModalResponseOK, NSOpenPanel};
     use objc2_foundation::MainThreadMarker;
     let marker = MainThreadMarker::new()?;
     let panel = NSOpenPanel::openPanel(marker);
-    panel.setCanChooseDirectories(true);
-    panel.setCanChooseFiles(false);
+    panel.setCanChooseDirectories(folder);
+    panel.setCanChooseFiles(!folder);
     panel.setAllowsMultipleSelection(false);
     if panel.runModal() != NSModalResponseOK {
         return None;

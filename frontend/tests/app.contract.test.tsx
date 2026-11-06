@@ -28,7 +28,7 @@ function expectNoSamplePersistence() {
 }
 
 describe('P1a frozen user behavior contract', () => {
-  it('opens the resource library by default and exposes five keyboard-operable pages with the sample label', async () => {
+  it('opens the resource library by default and exposes five keyboard-operable pages', async () => {
     const user = userEvent.setup()
     render(<App />)
     for (const name of pages) expect(entry(name)).toBeVisible()
@@ -36,7 +36,7 @@ describe('P1a frozen user behavior contract', () => {
     expect(within(screen.getByRole('region', { name: 'MCP' })).queryAllByRole('switch')).toHaveLength(0)
     for (const category of ['Tools']) {
       const group = screen.getByRole('region', { name: category })
-      const switches = within(group).getAllByRole('switch')
+      const switches = await within(group).findAllByRole('switch')  // P10: real Tools load from the backend
       expect(switches.length).toBeGreaterThanOrEqual(2)
       for (const control of switches) expect(control).toHaveAccessibleName(/^Enable\s+\S/)
     }
@@ -50,29 +50,21 @@ describe('P1a frozen user behavior contract', () => {
     for (const button of screen.getAllByRole('button')) expect(button).not.toHaveAccessibleName('')
   })
 
-  it('toggles an accessible resource switch in memory and restores it with reset', async () => {
+  // P10: Tools became real, so the in-memory sample switches and their reset are gone; nothing sample remains.
+  it('shows no sample data, sample badge or sample reset', async () => {
     const user = userEvent.setup()
     render(<App />)
-    const control = screen.getAllByRole('switch', { name: /^Enable / })[0]
-    const name = accessibleName(control)
-    const initial = control.getAttribute('aria-checked')
-    expect(['true', 'false']).toContain(initial)
-    await user.click(control)
-    expect(screen.getByRole('switch', { name })).toHaveAttribute('aria-checked', String(initial !== 'true'))
-    await navigate(user, 'Library')
-    await navigate(user, 'Resources')
-    expect(screen.getByRole('switch', { name })).toHaveAttribute('aria-checked', String(initial !== 'true'))
-    expectNoSamplePersistence()
+    await screen.findAllByRole('switch', { name: /^Enable / })
+    expect(screen.queryByText(/sample/i)).not.toBeInTheDocument()
     await navigate(user, 'Settings')
-    await user.click(screen.getByRole('button', { name: 'Reset sample data' }))
-    await navigate(user, 'Resources')
-    expect(screen.getByRole('switch', { name })).toHaveAttribute('aria-checked', initial!)
+    expect(screen.queryByText(/sample/i)).not.toBeInTheDocument()
+    expectNoSamplePersistence()
   })
 
   it('searches resource names, shows an empty state, and recovers when cleared', async () => {
     const user = userEvent.setup()
     render(<App />)
-    const switches = screen.getAllByRole('switch', { name: /^Enable / })
+    const switches = await screen.findAllByRole('switch', { name: /^Enable / })
     const resourceName = accessibleName(switches[0]).replace(/^Enable\s+/, '')
     const search = screen.getByLabelText('Search resources')
     await user.type(search, resourceName)
@@ -91,7 +83,7 @@ describe('P1a frozen user behavior contract', () => {
   it('opens resource details on demand and closes them by button and Escape with focus return', async () => {
     const user = userEvent.setup()
     render(<App />)
-    const resourceName = accessibleName(screen.getAllByRole('switch')[0]).replace(/^Enable\s+/, '')
+    const resourceName = accessibleName((await screen.findAllByRole('switch'))[0]).replace(/^Enable\s+/, '')
     const title = screen.getByRole('button', { name: resourceName })
     await user.click(title)
     let close = screen.getByRole('button', { name: /Close/ })

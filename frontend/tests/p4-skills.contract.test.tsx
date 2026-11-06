@@ -144,11 +144,11 @@ describe('P4 frozen skills user flow with strict HTTP/DTO fixtures', () => {
     await user.click(skills().getByRole('button', { name: /Retry/ }))
     await waitFor(() => expect(skills().queryByRole('alert')).not.toBeInTheDocument())
     expect(skills().getByText('No Skills yet', { exact: true })).toBeVisible()
-    expect(within(screen.getByRole('region', { name: 'Tools' })).getByText('Sample', { exact: true })).toBeVisible()
-    expect(screen.getByText(/MCP, API and Skills are saved to the local backend/)).toBeVisible()
+    expect(within(screen.getByRole('region', { name: 'Tools' })).queryByText('Sample', { exact: true })).not.toBeInTheDocument()  // P10: Tools are real
+    expect(screen.getByText(/MCP, API, Skills and Tools are saved to the local backend/)).toBeVisible()
     await navigate(user, 'Settings')
     expect(screen.queryByText(/Restores Skills/)).not.toBeInTheDocument()
-    expect(screen.getByText(/API connections, credentials and Skills/)).toBeVisible()
+    expect(screen.queryByText(/sample/i)).not.toBeInTheDocument()  // P10: the sample reset section is gone
     expect(fixture.mutations()).toHaveLength(0)
   })
 })

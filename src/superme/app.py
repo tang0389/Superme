@@ -21,6 +21,7 @@ from superme.core.mcp_manager import MCPManager
 from superme.core.library import Library
 from superme.core.memory import MemoryStore
 from superme.core.skills import SkillManager
+from superme.core.tools import ToolManager
 from superme.interfaces.http.boundary import ManagementBoundaryMiddleware, error_response
 from superme.interfaces.http.routes import router
 from superme.interfaces.http.ui import BackendPrefix, install_ui
@@ -46,7 +47,8 @@ def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | N
     library = Library(runtime)
     clients = ClientRegistry(runtime)
     skills = SkillManager(runtime)
-    mcp = FastMCP("Superme", providers=[GatewayProvider(manager, gateway, memory, library, skills)],
+    tools = ToolManager(runtime, credentials)
+    mcp = FastMCP("Superme", providers=[GatewayProvider(manager, gateway, memory, library, skills, tools)],
                   middleware=[ClientMiddleware(clients)], mask_error_details=True,
                   strict_input_validation=False, dereference_schemas=False, tasks=False)
     # Stateful sessions keep the client's clientInfo across requests (needed for per-client
@@ -59,6 +61,7 @@ def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | N
         try:
             await run_in_threadpool(runtime.start)
             manager.open()
+            tools.open()
             gateway.open()
             async with mcp_http.lifespan(app):
                 yield
@@ -76,6 +79,7 @@ def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | N
     app.state.api_gateway = gateway
     app.state.credentials = credentials
     app.state.skills = skills
+    app.state.tools = tools
     app.state.memory = memory
     app.state.library = library
     app.state.clients = clients

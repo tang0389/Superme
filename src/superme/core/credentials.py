@@ -11,7 +11,7 @@ from sqlalchemy import delete, select, update
 from .errors import HubError, validation_error
 from .mcp_config import credential_ids, text
 from .registry import _id, _now
-from .store import api_connections, credentials, mcp_servers
+from .store import api_connections, credentials, mcp_servers, tools
 
 SERVICE = "superme"
 MAX_SECRET = 8192
@@ -134,6 +134,8 @@ class CredentialStore:
                 raise HubError("credential_in_use", "Credential is referenced by an API connection.", 409)
             if any(credential_id in credential_ids(config) for config in connection.execute(select(mcp_servers.c.config)).scalars()):
                 raise HubError("credential_in_use", "Credential is referenced by an MCP server.", 409)
+            if any(credential_id in credential_ids(config) for config in connection.execute(select(tools.c.config)).scalars()):
+                raise HubError("credential_in_use", "Credential is referenced by a Tool.", 409)
             connection.execute(delete(credentials).where(credentials.c.id == credential_id))
         self.forget_secret(credential_id)
 

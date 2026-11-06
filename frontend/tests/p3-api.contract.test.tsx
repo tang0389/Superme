@@ -190,7 +190,7 @@ describe('P3 frozen API gateway and credential user flow with strict HTTP/DTO fi
     await user.click(api().getByRole('button', { name: /Retry/ }))
     await waitFor(() => expect(api().queryByRole('alert')).not.toBeInTheDocument())
     expect(api().getByText('No API connections yet', { exact: true })).toBeVisible()
-    expect(screen.getByText(/MCP, API and Skills are saved to the local backend/)).toBeVisible()
+    expect(screen.getByText(/MCP, API, Skills and Tools are saved to the local backend/)).toBeVisible()  // P10 footnote
     expect(fixture.mutations()).toHaveLength(0)
   })
 })

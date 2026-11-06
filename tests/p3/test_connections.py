@@ -185,7 +185,7 @@ async def test_restart_restores_connections_and_lost_keyring_fails_closed(app_fa
     sent = len(provider.requests)
     with TestClient(app_factory(data_dir), base_url='http://localhost') as active:
         assert get(active, item) == item and active.get(CREDENTIALS).json() == keys
-        assert active.get('/ready').json()['schema_version'] == 10
+        assert active.get('/ready').json()['schema_version'] == 11
         async with Client(active.app.state.mcp) as gateway:
             assert {tool.name for tool in await gateway_tools(gateway)} == {entry['gateway_name'] for entry in item['endpoints']}
             result = await gateway.call_tool(gateway_name(item, 'models'))
@@ -199,4 +199,4 @@ async def test_restart_restores_connections_and_lost_keyring_fails_closed(app_fa
         error(active.post(f"{BASE}/{item['id']}/test", json={'expected_version':item['version'],'endpoint':'emb'}), 502, 'credential_missing')
         assert len(provider.requests) == sent + 1
     with sqlite3.connect(data_dir/'state/superme.sqlite') as db:
-        assert db.execute('PRAGMA user_version').fetchone() == (10,) and db.execute('PRAGMA foreign_key_check').fetchall() == []
+        assert db.execute('PRAGMA user_version').fetchone() == (11,) and db.execute('PRAGMA foreign_key_check').fetchall() == []

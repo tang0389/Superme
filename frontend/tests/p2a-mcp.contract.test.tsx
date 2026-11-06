@@ -204,16 +204,12 @@ describe('P2a frozen real MCP user flow with strict HTTP/DTO fixtures', () => {
     expect(api.mutations().every((call) => call.path === '/backend/api/v1/mcp/import')).toBe(true)
   })
 
-  it('edits config to require retest, deletes only on confirmation and keeps reset isolated from real MCP', async () => {
+  it('edits config to require retest and deletes only on confirmation', async () => {
     const ready = dto({ tested: true, enabled: true, status: 'ready', tools: discovery().map((tool) => ({ ...tool, selected: true })) })
     const api = mockMcp([ready])
     const user = userEvent.setup()
     render(<App />)
-    await mcp().findByRole('switch', { name: 'Enable 独立 HTTP 服务' })
-    await navigate(user, 'Settings')
-    await user.click(screen.getByRole('button', { name: 'Reset sample data' }))
-    expect(api.mutations()).toHaveLength(0)
-    await navigate(user, 'Resources')
+    await mcp().findByRole('switch', { name: 'Enable 独立 HTTP 服务' })  // P10: the sample reset is gone with the samples
     await openServer(user, '独立 HTTP 服务')
     await user.click(screen.getByRole('button', { name: 'Edit configuration' }))
     const address = screen.getByRole('textbox', { name: 'Server address' })

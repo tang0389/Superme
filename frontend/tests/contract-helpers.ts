@@ -22,8 +22,7 @@ export async function navigate(user: UserEvent, name: PageName) {
 export function expectPageSources(name: PageName) {
   const main = within(screen.getByRole('main'))
   if (name === 'Resources') {
-    expect(within(main.getByRole('region', { name: 'Tools' })).getByText('Sample', { exact: true })).toBeVisible()
-    for (const category of ['API', 'Skills']) {
+    for (const category of ['API', 'Skills', 'Tools']) {  // P10: Tools are a real group; nothing is a sample
       expect(within(main.getByRole('region', { name: category })).queryByText('Sample', { exact: true })).not.toBeInTheDocument()
     }
     expect(main.getByText(/MCP.*local backend/)).toBeVisible()
@@ -38,7 +37,8 @@ export function expectPageSources(name: PageName) {
     expect(main.getByRole('region', { name: 'Client exports' })).toBeVisible()
     expect(main.queryByText('Pending verification', { exact: true })).not.toBeInTheDocument()
   } else {
-    expect(main.getByText(/Real MCP configuration is unaffected/)).toBeVisible()
+    expect(main.getByRole('heading', { name: 'Backup' })).toBeVisible()
+    expect(main.queryByRole('button', { name: 'Reset sample data' })).not.toBeInTheDocument()  // P10: no sample data remains
   }
 }
 
@@ -61,6 +61,13 @@ export const onboarding = (skills: string[] = []) => ({ mcp_url: mcpUrl, version
   claude_code_command: `claude mcp add --transport http --scope user superme ${mcpUrl}`, claude_code_mcp_json: `{"mcpServers":{"superme":{"type":"http","url":"${mcpUrl}"}}}`,
   generic_http: `URL: ${mcpUrl}\nTransport: Streamable HTTP` } })
 
+// P10: the Tools group is a real list; two tested Tools give the P1a page tests rows, switches and a detail to open.
+export const toolItems = ['Markdown Formatter', 'Citation Helper'].map((name, index) => ({ id: `7c1f0e2a-0000-4000-8000-00000000000${index + 1}`, type: 'tool', name, description: '',
+  enabled: index === 0, capabilities: [], credential_ref: null, version: 1, status: index === 0 ? 'ready' : 'stopped', created_at: '2026-11-05T00:00:00Z', updated_at: '2026-11-05T00:00:00Z',
+  config: { file: '/fixture/tools.py', function: `tool_${index + 1}` }, tested: true, last_test_at: '2026-11-05T00:00:00Z', last_error: null,
+  tool: { gateway_name: `tool_${index + 1}`, description: '', input_schema: { type: 'object', properties: {} }, interpreter: { path: '/fixture/python', version: '3.12.0' } } }))
+const toolPaths = ['/backend/api/v1/tools', ...toolItems.map((item) => `/backend/api/v1/tools/${item.id}`)]
+
 export function mockHealth(body: unknown = { status: 'ok', instance_id: 'p1a-test-instance' }) {
   const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(healthResponse(body))
   const mcpRequests: Array<[RequestInfo | URL, RequestInit | undefined]> = []
@@ -71,6 +78,10 @@ export function mockHealth(body: unknown = { status: 'ok', instance_id: 'p1a-tes
     if (url.pathname === '/backend/api/v1/mcp/servers') {
       mcpRequests.push([input, init])
       return Promise.resolve(healthResponse({ items: [] }))
+    }
+    if (toolPaths.includes(url.pathname)) {
+      apiRequests.push([input, init])
+      return Promise.resolve(healthResponse(toolItems.find((item) => url.pathname.endsWith(item.id)) ?? { items: toolItems }))
     }
     if (['/backend/api/v1/api/connections', '/backend/api/v1/credentials', '/backend/api/v1/skills', '/backend/api/v1/memory/entries', '/backend/api/v1/clients', '/backend/api/v1/onboarding', '/backend/api/v1/library/folders'].includes(url.pathname)) {
       apiRequests.push([input, init])
@@ -118,7 +129,7 @@ export function expectOnlyReadOnlyHealthRequests(fetchMock: ReturnType<typeof mo
     const request = typeof input === 'object' && 'url' in input ? input : undefined
     const url = new URL(request?.url ?? String(input), window.location.href)
     expect(url.origin).toBe(window.location.origin)
-    expect(['/backend/api/v1/api/connections', '/backend/api/v1/credentials', '/backend/api/v1/skills', '/backend/api/v1/memory/entries', '/backend/api/v1/clients', '/backend/api/v1/onboarding', '/backend/api/v1/library/folders']).toContain(url.pathname + url.search)
+    expect(['/backend/api/v1/api/connections', '/backend/api/v1/credentials', '/backend/api/v1/skills', '/backend/api/v1/memory/entries', '/backend/api/v1/clients', '/backend/api/v1/onboarding', '/backend/api/v1/library/folders', ...toolPaths]).toContain(url.pathname + url.search)
     expect((init?.method ?? request?.method ?? 'GET').toUpperCase()).toBe('GET')
     expect(init?.body ?? null).toBeNull()
   }

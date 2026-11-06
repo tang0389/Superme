@@ -67,7 +67,7 @@ export function mockSkills(initial: { skills?: Skill[]; sources?: Record<string,
     state.calls.push({ method, path, body })
     if (path === '/backend/health' && method === 'GET') return reply({ status: 'ok', instance_id: 'p4-independent-ui' })
     // The P2a / P3 groups, the settings credential list, the P5 memory list and the P7 client list are real read-only lists; they stay empty here.
-    if (method === 'GET' && ['/backend/api/v1/mcp/servers', '/backend/api/v1/api/connections', '/backend/api/v1/credentials', '/backend/api/v1/memory/entries', '/backend/api/v1/clients'].includes(path)) return reply({ items: [] })
+    if (method === 'GET' && ['/backend/api/v1/tools', '/backend/api/v1/mcp/servers', '/backend/api/v1/api/connections', '/backend/api/v1/credentials', '/backend/api/v1/memory/entries', '/backend/api/v1/clients'].includes(path)) return reply({ items: [] })
     if (path === '/backend/api/v1/onboarding' && method === 'GET') return reply(onboarding())
     if (path === skillsRoot && method === 'GET') return state.listFailure ? failure(503, 'not_ready', '后台暂不可用') : reply({ items: state.skills })
     if (path === skillsRoot && method === 'POST') {

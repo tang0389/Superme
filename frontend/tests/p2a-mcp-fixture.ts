@@ -84,7 +84,7 @@ export function mockMcp(initial: Server[] = []) {
     }
     if (state.offline) throw new TypeError('Controlled offline fixture')
     // P3 / P4 / P5 / P7: the API and Skills groups, the settings credential list, the memory list and the client list are real read-only lists; they stay empty here.
-    if (method === 'GET' && ['/backend/api/v1/api/connections', '/backend/api/v1/credentials', '/backend/api/v1/skills', '/backend/api/v1/memory/entries', '/backend/api/v1/clients'].includes(path)) return reply({ items: [] })
+    if (method === 'GET' && ['/backend/api/v1/tools', '/backend/api/v1/api/connections', '/backend/api/v1/credentials', '/backend/api/v1/skills', '/backend/api/v1/memory/entries', '/backend/api/v1/clients'].includes(path)) return reply({ items: [] })
     if (path === '/backend/api/v1/onboarding' && method === 'GET') return reply(onboarding())
     if (path === root && method === 'GET') {
       return state.listFailure ? failure(503, 'not_ready', '后台暂不可用') : reply({ items: state.items })

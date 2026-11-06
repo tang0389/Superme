@@ -75,7 +75,7 @@ export function mockMemory(initial: { entries?: Entry[] } = {}) {
     state.calls.push({ method, path, query, body })
     if (path === '/backend/health' && method === 'GET') return reply({ status: 'ok', instance_id: 'p5-independent-ui' })
     // The MCP, API, Skills, credential and client groups are real read-only lists elsewhere; they stay empty here.
-    if (method === 'GET' && ['/backend/api/v1/mcp/servers', '/backend/api/v1/api/connections', '/backend/api/v1/credentials', '/backend/api/v1/skills', '/backend/api/v1/clients'].includes(path)) return reply({ items: [] })
+    if (method === 'GET' && ['/backend/api/v1/tools', '/backend/api/v1/mcp/servers', '/backend/api/v1/api/connections', '/backend/api/v1/credentials', '/backend/api/v1/skills', '/backend/api/v1/clients'].includes(path)) return reply({ items: [] })
     if (path === '/backend/api/v1/onboarding' && method === 'GET') return reply(onboarding())
     if (path === memoryRoot && method === 'GET') {
       expect(Object.keys(query).every((key) => ['q', 'scope', 'tag', 'suppressed', 'limit'].includes(key))).toBe(true)

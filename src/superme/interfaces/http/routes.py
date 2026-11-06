@@ -10,12 +10,12 @@ from pathlib import Path
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from superme.core import backup as backup_module, library as library_module, onboarding
+from superme.core import backup as backup_module, library as library_module, onboarding, tools as tools_module
 from superme.core.errors import HubError
 
 from .models import (APICreate, APIPatch, APITest, CredentialCreate, CredentialPatch, MCPCreate, MCPEnabled,
                      ClientEnabled, LibraryFolderCreate, LibraryFolderPatch, MCPImport, MCPPatch, MCPTools, MCPVersion, MemoryCreate, MemoryPatch,
-                     QueryVersion, ResourceCreate, ResourcePatch, SkillCreate)
+                     QueryVersion, ResourceCreate, ResourcePatch, SkillCreate, ToolCreate, ToolFile)
 
 
 router = APIRouter()
@@ -147,6 +147,54 @@ async def enable_mcp_server(request: Request, id: str, payload: MCPEnabled):
 @router.delete("/api/v1/mcp/servers/{id}", status_code=204)
 async def delete_mcp_server(request: Request, id: str, expected_version: Annotated[QueryVersion, Query()]):
     await run_in_threadpool(ready_manager(request).delete, id, expected_version)
+    return Response(status_code=204)
+
+
+def ready_tools(request: Request):
+    ready_runtime(request)
+    return request.app.state.tools
+
+
+@router.get("/api/v1/tools")
+async def list_tools(request: Request):
+    return {"items": await run_in_threadpool(ready_tools(request).list)}
+
+
+@router.post("/api/v1/tools", status_code=201)
+async def create_tool(request: Request, payload: ToolCreate):
+    return await run_in_threadpool(ready_tools(request).create, payload.model_dump())
+
+
+@router.post("/api/v1/tools/functions")
+async def list_tool_functions(request: Request, payload: ToolFile):
+    ready_tools(request)
+    return {"functions": await run_in_threadpool(tools_module.list_functions, payload.file)}
+
+
+@router.get("/api/v1/tools/{id}")
+async def get_tool(request: Request, id: str):
+    return await run_in_threadpool(ready_tools(request).get, id)
+
+
+@router.patch("/api/v1/tools/{id}")
+async def patch_tool(request: Request, id: str, payload: MCPPatch):
+    changes = payload.model_dump(exclude_unset=True, exclude={"expected_version"})
+    return await run_in_threadpool(ready_tools(request).patch, id, payload.expected_version, changes)
+
+
+@router.post("/api/v1/tools/{id}/test")
+async def test_tool(request: Request, id: str, payload: MCPVersion):
+    return await ready_tools(request).test(id, payload.expected_version)
+
+
+@router.put("/api/v1/tools/{id}/enabled")
+async def enable_tool(request: Request, id: str, payload: MCPEnabled):
+    return await run_in_threadpool(ready_tools(request).set_enabled, id, payload.expected_version, payload.enabled)
+
+
+@router.delete("/api/v1/tools/{id}", status_code=204)
+async def delete_tool(request: Request, id: str, expected_version: Annotated[QueryVersion, Query()]):
+    await run_in_threadpool(ready_tools(request).delete, id, expected_version)
     return Response(status_code=204)
 
 

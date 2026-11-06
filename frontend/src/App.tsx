@@ -2,9 +2,8 @@ import { useEffect, useState } from 'react'
 import { BrowserRouter, Navigate, NavLink, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import * as Tooltip from '@radix-ui/react-tooltip'
-import { Activity, BookOpen, Boxes, Brain, Check, ChevronRight, FlaskConical, KeyRound, Laptop, LoaderCircle, Plug, RefreshCw, Settings, X } from 'lucide-react'
+import { Activity, BookOpen, Boxes, Brain, ChevronRight, KeyRound, Laptop, LoaderCircle, Plug, RefreshCw, Settings } from 'lucide-react'
 import { IconButton, Modal, Tip } from './components'
-import { initialResources } from './data'
 import { getBackendHealth } from './health'
 import { hasToken, tokenRequired } from './api/token'
 import ResourcesPage from './pages/Resources'
@@ -27,9 +26,7 @@ function HealthStatus() {
 }
 
 function Workspace() {
-  const [resources, setResources] = useState(initialResources)
   const [theme, setTheme] = useState<Theme>('system')
-  const [notice, setNotice] = useState('')
   const [tokenMissing] = useState(() => !hasToken())
 
   useEffect(() => {
@@ -44,18 +41,7 @@ function Workspace() {
     return () => { preference?.removeEventListener?.('change', applyTheme); delete document.documentElement.dataset.theme; document.documentElement.style.removeProperty('color-scheme') }
   }, [theme])
 
-  useEffect(() => {
-    if (!notice) return
-    const timer = setTimeout(() => setNotice(''), 3200)
-    return () => clearTimeout(timer)
-  }, [notice])
-
-  function resetDemo() {
-    setResources(initialResources())
-    setNotice('Sample data reset.')
-  }
-
-  return <div className="app-shell"><aside className="navigation-rail"><div className="brand-mark"><img src="/favicon.svg" alt="Superme" /></div><nav aria-label="Main navigation">{navigation.map(({ to, title, icon: Icon }) => <Tip key={to} label={title}><NavLink to={to} end={to === '/'} aria-label={title} className="nav-item"><Icon size={22} strokeWidth={1.65} /><span>{title}</span></NavLink></Tip>)}</nav><div className="rail-bottom"><Tip label="Settings"><NavLink to="/settings" aria-label="Settings" className="nav-item"><Settings size={21} strokeWidth={1.65} /><span>Settings</span></NavLink></Tip></div></aside><div className="workspace">{tokenMissing && <div className="token-banner" role="status"><KeyRound size={14} />{tokenRequired}</div>}<header className="workspace-topbar"><div className="workspace-wordmark">Superme<span className="topbar-divider" /><Laptop size={14} /><span className="workspace-name">Local workspace</span></div><Tip label="MCP, API, Skills, Memory and Clients are saved to the local backend; Tools are samples kept in memory that reset on refresh."><span className="demo-badge" tabIndex={0}><FlaskConical size={13} />MCP, API, Skills, Memory and Clients · Tools are sample</span></Tip></header><main id="main-content" className="workspace-content" tabIndex={-1}><Routes><Route path="/" element={<ResourcesPage resources={resources} onToggle={id => setResources(previous => previous.map(resource => resource.id === id ? { ...resource, enabled: !resource.enabled } : resource))} />} /><Route path="/resources" element={<Navigate to="/" replace />} /><Route path="/library" element={<LibraryPage />} /><Route path="/memory" element={<MemoryPage />} /><Route path="/connections" element={<ConnectionsPage />} /><Route path="/settings" element={<SettingsPage theme={theme} onThemeChange={setTheme} onReset={resetDemo} />} /><Route path="*" element={<Navigate to="/" replace />} /></Routes></main><HealthStatus /></div>{notice && <div className="toast" role="status"><Check size={16} /><span>{notice}</span><IconButton label="Dismiss notice" onClick={() => setNotice('')}><X size={14} /></IconButton></div>}</div>
+  return <div className="app-shell"><aside className="navigation-rail"><div className="brand-mark"><img src="/favicon.svg" alt="Superme" /></div><nav aria-label="Main navigation">{navigation.map(({ to, title, icon: Icon }) => <Tip key={to} label={title}><NavLink to={to} end={to === '/'} aria-label={title} className="nav-item"><Icon size={22} strokeWidth={1.65} /><span>{title}</span></NavLink></Tip>)}</nav><div className="rail-bottom"><Tip label="Settings"><NavLink to="/settings" aria-label="Settings" className="nav-item"><Settings size={21} strokeWidth={1.65} /><span>Settings</span></NavLink></Tip></div></aside><div className="workspace">{tokenMissing && <div className="token-banner" role="status"><KeyRound size={14} />{tokenRequired}</div>}<header className="workspace-topbar"><div className="workspace-wordmark">Superme<span className="topbar-divider" /><Laptop size={14} /><span className="workspace-name">Local workspace</span></div></header><main id="main-content" className="workspace-content" tabIndex={-1}><Routes><Route path="/" element={<ResourcesPage />} /><Route path="/resources" element={<Navigate to="/" replace />} /><Route path="/library" element={<LibraryPage />} /><Route path="/memory" element={<MemoryPage />} /><Route path="/connections" element={<ConnectionsPage />} /><Route path="/settings" element={<SettingsPage theme={theme} onThemeChange={setTheme} />} /><Route path="*" element={<Navigate to="/" replace />} /></Routes></main><HealthStatus /></div></div>
 }
 
 export default function App() {

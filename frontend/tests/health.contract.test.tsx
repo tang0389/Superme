@@ -74,10 +74,8 @@ describe('P1a real health boundary represented by deterministic fetch fixtures',
     fetchMock.mockRejectedValue(new TypeError('P1a offline fixture'))
     render(<App />)
     expect(await screen.findByText('Backend unavailable', { exact: true })).toBeVisible()
-    const control = screen.getAllByRole('switch', { name: /^Enable / })[0]
-    const initial = control.getAttribute('aria-checked')
-    await user.click(control)
-    expect(control).toHaveAttribute('aria-checked', String(initial !== 'true'))
+    await user.click(screen.getByRole('button', { name: 'Tools', pressed: false }))  // P10: no sample switch; filtering stays local
+    expect(screen.getByRole('button', { name: 'Tools', pressed: true })).toBeVisible()
     await navigate(user, 'Library')
     await user.click(screen.getByRole('button', { name: 'Add folder' }))
     expect(screen.getByRole('textbox', { name: 'Folder path' })).toBeEnabled()
@@ -99,7 +97,7 @@ describe('P1a real health boundary represented by deterministic fetch fixtures',
     expect(await screen.findByText(/p1a-retried-instance/)).toBeVisible()
   })
 
-  it('bounds a hanging health request to at most five seconds without blocking the example switches', async () => {
+  it('bounds a hanging health request to at most five seconds without blocking the resource filters', async () => {
     vi.useFakeTimers()
     fetchMock.mockImplementation((input, init) => new Promise<Response>((_resolve, reject) => {
       const signal = init?.signal ?? (typeof input === 'object' && 'signal' in input ? input.signal : undefined)
@@ -108,12 +106,11 @@ describe('P1a real health boundary represented by deterministic fetch fixtures',
       else signal?.addEventListener('abort', abort, { once: true })
     }))
     render(<App />)
-    const control = screen.getAllByRole('switch', { name: /^Enable / })[0]
-    const initial = control.getAttribute('aria-checked')
+    const control = screen.getByRole('button', { name: 'Tools', pressed: false })  // P10: no in-memory sample switch remains
     // RTL's async user-event wrapper waits on a zero-delay timer that detects
     // Jest but not Vitest. Keep this clock-specific fixture free of that wait.
     fireEvent.click(control)
-    expect(control).toHaveAttribute('aria-checked', String(initial !== 'true'))
+    expect(control).toHaveAttribute('aria-pressed', 'true')
     await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
     expect(screen.getByText('Backend unavailable', { exact: true })).toBeVisible()
     expect(screen.getByRole('button', { name: /Retry/ })).toBeEnabled()

@@ -11,7 +11,7 @@ import { EmptyState, Modal, SearchField } from '../components'
 import { libraryAPI, libraryKeys, type Folder } from '../api/library'
 import { displayError } from '../api/mcp'
 
-declare global { interface Window { supermeWindow?: boolean; supermeFolderPicked?: (path: string) => void } }
+declare global { interface Window { supermeWindow?: boolean; supermeFolderPicked?: (path: string) => void; supermeFilePicked?: (path: string) => void } }
 type Opened = { path: string; kind: string; anchor?: string }
 type Form = { path: string; name: string; description: string; excluded: string }
 // One excluded subdirectory per line, relative to the folder.
@@ -42,7 +42,7 @@ function scrollTo(root: HTMLElement | null, anchor: string) {
     ?? [...root.querySelectorAll<HTMLElement>('h1,h2,h3,h4,h5,h6')].find(element => { const text = element.textContent?.trim() ?? ''; return text === anchor || text.startsWith(`${anchor} `) || text.startsWith(`${anchor}·`) })
   target?.scrollIntoView?.({ block: 'start' })
 }
-function useInWindow() {
+export function useInWindow() {
   const [inWindow, setInWindow] = useState(() => window.supermeWindow === true)
   useEffect(() => {
     const update = () => setInWindow(window.supermeWindow === true)

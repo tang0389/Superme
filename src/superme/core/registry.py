@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from sqlalchemy import delete, select, update
 
 from .errors import HubError, validation_error
-from .store import SQLiteStore, api_connections, mcp_servers, resources, skills
+from .store import SQLiteStore, api_connections, mcp_servers, resources, skills, tools
 
 
 class ResourceCreate(BaseModel):
@@ -94,10 +94,14 @@ class ResourceRegistry:
         if skill is not None:
             from .skills import skill_dto
             return skill_dto(resource, dict(skill))
+        tool = connection.execute(select(tools).where(tools.c.resource_id == resource["id"])).mappings().first()
+        if tool is not None:
+            from .tools import tool_dto
+            return tool_dto(resource, dict(tool))
         return resource
 
     def _guard_managed(self, connection, resource_id):
-        for table in (mcp_servers, api_connections, skills):
+        for table in (mcp_servers, api_connections, skills, tools):
             if connection.execute(select(table.c.resource_id).where(table.c.resource_id == resource_id)).first():
                 raise HubError("managed_resource", "Use the dedicated management interface for this resource.", 409)
 

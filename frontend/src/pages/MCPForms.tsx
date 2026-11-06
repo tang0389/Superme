@@ -4,7 +4,7 @@ import { LoaderCircle, Plus, RefreshCw, Save, X } from 'lucide-react'
 import { MCPError, displayError, mcpAPI, serverKeys, type MCPConfig, type MCPExtra, type MCPServer } from '../api/mcp'
 import { useCredentials, type Credential } from '../api/api'
 
-interface ExtraRow { name: string; value: string; secret: boolean; stored: boolean; touched: boolean }
+export interface ExtraRow { name: string; value: string; secret: boolean; stored: boolean; touched: boolean }
 interface Fields { name: string; description: string; transport: MCPConfig['transport']; command: string; args: string; cwd: string; url: string; extras: ExtraRow[] }
 // P9: env (stdio) or headers (HTTP), one row each. A secret row is sent once and kept in the macOS Keychain
 // (the server answers {stored: true}); ${credential:NAME} names a credential from Settings.
@@ -12,10 +12,10 @@ const PLACEHOLDER = /^(.*)\$\{credential:([^}]+)\}$/
 const SECRET_NAME = /key|token|secret|password|passwd|auth|cookie|credential/i
 const AUTHORIZATION = /^authorization$/i  // a bare key here gets the usual "Bearer " scheme
 const blankRow: ExtraRow = { name: '', value: '', secret: false, stored: false, touched: false }
-const rowsFor = (extras: Record<string, MCPExtra> | undefined, credentials: Credential[] = []): ExtraRow[] => Object.entries(extras ?? {}).map(([name, value]) =>
+export const rowsFor = (extras: Record<string, MCPExtra> | undefined, credentials: Credential[] = []): ExtraRow[] => Object.entries(extras ?? {}).map(([name, value]) =>
   typeof value === 'string' ? { ...blankRow, name, value } : 'stored' in value ? { ...blankRow, name, secret: true, stored: true } : 'secret' in value ? { ...blankRow, name, value: value.secret, secret: true } :
     { ...blankRow, name, value: `${value.prefix ?? ''}\${credential:${credentials.find(item => item.id === value.credential)?.name ?? value.credential}}` })
-function parseExtras(rows: ExtraRow[], header: boolean, credentials: Credential[]): Record<string, MCPExtra> | string {
+export function parseExtras(rows: ExtraRow[], header: boolean, credentials: Credential[]): Record<string, MCPExtra> | string {
   const result: Record<string, MCPExtra> = {}
   const seen = new Set<string>()
   for (const row of rows) {
@@ -39,7 +39,7 @@ function parseExtras(rows: ExtraRow[], header: boolean, credentials: Credential[
   }
   return result
 }
-function ExtrasEditor({ rows, header, invalid, onChange }: { rows: ExtraRow[]; header: boolean; invalid: boolean; onChange: (rows: ExtraRow[]) => void }) {
+export function ExtrasEditor({ rows, header, invalid, onChange }: { rows: ExtraRow[]; header: boolean; invalid: boolean; onChange: (rows: ExtraRow[]) => void }) {
   const noun = header ? 'header' : 'variable'
   const Noun = header ? 'Header' : 'Variable'
   const update = (index: number, patch: Partial<ExtraRow>) => onChange(rows.map((row, at) => at === index ? { ...row, ...patch } : row))
@@ -54,7 +54,7 @@ function ExtrasEditor({ rows, header, invalid, onChange }: { rows: ExtraRow[]; h
       <button type="button" className="icon-button" aria-label={`Remove ${noun} ${index + 1}`} onClick={() => onChange(rows.filter((_, at) => at !== index))}><X size={14} /></button>
     </div>)}
     <button type="button" className="button compact extra-add" onClick={() => onChange([...rows, blankRow])}><Plus size={13} />Add {noun}</button>
-    <p className="field-help">{`Secret values are saved to the macOS Keychain, never shown again, and given only to this server when it ${header ? 'connects' : 'starts'}.${header ? ' For Authorization, paste just the key; Bearer is added.' : ''} To reuse a credential from Settings, write \${credential:NAME}.`}</p>
+    <p className="field-help">{`Secrets go to the Keychain.${header ? ' For Authorization, paste only the key.' : ''} \${credential:NAME} uses a saved credential.`}</p>
   </fieldset>
 }
 const fieldsFor = (server?: MCPServer, credentials?: Credential[]): Fields => ({ name: server?.name ?? '', description: server?.description ?? '', transport: server?.config.transport ?? 'stdio', command: server?.config.transport === 'stdio' ? server.config.command : '', args: server?.config.transport === 'stdio' ? server.config.args.join('\n') : '', cwd: server?.config.transport === 'stdio' ? server.config.cwd ?? '' : '', url: server?.config.transport === 'streamable-http' ? server.config.url : '',

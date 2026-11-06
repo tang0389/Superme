@@ -92,6 +92,16 @@ class MCPEnabled(MCPVersion):
     enabled: bool
 
 
+class ToolCreate(MCPCreate):  # P10: config = {file, function, interpreter?, cwd?, env?}
+    pass
+
+
+class ToolFile(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    file: Annotated[str, Field(min_length=1, max_length=4096)]
+
+
 Secret = Annotated[str, Field(min_length=1, max_length=8192)]
 
 

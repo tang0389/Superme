@@ -177,7 +177,51 @@ def _upstream_error(exc: BaseException) -> HubError:
     return HubError("upstream_failed", "MCP connection or operation failed.", 502)
 
 
-class MCPManager:
+class SecretFields:
+    """P9 env / header secrets kept in the keyring under `<prefix>:<resource id>:<NAME>`; shared with P10 Tools."""
+
+    SECRET_PREFIX = "mcp"
+    credentials = None
+
+    def _check_credentials(self, connection, config: dict) -> None:
+        if any(self.credentials is None or not self.credentials.exists(connection, item) for item in credential_ids(config)):
+            raise validation_error()
+
+    def _keep_secrets(self, resource_id: str, config: dict, previous: dict) -> tuple[dict, bool]:
+        """Writes secrets typed into the form to the keyring; returns the config to store and whether a value changed."""
+        field = "env" if "env" in config else "headers" if "headers" in config else None
+        if field is None:
+            return config, False
+        extras, kept, written = dict(config[field]), stored_names(previous), False
+        for name, item in extras.items():
+            if item == {"stored": True} and name not in kept:
+                raise validation_error()
+            if isinstance(item, dict) and "secret" in item:
+                if self.credentials is None:
+                    raise HubError("credential_store_unavailable", "Credential store did not keep the secret.", 500)
+                self.credentials.write_secret(f"{self.SECRET_PREFIX}:{resource_id}:{name}", item["secret"])
+                extras[name], written = {"stored": True}, True
+        return {**config, field: extras}, written
+
+    def _forget_secrets(self, resource_id: str, names) -> None:
+        for name in names if self.credentials else ():
+            self.credentials.forget_secret(f"{self.SECRET_PREFIX}:{resource_id}:{name}")
+
+    async def _resolve(self, resource_id: str, extras: dict) -> dict[str, str]:
+        """Plain values as written; secrets from the keyring, only for this connection."""
+        result = {}
+        for name, item in extras.items():
+            if isinstance(item, dict):
+                key = item.get("credential") or f"{self.SECRET_PREFIX}:{resource_id}:{name}"
+                value = await asyncio.to_thread(self.credentials.secret, key) if self.credentials else None
+                if value is None:
+                    raise HubError("credential_missing", "Credential secret is not available.", 502)
+                item = item.get("prefix", "") + value
+            result[name] = item
+        return result
+
+
+class MCPManager(SecretFields):
     def __init__(self, runtime, credentials=None):
         self.runtime = runtime
         self.credentials = credentials  # P9: env / headers may name a stored credential
@@ -220,30 +264,6 @@ class MCPManager:
         with self.store.transaction() as connection:
             ids = connection.execute(select(resources.c.id).join(mcp_servers).order_by(resources.c.created_at, resources.c.id)).scalars()
             return [server_dto(*self._current(connection, resource_id)) for resource_id in ids]
-
-    def _check_credentials(self, connection, config: dict) -> None:
-        if any(self.credentials is None or not self.credentials.exists(connection, item) for item in credential_ids(config)):
-            raise validation_error()
-
-    def _keep_secrets(self, resource_id: str, config: dict, previous: dict) -> tuple[dict, bool]:
-        """Writes secrets typed into the form to the keyring; returns the config to store and whether a value changed."""
-        field = "env" if "env" in config else "headers" if "headers" in config else None
-        if field is None:
-            return config, False
-        extras, kept, written = dict(config[field]), stored_names(previous), False
-        for name, item in extras.items():
-            if item == {"stored": True} and name not in kept:
-                raise validation_error()
-            if isinstance(item, dict) and "secret" in item:
-                if self.credentials is None:
-                    raise HubError("credential_store_unavailable", "Credential store did not keep the secret.", 500)
-                self.credentials.write_secret(f"mcp:{resource_id}:{name}", item["secret"])
-                extras[name], written = {"stored": True}, True
-        return {**config, field: extras}, written
-
-    def _forget_secrets(self, resource_id: str, names) -> None:
-        for name in names if self.credentials else ():
-            self.credentials.forget_secret(f"mcp:{resource_id}:{name}")
 
     def _insert(self, connection, fields, config):
         self._check_credentials(connection, config)
@@ -406,19 +426,6 @@ class MCPManager:
             "PYTHONNOUSERSITE": "1", "PYTHON_KEYRING_BACKEND": "keyring.backends.null.Keyring",
             "UV_OFFLINE": "true", "UV_PYTHON_DOWNLOADS": "never",
         }
-
-    async def _resolve(self, resource_id: str, extras: dict) -> dict[str, str]:
-        """Plain values as written; secrets from the keyring, only for this connection."""
-        result = {}
-        for name, item in extras.items():
-            if isinstance(item, dict):
-                key = item.get("credential") or f"mcp:{resource_id}:{name}"
-                value = await asyncio.to_thread(self.credentials.secret, key) if self.credentials else None
-                if value is None:
-                    raise HubError("credential_missing", "Credential secret is not available.", 502)
-                item = item.get("prefix", "") + value
-            result[name] = item
-        return result
 
     @asynccontextmanager
     async def _session(self, server: dict):

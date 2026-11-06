@@ -32,7 +32,7 @@ export function mockClients(initial: { clients?: Client[]; skills?: string[] } =
     state.calls.push({ method, path, body })
     if (path === '/backend/health' && method === 'GET') return reply({ status: 'ok', instance_id: 'p7-independent-ui' })
     // The MCP, API, credential, Skills and memory lists are real read-only lists elsewhere; they stay empty here.
-    if (method === 'GET' && ['/backend/api/v1/mcp/servers', '/backend/api/v1/api/connections', '/backend/api/v1/credentials', '/backend/api/v1/skills', '/backend/api/v1/memory/entries'].includes(path)) return reply({ items: [] })
+    if (method === 'GET' && ['/backend/api/v1/tools', '/backend/api/v1/mcp/servers', '/backend/api/v1/api/connections', '/backend/api/v1/credentials', '/backend/api/v1/skills', '/backend/api/v1/memory/entries'].includes(path)) return reply({ items: [] })
     // P8b §4: the three archives are fetched with the token and saved as a Blob (401 like the list); the onboarding document stays readable so the buttons render.
     if (path.startsWith(`${onboardingRoot}/`)) {
       if (method !== 'GET' || !['claude-desktop.mcpb', 'chatgpt-plugin.zip', 'skills.zip'].includes(path.slice(onboardingRoot.length + 1))) throw new Error(`Unexpected export request ${method} ${path}`)

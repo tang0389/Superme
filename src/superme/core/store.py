@@ -17,7 +17,7 @@ from .errors import HubError
 from .paths import RuntimePaths
 
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 metadata = MetaData()
 resources = Table(
     "resources", metadata,
@@ -119,6 +119,18 @@ clients = Table(
     Column("enabled", Boolean, nullable=False),
 )
 
+# P10: one user-written Python function per Tool; `tool` is what the last good test found (gateway name, schema,
+# docstring, interpreter) and stays through later failed tests and config edits.
+tools = Table(
+    "tools", metadata,
+    Column("resource_id", String(36), ForeignKey("resources.id", ondelete="CASCADE"), primary_key=True),
+    Column("config", JSON, nullable=False),
+    Column("tested", Boolean, nullable=False, default=False),
+    Column("last_test_at", String(32), nullable=True),
+    Column("last_error", JSON, nullable=True),
+    Column("tool", JSON, nullable=True),
+)
+
 library_folders = Table(
     "library_folders", metadata,
     Column("id", String(36), primary_key=True),
@@ -132,7 +144,8 @@ library_folders = Table(
 )
 
 # Fixed gateway tool names of the memory and library modules; MCP tools and API endpoints never take them.
-RESERVED_GATEWAY_NAMES = frozenset({"memory_remember", "memory_recall", "library_browse", "library_read", "library_search"})
+RESERVED_GATEWAY_NAMES = frozenset({"memory_remember", "memory_recall", "library_browse", "library_read", "library_search",
+                                    "skill_list", "skill_read"})
 
 _MEMORY_FTS = (
     "CREATE VIRTUAL TABLE memory_fts USING fts5(title_search, search, content='memory_entries', "
@@ -148,7 +161,7 @@ _MEMORY_FTS = (
 
 
 def gateway_names(connection: Connection, exclude_resource_id: str | None = None) -> set[str]:
-    """Every gateway tool name currently held by MCP tools and API endpoints."""
+    """Every gateway tool name currently held by MCP tools, API endpoints and Tools."""
     names: set[str] = set(RESERVED_GATEWAY_NAMES)
     for table, column in ((mcp_servers, mcp_servers.c.tools), (api_connections, api_connections.c.endpoints)):
         query = select(table.c.resource_id, column)
@@ -156,6 +169,10 @@ def gateway_names(connection: Connection, exclude_resource_id: str | None = None
             query = query.where(table.c.resource_id != exclude_resource_id)
         for _, items in connection.execute(query):
             names.update(item["gateway_name"] for item in items)
+    query = select(tools.c.tool).where(tools.c.tool.is_not(None))
+    if exclude_resource_id is not None:
+        query = query.where(tools.c.resource_id != exclude_resource_id)
+    names.update(found["gateway_name"] for found in connection.execute(query).scalars() if found)
     return names
 
 
@@ -208,8 +225,13 @@ def _migration_10(connection: Connection) -> None:
         connection.exec_driver_sql("ALTER TABLE skills ADD COLUMN collection TEXT")
 
 
+def _migration_11(connection: Connection) -> None:
+    tools.create(connection, checkfirst=False)
+
+
 MIGRATIONS = ((1, _migration_1), (2, _migration_2), (3, _migration_3), (4, _migration_4), (5, _migration_5),
-              (6, _migration_6), (7, _migration_7), (8, _migration_8), (9, _migration_9), (10, _migration_10))
+              (6, _migration_6), (7, _migration_7), (8, _migration_8), (9, _migration_9), (10, _migration_10),
+              (11, _migration_11))
 
 
 class SQLiteStore:
@@ -256,7 +278,7 @@ class SQLiteStore:
                         current = version
                 # Detect a version marker without its expected table/columns.
                 connection.execute(resources.select().limit(0))
-                for table in (mcp_servers, credentials, api_connections, skills, memory_entries, clients, library_folders):
+                for table in (mcp_servers, credentials, api_connections, skills, memory_entries, clients, library_folders, tools):
                     connection.execute(table.select().limit(0))
                 connection.exec_driver_sql("SELECT rowid FROM memory_fts LIMIT 0")
             return current

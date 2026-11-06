@@ -91,7 +91,7 @@ export function mockApi(initial: { connections?: Connection[]; credentials?: Cre
     const path = url.pathname
     state.calls.push({ method, path, body })
     if (path === '/backend/health' && method === 'GET') return reply({ status: 'ok', instance_id: 'p3-independent-ui' })
-    if (method === 'GET' && ['/backend/api/v1/mcp/servers', '/backend/api/v1/skills', '/backend/api/v1/memory/entries', '/backend/api/v1/clients'].includes(path)) return reply({ items: [] })
+    if (method === 'GET' && ['/backend/api/v1/tools', '/backend/api/v1/mcp/servers', '/backend/api/v1/skills', '/backend/api/v1/memory/entries', '/backend/api/v1/clients'].includes(path)) return reply({ items: [] })
     if (path === '/backend/api/v1/onboarding' && method === 'GET') return reply(onboarding())
     if (path === credentialsRoot && method === 'GET') return reply({ items: state.credentials })
     if (path === credentialsRoot && method === 'POST') {

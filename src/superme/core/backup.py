@@ -22,6 +22,7 @@ DATABASE, SETTINGS, SKILLS = "state/superme.sqlite", "config/settings.yaml", "sk
 COUNTED = (("MCP servers", "SELECT COUNT(*) FROM resources WHERE type = 'mcp'"),
            ("API connections", "SELECT COUNT(*) FROM resources WHERE type = 'api'"),
            ("skills", "SELECT COUNT(*) FROM resources WHERE type = 'skill'"),
+           ("tools", "SELECT COUNT(*) FROM resources WHERE type = 'tool'"),
            ("memories", "SELECT COUNT(*) FROM memory_entries"),
            ("library folders", "SELECT COUNT(*) FROM library_folders"),
            ("credential references", "SELECT COUNT(*) FROM credentials"))

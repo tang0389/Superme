@@ -89,9 +89,9 @@ describe('P7 frozen connections page with strict HTTP/DTO fixtures', () => {
     await waitFor(() => expect(clients().queryByRole('alert')).not.toBeInTheDocument())
     expect(clients().getByText('No client has connected yet.', { exact: true })).toBeVisible()
     expect(screen.queryByText('Pending verification', { exact: true })).not.toBeInTheDocument()
-    expect(screen.getByText(/MCP, API, Skills, Memory and Clients/)).toBeVisible()
+    expect(screen.queryByText(/sample/i)).not.toBeInTheDocument()  // P10: the topbar sample badge is gone
     await navigate(user, 'Settings')
-    expect(screen.getByText(/Skills and Memory are persisted by the backend, as are the client records on the Clients page/)).toBeVisible()
+    expect(screen.queryByText(/sample/i)).not.toBeInTheDocument()  // P10: the sample reset section is gone
     expect(fixture.mutations()).toEqual([])
   })
 

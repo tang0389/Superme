@@ -25,6 +25,7 @@ from superme.core.mcp_manager import MCPManager, tool_identity
 from superme.core.library import Library
 from superme.core.skills import SkillManager
 from superme.core.memory import MemoryStore
+from superme.core.tools import ToolManager
 
 _STRING = {"type": "string"}
 _TAGS = {"type": "array", "items": _STRING, "maxItems": 10}
@@ -95,6 +96,27 @@ class EndpointTool(Tool):
             raise ToolError(exc.message) from None
         return ToolResult(content=[TextContent(type="text", text=text)],
                           structured_content={"status": status, "body": body}, is_error=status >= 400)
+
+
+class PythonTool(Tool):
+    """P10: one user-written Python function, run by ToolManager in a fresh process per call."""
+    _tools: ToolManager = PrivateAttr()
+    _resource_id: str = PrivateAttr()
+    _version: int = PrivateAttr()
+
+    def __init__(self, tools: ToolManager, item: dict):
+        super().__init__(name=item["tool"]["gateway_name"], description=item["tool"]["description"],
+                         parameters=item["tool"]["input_schema"])
+        self._tools = tools
+        self._resource_id = item["id"]
+        self._version = item["version"]
+
+    async def run(self, arguments: dict[str, Any]) -> ToolResult:
+        try:
+            result = await self._tools.call(self._resource_id, self._version, arguments)
+        except HubError as exc:
+            raise ToolError(exc.message) from None
+        return ToolResult(content=[TextContent(type="text", text=result)])
 
 
 class MemoryTool(Tool):
@@ -265,8 +287,9 @@ class SkillTool(Tool):
 
 class GatewayProvider(Provider):
     def __init__(self, manager: MCPManager, gateway: APIGateway, memory: MemoryStore, library: Library,
-                 skills: SkillManager):
+                 skills: SkillManager, tools: ToolManager):
         super().__init__()
+        self.tools = tools
         self.manager = manager
         self.gateway = gateway
         self.memory = memory
@@ -278,8 +301,10 @@ class GatewayProvider(Provider):
             return []
         exposed = await asyncio.to_thread(self.manager.exposed_tools)
         endpoints = await asyncio.to_thread(self.gateway.exposed_endpoints)
+        functions = await asyncio.to_thread(self.tools.exposed)
         return [GatewayTool(self.manager, server, tool) for server, tool in exposed] + [
             EndpointTool(self.gateway, connection, endpoint) for connection, endpoint in endpoints] + [
+            PythonTool(self.tools, item) for item in functions] + [
             MemoryTool(self.memory, "memory_remember"), MemoryTool(self.memory, "memory_recall")] + [
             LibraryTool(self.library, name) for name in LIBRARY_TOOLS] + [
             SkillTool(self.skills, name) for name in SKILL_TOOLS]

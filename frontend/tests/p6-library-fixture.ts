@@ -43,7 +43,7 @@ export function mockLibrary(initial: { folders?: Folder[] } = {}) {
     const path = url.pathname, query = Object.fromEntries(url.searchParams)
     state.calls.push({ method, path, query, body })
     if (path === '/backend/health' && method === 'GET') return reply({ status: 'ok', instance_id: 'p6-independent-ui' })
-    if (method === 'GET' && ['/backend/api/v1/mcp/servers', '/backend/api/v1/api/connections', '/backend/api/v1/credentials', '/backend/api/v1/skills', '/backend/api/v1/clients', '/backend/api/v1/memory/entries'].includes(path)) return reply({ items: [] })
+    if (method === 'GET' && ['/backend/api/v1/tools', '/backend/api/v1/mcp/servers', '/backend/api/v1/api/connections', '/backend/api/v1/credentials', '/backend/api/v1/skills', '/backend/api/v1/clients', '/backend/api/v1/memory/entries'].includes(path)) return reply({ items: [] })
     if (path === '/backend/api/v1/onboarding' && method === 'GET') return reply(onboarding())
     if (path === `${libraryRoot}/folders` && method === 'GET') return reply({ items: state.folders })
     if (path === `${libraryRoot}/folders` && method === 'POST') {

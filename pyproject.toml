@@ -1,6 +1,6 @@
 [project]
 name = "superme"
-version = "0.13.1"
+version = "0.14.0"
 description = "A local shared capability hub for personal agents"
 requires-python = ">=3.12,<3.13"
 dependencies = [

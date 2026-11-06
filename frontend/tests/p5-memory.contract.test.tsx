@@ -145,11 +145,9 @@ describe('P5 frozen memory user flow with strict HTTP/DTO fixtures', () => {
     await user.click(screen.getByRole('button', { name: 'New memory' }))
     expect(screen.getByText(/Only an explicit recall call by an Agent reads memory/)).toBeVisible()
     expect(screen.queryByText('Sample memory', { exact: true })).not.toBeInTheDocument()
-    expect(screen.getByText(/MCP, API, Skills, Memory and Clients/)).toBeVisible()
+    expect(screen.queryByText(/sample/i)).not.toBeInTheDocument()  // P10: the topbar sample badge is gone
     await navigate(user, 'Settings')
-    expect(screen.queryByText(/Memory sample/)).not.toBeInTheDocument()
-    expect(screen.getByText(/Memory, API connections, credentials and Skills/)).toBeVisible()
-    expect(screen.getByText(/Skills and Memory are persisted by the backend/)).toBeVisible()
+    expect(screen.queryByText(/sample/i)).not.toBeInTheDocument()  // P10: the sample reset section is gone
     expect(fixture.mutations()).toHaveLength(0)
   })
 })
