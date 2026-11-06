@@ -121,6 +121,56 @@ async def _serve(app, port_override: int | None) -> None:
                 _remove_server_file(runtime.paths)
 
 
+def _explain(data_dir: Path, query: str, scope: str | None, tags: list[str], include_superseded: bool) -> int:
+    """P11 debugging: ask the running backend how recall ranks entries for a question, and print it."""
+    import urllib.error
+    import urllib.request
+
+    try:
+        url = json.loads((data_dir / "server.json").read_text(encoding="utf-8"))["url"]
+        token = (data_dir / "config" / "token").read_text(encoding="utf-8").strip()
+    except (OSError, ValueError, KeyError, TypeError):
+        print(f"Superme is not running on {data_dir}.", file=sys.stderr)
+        return 1
+    body = {"query": query, "scope": scope, "tags": tags or None, "include_superseded": include_superseded}
+    request = urllib.request.Request(url + "/api/v1/memory/retrieval/explain", data=json.dumps(body).encode(), method="POST",
+                                     headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args, **kwargs):
+            return None  # the token goes to the loopback URL in server.json and nowhere else
+
+    # No proxy from the environment (http_proxy would receive the token) and no redirects.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect)
+    try:
+        with opener.open(request, timeout=30) as response:
+            result = json.loads(response.read())
+    except urllib.error.HTTPError as exc:
+        try:
+            print(f"Refused: {json.loads(exc.read())['error']['message']}", file=sys.stderr)
+        except (ValueError, KeyError, TypeError):
+            print(f"Refused: HTTP {exc.code}", file=sys.stderr)
+        return 1
+    except (OSError, ValueError):
+        print(f"Superme is not running on {data_dir}.", file=sys.stderr)
+        return 1
+
+    def lane(value, key=None):
+        if not value:
+            return "-"
+        return f"#{value['rank']}" + (f" {value[key]:.3f}" if key and value.get(key) is not None else "")
+
+    print(f"semantic search: {'used' if result['semantic'] else 'not used'}; rerank: {'used' if result['rerank'] else 'not used'}")
+    print(f"{'final':>7}  {'fused':>7}  {'recency':>7}  {'keyword':>8}  {'semantic':>12}  {'graph':>8}  {'rerank':>7}  title")
+    for item in result["items"]:
+        graph = f"#{item['graph']['rank']} {item['graph']['hops']}h" if item["graph"] else "-"
+        rerank = f"{item['rerank']:.3f}" if item["rerank"] is not None else "-"
+        print(f"{item['final']:7.4f}  {item['fused']:7.4f}  {item['recency']:7.3f}  {lane(item['keyword']):>8}  "
+              f"{lane(item['semantic'], 'similarity'):>12}  {graph:>8}  {rerank:>7}  {item['title']} [{item['scope']}]")
+    if not result["items"]:
+        print("(no entries)")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=os.environ.get("SUPERME_DATA_DIR"))
@@ -129,9 +179,16 @@ def main(argv: list[str] | None = None) -> int:
                         help="serve the built Web UI from this directory (default: SUPERME_UI_DIR)")
     parser.add_argument("--restore", type=Path, default=None, metavar="ZIP",
                         help="restore a backup into --data-dir while Superme is stopped, then exit")
+    parser.add_argument("--explain", default=None, metavar="QUESTION",
+                        help="debugging: show how the running backend's memory recall ranks entries, then exit")
+    parser.add_argument("--scope", default=None, help="with --explain: only this scope")
+    parser.add_argument("--tag", action="append", default=[], help="with --explain: entries with this tag (repeatable)")
+    parser.add_argument("--include-superseded", action="store_true", help="with --explain: also superseded entries")
     args = parser.parse_args(argv)
     if args.data_dir is None:
         parser.error("--data-dir or SUPERME_DATA_DIR is required")
+    if args.explain is not None:
+        return _explain(Path(args.data_dir).absolute(), args.explain, args.scope, args.tag, args.include_superseded)
     if args.restore is not None:
         try:
             print(backup.restore(Path(args.data_dir).absolute(), Path(args.restore)))

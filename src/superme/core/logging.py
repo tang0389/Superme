@@ -18,7 +18,7 @@ from .paths import RuntimePaths
 MAX_BYTES = 1024 * 1024
 BACKUP_COUNT = 3
 _EVENTS = {"runtime_started", "runtime_stopped", "startup_failed", "http_request", "http_error", "api_call", "memory_tool", "library_tool", "skill_tool", "tool_call", "backup_created",
-           "shutdown_requested"}
+           "shutdown_requested", "memory_index"}
 _METHODS = {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "CONNECT"}
 _ROUTES = {
     "/health", "/ready", "/api/v1/settings", "/api/v1/resources",
@@ -31,7 +31,10 @@ _ROUTES = {
     "/api/v1/api/connections/{id}/test", "/api/v1/api/connections/{id}/enabled",
     "/api/v1/skills", "/api/v1/skills/{id}", "/api/v1/skills/{id}/content",
     "/api/v1/skills/{id}/reimport", "/api/v1/skills/{id}/enabled",
-    "/api/v1/memory/entries", "/api/v1/memory/entries/{id}",
+    "/api/v1/memory/entries", "/api/v1/memory/entries/{id}", "/api/v1/memory/entries/{id}/history",
+    "/api/v1/memory/retrieval", "/api/v1/memory/retrieval/semantic", "/api/v1/memory/retrieval/graph",
+    "/api/v1/memory/retrieval/ranking", "/api/v1/memory/retrieval/explain", "/api/v1/memory/retrieval/{layer}",
+    "/api/v1/memory/retrieval/{layer}/reindex",
     "/api/v1/clients", "/api/v1/clients/{name:path}", "/api/v1/clients/{name:path}/enabled",
     "/api/v1/onboarding", "/api/v1/onboarding/claude-desktop.mcpb",
     "/api/v1/onboarding/chatgpt-plugin.zip", "/api/v1/onboarding/skills.zip",
@@ -83,6 +86,12 @@ def _safe_fields(fields: dict) -> dict:
     status = fields.get("status")
     if isinstance(status, str) and _IDENTIFIER.fullmatch(status):
         result["status"] = status
+    layer = fields.get("layer")  # P11 memory_index
+    if layer in ("semantic", "graph", "entities"):
+        result["layer"] = layer
+    count = fields.get("count")
+    if type(count) is int and count >= 0:
+        result["count"] = count
     stack = fields.get("stack")
     if isinstance(stack, list):
         frames = []

@@ -18,96 +18,185 @@ export interface MemoryEntry {
   version: number
   created_at: string
   updated_at: string
+  superseded: boolean
+  superseded_reason: string
+  superseded_by: string | null
+  updated_by: string | null
+  use_count: number
+  last_used_at: string | null
 }
+export interface MemoryEntity { id: string; name: string; type: string; aliases: string[] }
+export interface MemoryRelationship { source: string; type: string; target: string }
+export type MemoryDetail = MemoryEntry & { entities: MemoryEntity[]; relationships: MemoryRelationship[] }
+export interface MemoryVersion { version: number; changed_by: string | null; changed_at: string; entry: Pick<MemoryEntry, 'title' | 'approach' | 'outcome' | 'scope' | 'tags' | 'verified' | 'pinned' | 'suppressed' | 'superseded' | 'superseded_reason' | 'superseded_by'> }
 export type MemoryInput = { title: string; approach: string; outcome: string; scope: string; tags: string[]; verified: boolean }
-export type MemoryPatch = { expected_version: number } & Partial<MemoryInput & { pinned: boolean; suppressed: boolean }>
-export type MemoryFilter = { q?: string; scope?: string; tag?: string; suppressed?: boolean; limit?: number }
+export type MemoryPatch = { expected_version: number } & Partial<MemoryInput & { pinned: boolean; suppressed: boolean; superseded: boolean }>
+export type MemoryFilter = { q?: string; scope?: string; tag?: string; suppressed?: boolean; superseded?: boolean; limit?: number }
 /** Same shape as MCPError so displayError treats every backend client alike. */
 export class MemoryError extends MCPError {}
 
-export const memoryKeys = { all: ['memory'] as const, lists: ['memory', 'list'] as const, list: (filter: MemoryFilter) => ['memory', 'list', filter] as const, detail: (id: string) => ['memory', 'entry', id] as const }
+export type Layer = 'semantic' | 'graph'
+export interface ModelRef { resource_id: string; endpoint: string; label: string }
+export interface RetrievalEndpoint extends ModelRef { connection: string; capability: string | null }
+interface LayerState { enabled: boolean; indexed: number; pending: number; failed: number; last_error: string | null }
+export interface Ranking { top_k: number; keyword_weight: number; semantic_weight: number; graph_weight: number; max_depth: number; entity_threshold: number; duplicate_threshold: number; recency_weight: number; half_life_days: number; min_similarity: number }
+export interface Retrieval {
+  version: number
+  endpoints: RetrievalEndpoint[]
+  keyword: { enabled: boolean }
+  semantic: LayerState & { embedding: ModelRef | null; rerank: ModelRef | null; dimension: number | null }
+  graph: LayerState & { model: ModelRef | null; query_keywords: boolean; entities: number; relationships: number }
+  ranking: Ranking
+}
+export type LayerConfig = { embedding: { resource_id: string; endpoint: string }; rerank: { resource_id: string; endpoint: string } | null } | { model: { resource_id: string; endpoint: string }; query_keywords: boolean }
+
+export const memoryKeys = { all: ['memory'] as const, lists: ['memory', 'list'] as const, list: (filter: MemoryFilter) => ['memory', 'list', filter] as const, detail: (id: string) => ['memory', 'entry', id] as const, graph: (id: string) => ['memory', 'graph', id] as const, history: (id: string) => ['memory', 'history', id] as const, retrieval: ['memory-retrieval'] as const }
 const stringArray = (value: unknown): value is string[] => Array.isArray(value) && value.every(item => typeof item === 'string')
-function isEntry(value: unknown): value is MemoryEntry {
+const isString = (value: unknown): value is string => typeof value === 'string'
+const nullableString = (value: unknown) => value === null || typeof value === 'string'
+const isCount = (value: unknown) => Number.isInteger(value) && Number(value) >= 0
+function isP5Entry(value: unknown): value is Record<string, unknown> {
   return isObject(value) && typeof value.id === 'string' && typeof value.title === 'string' && typeof value.approach === 'string' && typeof value.outcome === 'string' && typeof value.scope === 'string' && typeof value.verified === 'boolean' && stringArray(value.tags) && (value.source_client === null || typeof value.source_client === 'string') && typeof value.pinned === 'boolean' && typeof value.suppressed === 'boolean' && typeof value.content_hash === 'string' && Number.isInteger(value.version) && Number(value.version) > 0 && typeof value.created_at === 'string' && typeof value.updated_at === 'string'
 }
-const one = (value: unknown): MemoryEntry => { if (!isEntry(value)) throw new Error('invalid_response'); return value }
-const many = (value: unknown): MemoryEntry[] => { if (!isObject(value) || !Array.isArray(value.items) || !value.items.every(isEntry)) throw new Error('invalid_response'); return value.items }
+// P11 fields are checked when present; a P5-shaped entry reads as not superseded and never used.
+const p11Fields: Array<[string, (value: unknown) => boolean]> = [['superseded', value => typeof value === 'boolean'], ['superseded_reason', isString], ['superseded_by', nullableString], ['updated_by', nullableString], ['use_count', isCount], ['last_used_at', nullableString]]
+const p11Defaults = { superseded: false, superseded_reason: '', superseded_by: null, updated_by: null, use_count: 0, last_used_at: null }
+function one(value: unknown): MemoryEntry {
+  if (!isP5Entry(value) || !p11Fields.every(([key, check]) => value[key] === undefined || check(value[key]))) throw new Error('invalid_response')
+  return { ...p11Defaults, ...value } as MemoryEntry
+}
+const many = (value: unknown): MemoryEntry[] => { if (!isObject(value) || !Array.isArray(value.items)) throw new Error('invalid_response'); return value.items.map(one) }
+const isEntity = (value: unknown) => isObject(value) && isString(value.id) && isString(value.name) && isString(value.type) && stringArray(value.aliases)
+const isRelationship = (value: unknown) => isObject(value) && isString(value.source) && isString(value.type) && isString(value.target)
+function detail(value: unknown): MemoryDetail {
+  const entry = one(value), { entities = [], relationships = [] } = value as Record<string, unknown>
+  if (!Array.isArray(entities) || !entities.every(isEntity) || !Array.isArray(relationships) || !relationships.every(isRelationship)) throw new Error('invalid_response')
+  return { ...entry, entities, relationships }
+}
+function history(value: unknown): MemoryVersion[] {
+  const ok = isObject(value) && Array.isArray(value.items) && value.items.every(item => isObject(item) && isCount(item.version) && nullableString(item.changed_by) && isString(item.changed_at) && isObject(item.entry) && ['title', 'approach', 'outcome', 'scope'].every(key => isString((item.entry as Record<string, unknown>)[key])) && stringArray(item.entry.tags))
+  if (!ok) throw new Error('invalid_response')
+  return value.items as MemoryVersion[]
+}
+const rankingKeys: Array<keyof Ranking> = ['top_k', 'keyword_weight', 'semantic_weight', 'graph_weight', 'max_depth', 'entity_threshold', 'duplicate_threshold', 'recency_weight', 'half_life_days', 'min_similarity']
+const isRef = (value: unknown): value is Record<string, unknown> => isObject(value) && isString(value.resource_id) && isString(value.endpoint) && isString(value.label)
+const nullOrRef = (value: unknown) => value === null || isRef(value)
+const isLayer = (value: unknown): value is Record<string, unknown> => isObject(value) && typeof value.enabled === 'boolean' && isCount(value.indexed) && isCount(value.pending) && isCount(value.failed) && nullableString(value.last_error)
+function retrieval(value: unknown): Retrieval {
+  const ok = isObject(value) && isCount(value.version) && Array.isArray(value.endpoints) && value.endpoints.every(item => isRef(item) && isString(item.connection) && nullableString(item.capability)) && isObject(value.keyword)
+    && isLayer(value.semantic) && nullOrRef(value.semantic.embedding) && nullOrRef(value.semantic.rerank)
+    && isLayer(value.graph) && nullOrRef(value.graph.model) && typeof value.graph.query_keywords === 'boolean' && isCount(value.graph.entities) && isCount(value.graph.relationships)
+    && isObject(value.ranking) && rankingKeys.every(key => typeof (value.ranking as Record<string, unknown>)[key] === 'number')
+  if (!ok) throw new Error('invalid_response')
+  return value as unknown as Retrieval
+}
 
 // Fixed texts per contract §4: a refusal carries only its code, and the UI never renders the backend message.
 const codeText: Record<string, string> = {
   memory_exists: 'A memory with the same content already exists.',
   version_conflict: 'This memory was updated elsewhere. Refresh and retry.',
 }
+// P11 Retrieval: a failed endpoint test shows the backend's own error (it names the format or upstream problem).
+const retrievalText: Record<string, string> = {
+  memory_no_endpoint: 'Register an API first.',
+  memory_endpoint_format: 'The endpoint request or response format was not recognized.',
+  memory_layer_off: 'Turn this layer on first.',
+  validation_error: 'A value is out of range.',
+  version_conflict: 'Retrieval settings changed elsewhere. Refresh and retry.',
+}
 export const limitsText = 'Fields failed validation (title 1–120, approach 1–4000, outcome ≤4000, scope 1–200, up to 10 tags of ≤32 characters each).'
-function errorMessage(status: number, code: string): string {
+function errorMessage(status: number, code: string, retrieving: boolean): string {
   if (status === 401) return tokenRequired
-  if (codeText[code]) return codeText[code]
-  if (status === 409) return codeText.version_conflict
+  const texts = retrieving ? retrievalText : codeText
+  if (texts[code]) return texts[code]
+  if (status === 409) return texts.version_conflict
   if (status === 404) return 'This memory no longer exists. Refresh the list.'
-  if (status === 422) return limitsText
+  if (status === 422) return retrieving ? retrievalText.validation_error : limitsText
+  if (status === 502 || status === 504) return 'The endpoint test failed.'
   if (status === 503) return 'Backend is not ready yet. Try again later.'
   return 'Request failed. Try again later.'
 }
-async function request<T>(path: string, parse: (value: unknown) => T, method = 'GET', body?: unknown): Promise<T> {
-  const writing = method !== 'GET'
+/** testing: a PUT that calls the chosen endpoint on the spot; it waits longer, and its 422 / 502 / 504 are definite failures. */
+async function request<T>(path: string, parse: (value: unknown) => T, method = 'GET', body?: unknown, testing = false): Promise<T> {
+  const writing = method !== 'GET', retrieving = path.startsWith('/retrieval')
   const controller = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
   const work = async () => {
     let response: Response
     try {
-      response = await fetch(`/backend/api/v1/memory/entries${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: body === undefined ? authHeaders() : { ...authHeaders(), 'Content-Type': 'application/json' }, credentials: 'omit', cache: 'no-store', signal: controller.signal })
+      response = await fetch(`/backend/api/v1/memory${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: body === undefined ? authHeaders() : { ...authHeaders(), 'Content-Type': 'application/json' }, credentials: 'omit', cache: 'no-store', signal: controller.signal })
     } catch { throw new MemoryError(writing ? 'Request interrupted; the outcome is unknown. Refresh the list to check before retrying.' : 'Could not read backend data. Make sure the backend is running and retry.', 0, writing) }
     if (!response.ok) {
-      let code = ''
-      try { const payload: unknown = await response.json(); if (isObject(payload) && isObject(payload.error) && typeof payload.error.code === 'string') code = payload.error.code } catch { /* never render untrusted error text */ }
-      const uncertain = writing && response.status >= 500
-      throw new MemoryError(uncertain ? 'The backend did not confirm the outcome. Refresh the list to check before retrying.' : errorMessage(response.status, code), response.status, uncertain)
+      let code = '', message = ''
+      try { const payload: unknown = await response.json(); if (isObject(payload) && isObject(payload.error)) { if (typeof payload.error.code === 'string') code = payload.error.code; if (typeof payload.error.message === 'string') message = payload.error.message.trim().slice(0, 300) } } catch { /* no usable error body */ }
+      const failedTest = testing && ([502, 504].includes(response.status) || code === 'memory_endpoint_format')
+      const uncertain = writing && response.status >= 500 && !failedTest
+      throw new MemoryError(uncertain ? 'The backend did not confirm the outcome. Refresh the list to check before retrying.' : failedTest && message ? message : errorMessage(response.status, code, retrieving), response.status, uncertain)
     }
     try { return parse(response.status === 204 ? null : await response.json()) }
     catch { throw new MemoryError(writing ? 'The backend response could not be verified; the outcome is unknown. Refresh the list to check before retrying.' : 'Backend response has an unexpected shape. Retry.', response.status, writing) }
   }
   try {
     return await Promise.race([work(), new Promise<never>((_, reject) => {
-      timer = setTimeout(() => { controller.abort(); reject(new MemoryError(writing ? 'Request timed out; the outcome is unknown. Refresh the list to check before retrying.' : 'Read timed out. Retry.', 0, writing)) }, 10000)
+      timer = setTimeout(() => { controller.abort(); reject(new MemoryError(writing ? 'Request timed out; the outcome is unknown. Refresh the list to check before retrying.' : 'Read timed out. Retry.', 0, writing)) }, testing ? 75000 : 10000)
     })])
   } finally { if (timer !== undefined) clearTimeout(timer) }
 }
 
 const encode = encodeURIComponent
-// Only non-default filters travel; the bare list is the contract default (no suppressed entries, limit 50).
+// Only non-default filters travel; the bare list is the contract default (no suppressed or superseded entries, limit 50).
 function search(filter: MemoryFilter): string {
   const params = new URLSearchParams()
   if (filter.q) params.set('q', filter.q)
   if (filter.scope) params.set('scope', filter.scope)
   if (filter.tag) params.set('tag', filter.tag)
   if (filter.suppressed) params.set('suppressed', 'true')
+  if (filter.superseded) params.set('superseded', 'true')
   if (filter.limit) params.set('limit', String(filter.limit))
   const text = params.toString()
   return text ? `?${text}` : ''
 }
 export const memoryAPI = {
-  list: (filter: MemoryFilter = {}) => request(search(filter), many),
-  get: (id: string) => request(`/${encode(id)}`, one),
-  add: (body: MemoryInput) => request('', one, 'POST', body),
-  edit: (id: string, body: MemoryPatch) => request(`/${encode(id)}`, one, 'PATCH', body),
-  remove: (id: string, version: number) => request(`/${encode(id)}?expected_version=${version}`, () => undefined, 'DELETE'),
+  list: (filter: MemoryFilter = {}) => request(`/entries${search(filter)}`, many),
+  get: (id: string) => request(`/entries/${encode(id)}`, detail),
+  history: (id: string) => request(`/entries/${encode(id)}/history`, history),
+  add: (body: MemoryInput) => request('/entries', one, 'POST', body),
+  edit: (id: string, body: MemoryPatch) => request(`/entries/${encode(id)}`, one, 'PATCH', body),
+  remove: (id: string, version: number) => request(`/entries/${encode(id)}?expected_version=${version}`, () => undefined, 'DELETE'),
+  retrieval: () => request('/retrieval', retrieval),
+  enable: (layer: Layer, version: number, config: LayerConfig) => request(`/retrieval/${layer}`, retrieval, 'PUT', { expected_version: version, ...config }, true),
+  disable: (layer: Layer, version: number) => request(`/retrieval/${layer}?expected_version=${version}`, retrieval, 'DELETE'),
+  reindex: (layer: Layer, version: number) => request(`/retrieval/${layer}/reindex`, retrieval, 'POST', { expected_version: version }),
+  ranking: (version: number, ranking: Ranking) => request('/retrieval/ranking', retrieval, 'PUT', { expected_version: version, ...ranking }),
 }
 export const sourceLabel = (entry: MemoryEntry) => entry.source_client && entry.source_client !== 'user' ? entry.source_client : 'User'
+export const editorName = (name: string | null) => name === 'user' ? 'User' : name || 'Unknown'
+/** The last editor; an entry never changed since P11 counts its creator. */
+export const editorLabel = (entry: MemoryEntry) => entry.updated_by ? editorName(entry.updated_by) : sourceLabel(entry)
 // Tags split on the ASCII comma and the full-width comma (U+FF0C) alike, so CJK input keeps working.
 export const parseTags = (text: string) => [...new Set(text.split(/[,\uFF0C]/).map(tag => tag.trim()).filter(Boolean))]
+// The default list holds enabled, current entries; "Superseded" holds enabled, superseded ones; "Disabled" holds every disabled one.
+const belongs = (entry: MemoryEntry, filter: MemoryFilter = {}) => filter.suppressed ? entry.suppressed : !entry.suppressed && entry.superseded === !!filter.superseded
 /** Keeps every loaded list consistent: a changed entry stays in place where it still belongs, joins at the top when new, and leaves lists it no longer matches. */
 export function placeEntry(client: QueryClient, id: string, entry: MemoryEntry | undefined) {
   if (entry) client.setQueryData(memoryKeys.detail(id), entry)
   else client.removeQueries({ queryKey: memoryKeys.detail(id) })
   for (const [key, old] of client.getQueriesData<MemoryEntry[]>({ queryKey: memoryKeys.lists })) {
     if (!old) continue
-    const placed = entry && entry.suppressed === !!(key[2] as MemoryFilter | undefined)?.suppressed ? entry : undefined
+    const placed = entry && belongs(entry, key[2] as MemoryFilter | undefined) ? entry : undefined
     const next = old.flatMap(item => item.id !== id ? [item] : placed ? [placed] : [])
     client.setQueryData(key, placed && !old.some(item => item.id === id) ? [placed, ...next] : next)
   }
 }
 export function useMemories(filter: MemoryFilter) {
   return useQuery({ queryKey: memoryKeys.list(filter), queryFn: () => memoryAPI.list(filter), networkMode: 'always', retry: false, refetchOnMount: 'always', placeholderData: keepPreviousData })
+}
+/** The selected entry's entities and relationships (GET by id); an older or failed read just shows none. */
+export function useMemoryGraph(id: string) {
+  return useQuery({ queryKey: memoryKeys.graph(id), queryFn: () => memoryAPI.get(id), enabled: !!id, networkMode: 'always', retry: false })
+}
+export function useMemoryHistory(id: string, open: boolean) {
+  return useQuery({ queryKey: memoryKeys.history(id), queryFn: () => memoryAPI.history(id), enabled: open && !!id, networkMode: 'always', retry: false, refetchOnMount: 'always' })
 }
 export function useMemoryMutation<T>(id: string, action: (input: T) => Promise<MemoryEntry | undefined>, operation = 'update') {
   const client = useQueryClient()
@@ -118,5 +207,20 @@ export function useMemoryMutation<T>(id: string, action: (input: T) => Promise<M
     retry: false,
     onSuccess: entry => placeEntry(client, id, entry),
     onSettled: async () => { await client.invalidateQueries({ queryKey: memoryKeys.all }) },
+  })
+}
+export function useRetrieval() {
+  return useQuery({ queryKey: memoryKeys.retrieval, queryFn: memoryAPI.retrieval, networkMode: 'always', retry: false, refetchOnMount: 'always' })
+}
+/** Every Retrieval write answers with the whole DTO; a conflict or an unconfirmed write rereads it. */
+export function useRetrievalMutation<T>(action: (input: T) => Promise<Retrieval>, operation: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationKey: ['memory-retrieval', operation],
+    mutationFn: action,
+    networkMode: 'always',
+    retry: false,
+    onSuccess: data => client.setQueryData(memoryKeys.retrieval, data),
+    onError: async error => { if (error instanceof MemoryError && (error.status === 409 || error.uncertain)) await client.invalidateQueries({ queryKey: memoryKeys.retrieval }) },
   })
 }

@@ -14,7 +14,7 @@ from superme.core import backup as backup_module, library as library_module, onb
 from superme.core.errors import HubError
 
 from .models import (APICreate, APIPatch, APITest, CredentialCreate, CredentialPatch, MCPCreate, MCPEnabled,
-                     ClientEnabled, LibraryFolderCreate, LibraryFolderPatch, MCPImport, MCPPatch, MCPTools, MCPVersion, MemoryCreate, MemoryPatch,
+                     ClientEnabled, LibraryFolderCreate, LibraryFolderPatch, MCPImport, MCPPatch, MCPTools, MCPVersion, MemoryCreate, MemoryPatch, ExplainRequest, GraphConfig, RankingConfig, SemanticConfig,
                      QueryVersion, ResourceCreate, ResourcePatch, SkillCreate, ToolCreate, ToolFile)
 
 
@@ -317,31 +317,88 @@ def ready_memory(request: Request):
 async def list_memory(request: Request, q: Annotated[str | None, Query(max_length=200)] = None,
                       scope: Annotated[str | None, Query(max_length=200)] = None,
                       tag: Annotated[str | None, Query(max_length=32)] = None,
-                      suppressed: bool = False, limit: Annotated[int, Query(ge=1, le=200)] = 50):
-    items = await run_in_threadpool(ready_memory(request).list, query=q, scope=scope, tag=tag, suppressed=suppressed, limit=limit)
+                      suppressed: bool = False, superseded: bool = False, limit: Annotated[int, Query(ge=1, le=200)] = 50):
+    items = await run_in_threadpool(ready_memory(request).list, query=q, scope=scope, tag=tag, suppressed=suppressed,
+                                    superseded=superseded, limit=limit)
     return {"items": items}
 
 
 @router.post("/api/v1/memory/entries", status_code=201)
 async def create_memory(request: Request, payload: MemoryCreate):
-    return await run_in_threadpool(ready_memory(request).create, payload.model_dump(), "user")
+    entry = await run_in_threadpool(ready_memory(request).create, payload.model_dump(), "user")
+    request.app.state.retrieval.changed()
+    return entry
 
 
 @router.get("/api/v1/memory/entries/{id}")
 async def get_memory(request: Request, id: str):
-    return await run_in_threadpool(ready_memory(request).get, id)
+    entry = await run_in_threadpool(ready_memory(request).get, id)
+    entry.update(await run_in_threadpool(request.app.state.retrieval.entry_graph, entry["id"]))
+    return entry
+
+
+@router.get("/api/v1/memory/entries/{id}/history")
+async def memory_history(request: Request, id: str):
+    return {"items": await run_in_threadpool(ready_memory(request).history, id)}
 
 
 @router.patch("/api/v1/memory/entries/{id}")
 async def patch_memory(request: Request, id: str, payload: MemoryPatch):
     changes = payload.model_dump(exclude_unset=True, exclude={"expected_version"})
-    return await run_in_threadpool(ready_memory(request).update, id, payload.expected_version, changes)
+    entry = await run_in_threadpool(ready_memory(request).update, id, payload.expected_version, changes)
+    request.app.state.retrieval.changed()
+    return entry
 
 
 @router.delete("/api/v1/memory/entries/{id}", status_code=204)
 async def delete_memory(request: Request, id: str, expected_version: Annotated[QueryVersion, Query()]):
     await run_in_threadpool(ready_memory(request).delete, id, expected_version)
+    await run_in_threadpool(request.app.state.retrieval.forget, id)
     return Response(status_code=204)
+
+
+def ready_retrieval(request: Request):
+    ready_runtime(request)
+    return request.app.state.retrieval
+
+
+@router.get("/api/v1/memory/retrieval")
+async def get_retrieval(request: Request):
+    return await run_in_threadpool(ready_retrieval(request).describe)
+
+
+@router.put("/api/v1/memory/retrieval/semantic")
+async def put_semantic(request: Request, payload: SemanticConfig):
+    return await ready_retrieval(request).set_semantic(payload.model_dump())
+
+
+@router.put("/api/v1/memory/retrieval/graph")
+async def put_graph(request: Request, payload: GraphConfig):
+    return await ready_retrieval(request).set_graph(payload.model_dump())
+
+
+@router.put("/api/v1/memory/retrieval/ranking")
+async def put_ranking(request: Request, payload: RankingConfig):
+    return await run_in_threadpool(ready_retrieval(request).set_ranking, payload.model_dump())
+
+
+@router.post("/api/v1/memory/retrieval/explain")
+async def explain_recall(request: Request, payload: ExplainRequest):
+    """Debugging only: scripts/memory-explain.sh prints this; the UI and agents never call it."""
+    return await ready_retrieval(request).explain(payload.model_dump())
+
+
+@router.delete("/api/v1/memory/retrieval/{layer}")
+async def disable_layer(request: Request, layer: str, expected_version: Annotated[QueryVersion, Query()]):
+    return await run_in_threadpool(ready_retrieval(request).disable, layer, expected_version)
+
+
+@router.post("/api/v1/memory/retrieval/{layer}/reindex")
+async def reindex_layer(request: Request, layer: str, payload: MCPVersion):
+    retrieval = ready_retrieval(request)
+    result = await run_in_threadpool(retrieval.reindex, layer, payload.expected_version)
+    retrieval.changed()
+    return result
 
 
 def ready_library(request: Request):

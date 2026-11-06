@@ -7,14 +7,14 @@ import socket
 import subprocess
 from uuid import uuid4
 
-from .helpers import BASE, BODY, CLIENT, HEADER, TOOLS, agent, create, dumped, error, failed, get, header, ids, listed, patch, payload, recalled, result_of
+from .helpers import BASE, BODY, CLIENT, HEADER, TOOLS, agent, create, dumped, error, failed, get, header, ids, listed, patch, payload, recalled, result_of, unused
 
 def remembered(n=0, **changes):
     return {'title': f'Remembered note {n}', 'approach': f'agent approach {n} {BODY}', 'outcome': f'agent outcome {n} {BODY}', 'scope': 'fixture', 'tags': ['agent', f'r{n}'], **changes}
 
 async def recall(gateway, **arguments):
     result = result_of(await gateway.call_tool('memory_recall', arguments))
-    assert set(result) == {'entries'} and isinstance(result['entries'], list)
+    assert set(result) == {'entries', 'semantic'} and isinstance(result['entries'], list)  # P11 adds 'semantic'
     return [header(value) for value in result['entries']]
 
 async def test_handshake_and_list_tools_expose_two_fixed_tools_without_entry_text(client):
@@ -113,7 +113,7 @@ async def test_recall_by_id_filters_limit_default_order_and_suppression(client, 
         heads = {h['id']: h for h in await recall(gateway, scope='superme')}
         assert heads[e1['id']] == {key: e1[key] for key in HEADER} and heads[e3['id']]['pinned'] is True and heads[e1['id']]['pinned'] is False
         assert heads[e1['id']]['verified'] is True and heads[e3['id']]['verified'] is False
-    assert full == e3 and full['pinned'] is True
+    assert full == unused(e3) and full['pinned'] is True
 
 async def test_recall_total_bytes_capped_at_8_kib_by_truncating_entry_count(client):
     for n in range(40):
@@ -139,8 +139,8 @@ async def test_pinned_entries_are_never_changed_by_tool_calls(client):
         assert created['status'] == 'created' and created['entry']['id'] != pinned['id']
         full = await recalled(gateway, pinned)
         assert set(ids(await recall(gateway, query='pinned guidance'))) <= {pinned['id'], created['entry']['id']}
-    assert get(client, pinned) == pinned and pinned['version'] == 2 and pinned['pinned'] is True and len(listed(client)) == 2
-    assert full == pinned
+    assert unused(get(client, pinned)) == unused(pinned) and pinned['version'] == 2 and pinned['pinned'] is True and len(listed(client)) == 2
+    assert full == unused(pinned)
 
 async def test_memory_text_never_reaches_logs_while_tool_events_do(client, data_dir):
     item = create(client, title='LOG_TITLE_SENTINEL_P5', approach=f'approach {BODY}', outcome=f'outcome {BODY}', scope='LOG_SCOPE_SENTINEL_P5', tags=['LOG_TAG_SENTINEL_P5'])
@@ -159,7 +159,7 @@ async def test_memory_text_never_reaches_logs_while_tool_events_do(client, data_
     assert b'memory_tool' in logs and b'memory_remember' in logs and b'memory_recall' in logs
     for marker in (b'LOG_TITLE_SENTINEL_P5', b'LOG_SCOPE_SENTINEL_P5', b'LOG_TAG_SENTINEL_P5', BODY.encode(), b'y' * 64, b'x' * 33):
         assert marker not in logs, marker
-    assert full == item
+    assert full == unused(item)
 
 async def test_no_subprocess_or_network_during_any_operation(client, monkeypatch):
     attempts = []
@@ -171,10 +171,10 @@ async def test_no_subprocess_or_network_during_any_operation(client, monkeypatch
     item = patch(client, create(client, **payload(9)), verified=True)
     assert listed(client, q='Fixture') == [item] and get(client, item) == item
     async with agent(client) as gateway:
-        assert len(await gateway.list_tools()) == 7  # P6: plus the three fixed library tools; P9: plus skill_list / skill_read
+        assert len(await gateway.list_tools()) == 8  # P6: plus the three fixed library tools; P9: plus skill_list / skill_read; P11: memory_update
         assert result_of(await gateway.call_tool('memory_remember', remembered(7, allow_similar=True)))['status'] == 'created'
         assert len(await recall(gateway, scope='fixture')) == 2
         full = await recalled(gateway, item)
         await failed(gateway, 'memory_remember', {'title': 'x'})
     assert client.delete(f"{BASE}/{item['id']}", params={'expected_version': 2}).status_code == 204 and not attempts
-    assert full == item
+    assert full == unused(item)

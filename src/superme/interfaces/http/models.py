@@ -173,6 +173,43 @@ class MemoryPatch(MCPVersion):
     verified: bool | None = None
     pinned: bool | None = None
     suppressed: bool | None = None
+    superseded: bool | None = None
+    superseded_reason: Annotated[str, Field(max_length=500)] | None = None
+    superseded_by: Annotated[str, Field(max_length=36)] | None = None
+
+
+class EndpointRef(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    resource_id: Annotated[str, Field(min_length=1, max_length=64)]
+    endpoint: Annotated[str, Field(min_length=1, max_length=80)]
+
+
+class SemanticConfig(MCPVersion):
+    embedding: EndpointRef
+    rerank: EndpointRef | None = None
+
+
+class GraphConfig(MCPVersion):
+    model: EndpointRef
+    query_keywords: bool = False
+
+
+Weight = Annotated[float, Field(ge=0, le=1, strict=False)]
+Threshold = Annotated[float, Field(ge=0.5, le=0.99, strict=False)]
+
+
+class RankingConfig(MCPVersion):
+    keyword_weight: Weight
+    semantic_weight: Weight
+    graph_weight: Weight
+    min_similarity: Annotated[float, Field(ge=0, le=0.9, strict=False)]
+    max_depth: Annotated[int, Field(ge=1, le=2)]
+    entity_threshold: Threshold
+    duplicate_threshold: Threshold
+    recency_weight: Weight
+    half_life_days: Annotated[int, Field(ge=7, le=3650)]
+    top_k: Annotated[int, Field(ge=1, le=20)]
 
 
 class ClientEnabled(BaseModel):
@@ -194,3 +231,13 @@ class LibraryFolderPatch(MCPVersion):
     name: Annotated[str, Field(min_length=1, max_length=64)] | None = None
     description: Annotated[str, Field(max_length=500)] | None = None
     excluded: Annotated[list[Annotated[str, Field(min_length=1, max_length=512)]], Field(max_length=20)] | None = None
+
+
+class ExplainRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    query: Annotated[str, Field(min_length=1, max_length=200)]
+    scope: Annotated[str, Field(max_length=200)] | None = None
+    tags: MemoryTags | None = None
+    include_superseded: bool = False
+    limit: Annotated[int, Field(ge=1, le=20)] | None = None

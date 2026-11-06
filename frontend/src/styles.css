@@ -494,3 +494,23 @@ select:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .endpoint-open small { color: var(--muted); font-size: 10.5px; }
 .endpoint-open:hover strong { color: var(--accent-text); }
 .collection-chevron.open { transform: rotate(90deg); }
+/* P11 Memory: row badges, the Enabled switch, entities and relationships, history, the Retrieval dialog */
+.memory-filters button { padding: 6px 4px; }
+.memory-meta { display: flex; flex-wrap: wrap; gap: 3px 9px; margin-top: 8px; }
+.memory-item .memory-meta em { margin-top: 0; }
+.memory-item .memory-meta em.flag { color: var(--muted); }
+.editor-actions { flex-wrap: wrap; justify-content: flex-end; }
+.memory-enabled { display: inline-flex; align-items: center; gap: 7px; font-size: 11px; color: var(--secondary); margin-right: 4px; }
+.memory-graph, .memory-history { list-style: none; margin-top: 10px; }
+.memory-graph li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 6px 0; border-bottom: 1px solid var(--line-soft); font-size: 12px; overflow-wrap: anywhere; }
+.memory-graph strong { font-weight: 500; }
+.memory-graph small, .memory-history small { color: var(--muted); font-size: 10.5px; }
+.memory-history li { padding: 12px 0; border-bottom: 1px solid var(--line-soft); }
+.memory-history p { margin-top: 6px; font-size: 12px; line-height: 1.8; color: var(--secondary); white-space: pre-wrap; overflow-wrap: anywhere; }
+.retrieval-layer .resource-row { min-height: 64px; }
+.retrieval-layer .detail-facts { margin-top: 4px; }
+.retrieval-stats { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 10px 0; font-size: 11px; color: var(--muted); }
+.retrieval-stats strong { color: var(--secondary); font-weight: 550; }
+.retrieval-stats .button { margin-left: auto; }
+.ranking-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 14px 12px; margin-top: 14px; }
+.ranking-grid label { display: block; }

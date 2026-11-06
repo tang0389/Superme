@@ -20,12 +20,13 @@ from superme.core.runtime import HubRuntime
 from superme.core.mcp_manager import MCPManager
 from superme.core.library import Library
 from superme.core.memory import MemoryStore
+from superme.core.memory_retrieval import MemoryRetrieval
 from superme.core.skills import SkillManager
 from superme.core.tools import ToolManager
 from superme.interfaces.http.boundary import ManagementBoundaryMiddleware, error_response
 from superme.interfaces.http.routes import router
 from superme.interfaces.http.ui import BackendPrefix, install_ui
-from superme.interfaces.mcp import ClientMiddleware, EndSessions, GatewayProvider
+from superme.interfaces.mcp import INSTRUCTIONS, ClientMiddleware, EndSessions, GatewayProvider
 
 
 def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | None = None,
@@ -44,11 +45,12 @@ def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | N
     manager = MCPManager(runtime, credentials)
     gateway = APIGateway(runtime, credentials, transport)
     memory = MemoryStore(runtime)
+    retrieval = MemoryRetrieval(runtime, memory, gateway)
     library = Library(runtime)
     clients = ClientRegistry(runtime)
     skills = SkillManager(runtime)
     tools = ToolManager(runtime, credentials)
-    mcp = FastMCP("Superme", providers=[GatewayProvider(manager, gateway, memory, library, skills, tools)],
+    mcp = FastMCP("Superme", instructions=INSTRUCTIONS, providers=[GatewayProvider(manager, gateway, retrieval, library, skills, tools)],
                   middleware=[ClientMiddleware(clients)], mask_error_details=True,
                   strict_input_validation=False, dereference_schemas=False, tasks=False)
     # Stateful sessions keep the client's clientInfo across requests (needed for per-client
@@ -63,9 +65,11 @@ def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | N
             manager.open()
             tools.open()
             gateway.open()
+            await retrieval.open()
             async with mcp_http.lifespan(app):
                 yield
         finally:
+            await retrieval.close()
             await gateway.close()
             await manager.close()
             await run_in_threadpool(runtime.close)
@@ -81,6 +85,7 @@ def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | N
     app.state.skills = skills
     app.state.tools = tools
     app.state.memory = memory
+    app.state.retrieval = retrieval
     app.state.library = library
     app.state.clients = clients
     app.state.mcp = mcp

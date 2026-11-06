@@ -17,7 +17,7 @@ from .errors import HubError
 from .paths import RuntimePaths
 
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 metadata = MetaData()
 resources = Table(
     "resources", metadata,
@@ -107,6 +107,66 @@ memory_entries = Table(
     Column("updated_at", String(32), nullable=False),
     Column("search", Text, nullable=False),
     Column("title_search", Text, nullable=False),
+    # P11: agents maintain entries; a superseded entry is hidden from recall but kept.
+    Column("superseded", Boolean, nullable=False, server_default="0"),
+    Column("superseded_reason", Text, nullable=False, server_default=""),
+    Column("superseded_by", String(36), nullable=True),
+    Column("updated_by", String(64), nullable=True),
+    Column("last_used_at", String(32), nullable=True),
+    Column("use_count", Integer, nullable=False, server_default="0"),
+)
+
+# P11: earlier versions of an entry (the snapshot is the entry as it was at `version`).
+memory_history = Table(
+    "memory_history", metadata,
+    Column("seq", Integer, primary_key=True, autoincrement=True),
+    Column("entry_id", String(36), ForeignKey("memory_entries.id", ondelete="CASCADE"), nullable=False, index=True),
+    Column("version", Integer, nullable=False),
+    Column("snapshot", JSON, nullable=False),
+    Column("changed_by", String(64), nullable=True),
+    Column("changed_at", String(32), nullable=False),
+)
+
+# P11: one row (id 1) holding the optional retrieval layers and the ranking parameters.
+memory_retrieval = Table(
+    "memory_retrieval", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("config", JSON, nullable=False),
+    Column("version", Integer, nullable=False),
+)
+
+# P11: per entry and layer, the content hash the layer last processed; a different hash means pending.
+memory_index_state = Table(
+    "memory_index_state", metadata,
+    Column("entry_id", String(36), ForeignKey("memory_entries.id", ondelete="CASCADE"), primary_key=True),
+    Column("layer", String(16), primary_key=True),
+    Column("content_hash", String(64), nullable=False),
+    Column("status", String(16), nullable=False),  # indexed | retry | failed
+    Column("attempts", Integer, nullable=False),
+    Column("error", String(200), nullable=True),
+)
+
+# P11: the knowledge graph extracted by the configured LLM.
+memory_entities = Table(
+    "memory_entities", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("name", String(80), nullable=False),
+    Column("type", String(16), nullable=False),
+    Column("aliases", JSON, nullable=False),
+    Column("embedded", Boolean, nullable=False, server_default="0"),
+)
+memory_mentions = Table(
+    "memory_mentions", metadata,
+    Column("entry_id", String(36), ForeignKey("memory_entries.id", ondelete="CASCADE"), primary_key=True),
+    Column("entity_id", String(36), ForeignKey("memory_entities.id", ondelete="CASCADE"), primary_key=True),
+)
+memory_relationships = Table(
+    "memory_relationships", metadata,
+    Column("seq", Integer, primary_key=True, autoincrement=True),
+    Column("entry_id", String(36), ForeignKey("memory_entries.id", ondelete="CASCADE"), nullable=False, index=True),
+    Column("source_id", String(36), ForeignKey("memory_entities.id", ondelete="CASCADE"), nullable=False),
+    Column("target_id", String(36), ForeignKey("memory_entities.id", ondelete="CASCADE"), nullable=False),
+    Column("type", String(32), nullable=False),
 )
 
 clients = Table(
@@ -144,7 +204,7 @@ library_folders = Table(
 )
 
 # Fixed gateway tool names of the memory and library modules; MCP tools and API endpoints never take them.
-RESERVED_GATEWAY_NAMES = frozenset({"memory_remember", "memory_recall", "library_browse", "library_read", "library_search",
+RESERVED_GATEWAY_NAMES = frozenset({"memory_remember", "memory_recall", "memory_update", "library_browse", "library_read", "library_search",
                                     "skill_list", "skill_read"})
 
 _MEMORY_FTS = (
@@ -154,9 +214,11 @@ _MEMORY_FTS = (
     "INSERT INTO memory_fts(rowid, title_search, search) VALUES (new.seq, new.title_search, new.search); END",
     "CREATE TRIGGER memory_ad AFTER DELETE ON memory_entries BEGIN "
     "INSERT INTO memory_fts(memory_fts, rowid, title_search, search) VALUES ('delete', old.seq, old.title_search, old.search); END",
-    "CREATE TRIGGER memory_au AFTER UPDATE ON memory_entries BEGIN "
-    "INSERT INTO memory_fts(memory_fts, rowid, title_search, search) VALUES ('delete', old.seq, old.title_search, old.search); "
-    "INSERT INTO memory_fts(rowid, title_search, search) VALUES (new.seq, new.title_search, new.search); END",
+    _MEMORY_AU := (
+        # P11: only the indexed columns; a use count or a flag change leaves the FTS row alone.
+        "CREATE TRIGGER memory_au AFTER UPDATE OF title_search, search ON memory_entries BEGIN "
+        "INSERT INTO memory_fts(memory_fts, rowid, title_search, search) VALUES ('delete', old.seq, old.title_search, old.search); "
+        "INSERT INTO memory_fts(rowid, title_search, search) VALUES (new.seq, new.title_search, new.search); END"),
 )
 
 
@@ -229,9 +291,24 @@ def _migration_11(connection: Connection) -> None:
     tools.create(connection, checkfirst=False)
 
 
+def _migration_12(connection: Connection) -> None:
+    # Migration 5 creates memory_entries from the current table definition, which already has the columns.
+    present = {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(memory_entries)")}
+    for statement in ("superseded BOOLEAN NOT NULL DEFAULT 0", "superseded_reason TEXT NOT NULL DEFAULT ''",
+                      "superseded_by VARCHAR(36)", "updated_by VARCHAR(64)", "last_used_at VARCHAR(32)",
+                      "use_count INTEGER NOT NULL DEFAULT 0"):
+        if statement.split()[0] not in present:
+            connection.exec_driver_sql("ALTER TABLE memory_entries ADD COLUMN " + statement)
+    connection.exec_driver_sql("UPDATE memory_entries SET updated_by = source_client WHERE updated_by IS NULL")
+    connection.exec_driver_sql("DROP TRIGGER memory_au")
+    connection.exec_driver_sql(_MEMORY_AU)
+    for table in (memory_history, memory_retrieval, memory_index_state, memory_entities, memory_mentions, memory_relationships):
+        table.create(connection, checkfirst=False)
+
+
 MIGRATIONS = ((1, _migration_1), (2, _migration_2), (3, _migration_3), (4, _migration_4), (5, _migration_5),
               (6, _migration_6), (7, _migration_7), (8, _migration_8), (9, _migration_9), (10, _migration_10),
-              (11, _migration_11))
+              (11, _migration_11), (12, _migration_12))
 
 
 class SQLiteStore:
@@ -278,7 +355,9 @@ class SQLiteStore:
                         current = version
                 # Detect a version marker without its expected table/columns.
                 connection.execute(resources.select().limit(0))
-                for table in (mcp_servers, credentials, api_connections, skills, memory_entries, clients, library_folders, tools):
+                for table in (mcp_servers, credentials, api_connections, skills, memory_entries, clients, library_folders, tools,
+                              memory_history, memory_retrieval, memory_index_state, memory_entities, memory_mentions,
+                              memory_relationships):
                     connection.execute(table.select().limit(0))
                 connection.exec_driver_sql("SELECT rowid FROM memory_fts LIMIT 0")
             return current

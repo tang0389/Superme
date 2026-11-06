@@ -24,6 +24,7 @@ COUNTED = (("MCP servers", "SELECT COUNT(*) FROM resources WHERE type = 'mcp'"),
            ("skills", "SELECT COUNT(*) FROM resources WHERE type = 'skill'"),
            ("tools", "SELECT COUNT(*) FROM resources WHERE type = 'tool'"),
            ("memories", "SELECT COUNT(*) FROM memory_entries"),
+           ("memory entities", "SELECT COUNT(*) FROM memory_entities"),
            ("library folders", "SELECT COUNT(*) FROM library_folders"),
            ("credential references", "SELECT COUNT(*) FROM credentials"))
 
@@ -166,7 +167,9 @@ def restore(data_dir: Path, archive_path: Path) -> str:
             aside = aside.with_name(f"pre-restore-{stamp()}-{number}")
         skills = paths.data / SKILLS
         skills_existed = skills.exists()
-        current = [paths.database, *(Path(str(paths.database) + suffix) for suffix in ("-wal", "-shm", "-journal")), paths.config, skills]
+        # P11: the vectors are not in backups; moving them aside makes the restored entries pending again.
+        current = [paths.database, *(Path(str(paths.database) + suffix) for suffix in ("-wal", "-shm", "-journal")), paths.config, skills,
+                   paths.data / "memory" / "qdrant"]
         moved: list[tuple[Path, Path]] = []
         written: list[Path] = []
         try:

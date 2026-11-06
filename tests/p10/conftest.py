@@ -18,7 +18,7 @@ PROJECT = Path(__file__).resolve().parents[2].resolve()
 TREE = Path(__file__).resolve().parents[2]
 BASE = 'http://127.0.0.1:8766'
 TOOLS = '/api/v1/tools'
-BUILTIN = {'memory_remember', 'memory_recall', 'library_browse', 'library_read', 'library_search', 'skill_list', 'skill_read'}
+BUILTIN = {'memory_remember', 'memory_recall', 'memory_update', 'library_browse', 'library_read', 'library_search', 'skill_list', 'skill_read'}
 INHERITED = {'HOME', 'LOGNAME', 'PATH', 'SHELL', 'TERM', 'USER'}  # contract §4: the only names a Tool process inherits
 
 def inside(path):

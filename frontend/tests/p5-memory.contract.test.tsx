@@ -65,20 +65,20 @@ describe('P5 frozen memory user flow with strict HTTP/DTO fixtures', () => {
     await waitFor(() => expect(fixture.lists().at(-1)!.query).toEqual({ q: '结论', scope: '个人' }))
     await waitFor(() => expect(list().queryByRole('button', { name: /先写验收条件/ })).not.toBeInTheDocument())
     await user.click(list().getByRole('button', { name: /沟通先给结论/ }))
-    await user.click(screen.getByRole('button', { name: 'Suppress 沟通先给结论' }))
+    await user.click(screen.getByRole('switch', { name: 'Enabled' }))  // P11: Suppress became the Enabled switch
     await waitFor(() => expect(list().queryByRole('button', { name: /沟通先给结论/ })).not.toBeInTheDocument())
     expect(fixture.mutations()).toEqual([{ method: 'PATCH', path: `${memoryRoot}/c3`, query: {}, body: { expected_version: 1, suppressed: true } }])
     expect(list().getByText('No memories found', { exact: true })).toBeVisible()
     await user.clear(screen.getByRole('searchbox', { name: 'Search memories' }))
     await user.clear(screen.getByLabelText('Scope filter'))
     await list().findByRole('button', { name: /先写验收条件/ })
-    await user.click(list().getByRole('button', { name: 'Suppressed' }))
+    await user.click(list().getByRole('button', { name: 'Disabled' }))  // P11: the Suppressed filter is called Disabled
     await list().findByRole('button', { name: /阅读先列问题/ })
     expect(list().getByRole('button', { name: /沟通先给结论/ })).toBeVisible()
     expect(list().queryByRole('button', { name: /先写验收条件/ })).not.toBeInTheDocument()
     expect(fixture.lists().at(-1)!.query).toEqual({ suppressed: 'true' })
     await user.click(list().getByRole('button', { name: /沟通先给结论/ }))
-    expect(screen.getByRole('button', { name: 'Unsuppress 沟通先给结论' })).toBeVisible()
+    expect(screen.getByRole('switch', { name: 'Enabled' })).not.toBeChecked()
     expect(fixture.state.entries.map((entry) => entry.suppressed)).toEqual([false, true, true])
   })
 
@@ -141,9 +141,8 @@ describe('P5 frozen memory user flow with strict HTTP/DTO fixtures', () => {
     await user.click(list().getByRole('button', { name: /Retry/ }))
     await waitFor(() => expect(list().queryByRole('alert')).not.toBeInTheDocument())
     expect(list().getByText('No memories yet', { exact: true })).toBeVisible()
-    expect(screen.getByText(/Only an explicit recall call by an Agent reads memory; a suppressed memory is hidden from Agents but stays visible under "Suppressed"/)).toBeVisible()
     await user.click(screen.getByRole('button', { name: 'New memory' }))
-    expect(screen.getByText(/Only an explicit recall call by an Agent reads memory/)).toBeVisible()
+    expect(screen.queryByText(/Only an explicit recall call by an Agent reads memory/)).not.toBeInTheDocument()  // P11: help text kept minimal
     expect(screen.queryByText('Sample memory', { exact: true })).not.toBeInTheDocument()
     expect(screen.queryByText(/sample/i)).not.toBeInTheDocument()  // P10: the topbar sample badge is gone
     await navigate(user, 'Settings')
