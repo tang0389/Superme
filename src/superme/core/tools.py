@@ -10,6 +10,7 @@ import keyword
 import os
 from pathlib import Path
 import re
+import shutil
 import signal
 import sys
 import time
@@ -332,6 +333,7 @@ class ToolManager(SecretFields):
                 raise conflict()
             connection.execute(delete(resources).where(resources.c.id == resource_id))
         self._forget_secrets(resource_id, stored_names(row["config"]))
+        shutil.rmtree(self.runtime.paths.data / "tools" / resource_id, ignore_errors=True)  # its temp and cache folders
 
     def _finish_test(self, snapshot: dict, found: dict | None, error: HubError | None) -> dict:
         with self.store.transaction(write=True) as connection:
@@ -390,14 +392,33 @@ class ToolManager(SecretFields):
                 cwd=cwd, env=env, start_new_session=True)
         except OSError:
             raise tool_error("tool_interpreter_unavailable") from None
+        # Read while the function runs (a large result fills the pipe), but stop waiting once the function's own
+        # process has exited: a child it forked without exec keeps the result pipe open, and killing the group
+        # below closes it (user 2026-11-06).
+        # (Process.wait() itself waits for the pipes to close, so the exit is read from returncode.)
+        output = bytearray()
+
+        async def drain():
+            while chunk := await process.stdout.read(65536):
+                output.extend(chunk)
+
+        async def exited():
+            while process.returncode is None:
+                await asyncio.sleep(0.05)
+        reader = asyncio.create_task(drain())
         try:
-            output, _ = await process.communicate(json.dumps({"arguments": arguments or {}}, ensure_ascii=False).encode())
+            process.stdin.write(json.dumps({"arguments": arguments or {}}, ensure_ascii=False).encode())
+            with suppress(BrokenPipeError, ConnectionResetError):
+                await process.stdin.drain()
+            process.stdin.close()
+            await exited()
         finally:
             with suppress(ProcessLookupError, PermissionError):
                 os.killpg(process.pid, signal.SIGKILL)
-            if process.returncode is None:
-                await process.wait()
-        lines = output.decode("utf-8", "replace").strip().splitlines()
+            await exited()
+            await asyncio.wait({reader}, timeout=2)  # the rest of the pipe; bounded in case something still holds it
+            reader.cancel()
+        lines = bytes(output).decode("utf-8", "replace").strip().splitlines()
         try:
             envelope = json.loads(lines[-1]) if lines else None
         except ValueError:

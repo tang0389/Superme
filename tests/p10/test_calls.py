@@ -27,6 +27,13 @@ def broken(word: str):
 
 def huge():
     return 'x' * (300 * 1024)
+
+def forks():
+    import os, time
+    if os.fork() == 0:  # a child forked without exec keeps the result pipe open
+        time.sleep(600)
+        os._exit(0)
+    return 'parent done'
 '''
 HANG = '''
 import json, os, subprocess, sys, time
@@ -42,10 +49,12 @@ def hang(record: str):
 def test_print_stays_out_errors_are_short_long_results_are_cut_and_the_log_has_no_content(start, sandbox, data_dir):
     file = source(sandbox, 'shaping.py', SHAPING)
     with start() as active:
-        for function in ('noisy', 'broken', 'huge'):
+        for function in ('noisy', 'broken', 'huge', 'forks'):
             succeed(active, add(active, file, function, f'p10 {function}', f'P10 {function} fixture'))
         gateway = Gateway(active)
-        names = {function: gateway.named(f'P10 {function} fixture') for function in ('noisy', 'broken', 'huge')}
+        names = {function: gateway.named(f'P10 {function} fixture') for function in ('noisy', 'broken', 'huge', 'forks')}
+        started = time.monotonic()  # follow-up fix (user 2026-11-06): the result comes back when the function returns
+        assert gateway.call(names['forks']) == (False, 'parent done') and time.monotonic() - started < 10
         assert gateway.call(names['noisy'], {'word': 'ARG_SENTINEL_P10'}) == (False, 'formatted ARG_SENTINEL_P10')
         error, text = gateway.call(names['broken'], {'word': 'ARG_SENTINEL_P10'})
         assert error and text.startswith('ValueError: EXC_SENTINEL_P10 ARG_SENTINEL_P10'), text[:200]

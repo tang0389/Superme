@@ -5,6 +5,7 @@
 pub mod backend;
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -21,6 +22,11 @@ pub fn run() {
     let shared: SharedUrl = Arc::new(Mutex::new(None));
     let menu_url = shared.clone();
     let exit_url = shared.clone();
+    // Opened by macOS at login ("Reopen windows"), the app is not active while the page loads, and WebKit can then
+    // paint nothing at all: the page runs (it keeps fetching) but the window stays black (user 2026-11-06). A page
+    // that finished loading while the window was not focused is reloaded once when the window first gets focus.
+    let unseen = Arc::new(AtomicBool::new(false));
+    let loaded_unseen = unseen.clone();
     tauri::Builder::default()
         .setup(move |app| {
             // WKWebView cancels downloads unless a handler exists. wry already proposes
@@ -56,9 +62,12 @@ pub fn run() {
                     let _ = picker.run_on_main_thread(move || window_action(&handle, &request));
                     false
                 })
-                .on_page_load(|window, payload| {
+                .on_page_load(move |window, payload| {
                     if payload.event() == PageLoadEvent::Finished {
                         let _ = window.eval("window.supermeWindow = true; window.dispatchEvent(new Event('superme-window'))");
+                        if payload.url().scheme() == "http" && !window.is_focused().unwrap_or(true) {
+                            loaded_unseen.store(true, Ordering::SeqCst);
+                        }
                     }
                 })
                 .build()?;
@@ -69,7 +78,14 @@ pub fn run() {
         })
         // The close button only hides the window (macOS convention) and the backend keeps serving Agents;
         // Quit Superme (Cmd+Q) exits the window and stops the backend it shows (user 2026-11-05: one Quit).
-        .on_window_event(|window, event| {
+        .on_window_event(move |window, event| {
+            if let WindowEvent::Focused(true) = event {
+                if unseen.swap(false, Ordering::SeqCst) {
+                    if let Some(webview) = window.app_handle().get_webview_window("main") {
+                        let _ = webview.reload();
+                    }
+                }
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 // A full-screen window has its own Space: hiding the window there leaves that Space empty (a

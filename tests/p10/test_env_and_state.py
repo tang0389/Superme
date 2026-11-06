@@ -49,6 +49,7 @@ def test_env_secret_reaches_only_its_tool_process_and_never_the_database_respons
         token = (data_dir / 'config/token').read_text().strip()
         visible = active.get(TOOLS).text + active.get(f"{TOOLS}/{item['id']}").text + json.dumps(answers) + ''.join(gateway.texts)
         assert active.delete(f"{TOOLS}/{item['id']}", params={'expected_version': answers[0]['version']}).status_code == 204
+        assert not (data_dir / 'tools' / item['id']).exists() and (data_dir / 'tools' / other['id']).is_dir()  # its folders go too
         assert SECRET not in keyring._values.values() and KEYED in keyring._values.values()  # §2: only the Tool's own secret goes
         assert 'P10 secret probe' not in json.dumps(gateway.tools())  # §2: delisted at once
     assert (first['token'], first['keyed'], first['env']['P10_PLAIN']) == (sha(SECRET), sha(KEYED), 'plain-value')
