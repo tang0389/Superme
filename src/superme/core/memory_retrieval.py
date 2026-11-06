@@ -208,8 +208,10 @@ def parse_graph(value) -> tuple[list[dict], list[tuple[str, str, str]]]:
     entities: list[dict] = []
     for item in data["entities"]:
         name = _name(item.get("name")) if isinstance(item, dict) else None
+        if name is None:  # not an object with a usable name: skip it, keep the rest of the reply
+            continue
         kind = item.get("type") if item.get("type") in ENTITY_TYPES else "other"
-        if name is None or (generic(name) and kind not in NAMED_TYPES):  # P12: stop words (spaCy, GraphRAG), short numbers
+        if generic(name) and kind not in NAMED_TYPES:  # P12: stop words (spaCy, GraphRAG), short numbers
             continue  # (LightRAG); a typed tool / library / language / project such as Go or make is kept (user 2026-11-06)
         aliases = [alias for alias in map(_name, item.get("aliases") if isinstance(item.get("aliases"), list) else [])
                    if alias is not None and not generic(alias)][:MAX_ALIASES]
@@ -1020,7 +1022,8 @@ class MemoryRetrieval:
                 seeds = self._seeds(query, keywords)
                 if vector is not None and semantic["key"]:
                     seeds.update(item for item, _ in self._search("entities", semantic["key"], vector, SEEDS,
-                                                                  ranking["entity_threshold"]) if item in self._entities)
+                                                                  ranking["entity_threshold"])
+                                 if item in self._entities and not generic(self._entities[item]["name"]))  # P12: no generic starts
                 if seeds:
                     lanes["graph"] = self._graph_ranked(seeds, ranking["max_depth"])[:CANDIDATES]
         missing = [item for lane, pairs in lanes.items() if lane != "keyword" for item, _ in pairs if item not in rows]

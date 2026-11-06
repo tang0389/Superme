@@ -32,3 +32,13 @@ def test_a_typed_name_made_of_stop_words_is_kept_and_an_alias_never_takes_over_a
         assert {'Go', 'uv'} <= set(entities(get(active, first)))
         graph_hits = [key for key, found in lanes(active, 'what does Python import').items() if 'graph' in found]
         assert second['id'] in graph_hits  # the entity named Python, not the one with Python as an alias, starts the search
+
+
+def test_a_bare_string_among_extracted_entities_does_not_lose_the_others(start, fake):
+    """§3 (round 2): an extraction listing a plain string next to entity objects keeps the valid entities (a P12 regression)."""
+    fake.extract.update({'bareone': '{"entities": ["Qdrant", {"name": "uv", "type": "tool"}], "relationships": []}'})
+    with start() as active:
+        made = create(active, title='bareone uv pins the interpreter', approach=f'uv python pin 3.12 next to Qdrant. {BODY}', scope='python')
+        turn_on(active, 'graph', (connect(active, 'openai', OA_URL, OPENAI), 'chat'))
+        value = settle(active, graph=1)['graph']
+        assert (value['indexed'], value['failed']) == (1, 0) and set(entities(get(active, made))) == {'uv'}
