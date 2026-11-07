@@ -20,7 +20,7 @@ CLIENT_FIELDS = {'name', 'version', 'first_seen', 'last_seen', 'calls', 'enabled
 ONBOARDING_FIELDS = {'mcp_url', 'version', 'node_required', 'skills', 'snippets'}
 SNIPPETS = {'codex_toml', 'codex_command', 'claude_code_command', 'claude_code_mcp_json', 'generic_http'}  # P9 adds generic_http
 MANIFEST_FIELDS = {'manifest_version', 'name', 'version', 'description', 'author', 'server', 'compatibility', 'display_name', 'icon'}  # P9 adds the icon
-PLUGIN_FIELDS = {'$schema', 'name', 'version', 'description', 'author', 'extensions'}  # P9: extensions.com.openai.interface carries the logo
+PLUGIN_FIELDS = {'name', 'version', 'description', 'author', 'interface'}  # P15: Codex plugin format; interface carries the logo (P9)
 MARKETPLACE = {'name': 'superme-local', 'interface': {'displayName': 'Superme'},
                'plugins': [{'name': 'superme', 'source': {'source': 'local', 'path': './.codex/plugins/superme'}, 'policy': {'installation': 'AVAILABLE'}, 'category': 'Productivity'}]}
 EXPORTS = ('claude-desktop.mcpb', 'chatgpt-plugin.zip', 'skills.zip')

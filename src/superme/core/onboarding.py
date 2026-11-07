@@ -12,8 +12,6 @@ from superme import __version__
 
 DESCRIPTION = "Superme local capability hub: MCP tools, API endpoints, skills and memory from one local gateway."
 ICON = Path(__file__).with_name("assets") / "icon.png"  # 256 px copy of the app icon, shown by Claude Desktop and ChatGPT
-PLUGIN_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
-MCP_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"
 
 BRIDGE_MJS = r'''#!/usr/bin/env node
 // Superme stdio bridge: forwards newline-delimited JSON-RPC from stdin to the local
@@ -141,9 +139,11 @@ CHATGPT_README = """Superme - ChatGPT desktop local plugin
 2. Restart the ChatGPT desktop app -> Plugins / Marketplace -> local marketplace "Superme" -> install superme.
 3. Node 18+ must be installed (the plugin forwards stdio to the local {mcp_url} through server/bridge.mjs).
 4. Keep the Superme backend running; when it is stopped the client sees a connection failure.
-5. The local access token is embedded in mcp.json (env). After rotating the token in Superme (delete
+5. The local access token is embedded in .mcp.json (env). After rotating the token in Superme (delete
    config/token in the data directory and restart), export again.
-Superme never writes to any client configuration; export again and overwrite the same location to update.
+6. To update, export again, unzip over the same location, reinstall superme in the ChatGPT desktop app, then
+   start a new chat (and a new Codex CLI session).
+Superme never writes to any client configuration.
 """
 PLUGIN_DIR = ".codex/plugins/superme/"
 MARKETPLACE_FILE = ".agents/plugins/marketplace.json"
@@ -192,18 +192,20 @@ def _manifest(url: str, token: str) -> dict:
 
 
 def _plugin() -> dict:
-    return {"$schema": PLUGIN_SCHEMA, "name": "superme", "version": __version__, "description": DESCRIPTION,
-            "author": {"name": "Superme"},
-            "extensions": {"com.openai": {"interface": {
+    """P15: the Codex plugin format (`.codex-plugin/plugin.json`, no agent-plugins.org `$schema`). Codex reads a root plugin.json
+    with that schema as an Agent Plugins v1 plugin and hides its MCP tools past 64,000 bytes of specs.
+    Skills and MCP servers use Codex's default locations (skills/ when present, .mcp.json), so they are not declared."""
+    return {"name": "superme", "version": __version__, "description": DESCRIPTION, "author": {"name": "Superme"},
+            "interface": {
                 "displayName": "Superme", "shortDescription": "Shared memory, library and tools from your local Superme",
                 "developerName": "Superme", "category": "Productivity",
-                "composerIcon": "./assets/icon.png", "logo": "./assets/icon.png"}}}}
+                "composerIcon": "./assets/icon.png", "logo": "./assets/icon.png"}}
 
 
 def _mcp_json(url: str, token: str) -> dict:
-    return {"$schema": MCP_SCHEMA, "mcpServers": {"superme": {
-        "type": "stdio", "command": "node", "args": ["${PLUGIN_ROOT}/server/bridge.mjs", url],
-        "env": {"SUPERME_TOKEN": token}}}}
+    """P15: config.toml keys; the bridge path is relative to cwd "." (the installed plugin root), the token only in env (P8b)."""
+    return {"mcpServers": {"superme": {"command": "node", "args": ["server/bridge.mjs", url], "cwd": ".",
+                                       "env": {"SUPERME_TOKEN": token}}}}
 
 
 def _marketplace() -> dict:
@@ -242,9 +244,12 @@ def mcpb_bundle(url: str, token: str) -> bytes:
 def chatgpt_bundle(url: str, skills: list[tuple[str, Path]], token: str) -> bytes:
     def build(archive):
         archive.writestr(MARKETPLACE_FILE, _dump(_marketplace()))
-        archive.writestr(PLUGIN_DIR + "plugin.json", _dump(_plugin()))
+        # The root plugin.json (no schema) overwrites an earlier export's Agent Plugins manifest when unzipped over it.
+        plugin = _dump(_plugin())
+        archive.writestr(PLUGIN_DIR + "plugin.json", plugin)
+        archive.writestr(PLUGIN_DIR + ".codex-plugin/plugin.json", plugin)
         archive.writestr(PLUGIN_DIR + "assets/icon.png", ICON.read_bytes())
-        archive.writestr(PLUGIN_DIR + "mcp.json", _dump(_mcp_json(url, token)))
+        archive.writestr(PLUGIN_DIR + ".mcp.json", _dump(_mcp_json(url, token)))
         archive.writestr(PLUGIN_DIR + "server/bridge.mjs", BRIDGE_MJS)
         for name, directory in skills:
             _add_tree(archive, f"{PLUGIN_DIR}skills/{name}/", directory)

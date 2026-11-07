@@ -7,7 +7,7 @@ import json
 from .conftest import MCP_URL, ONBOARDING, bearer, download, log_text, token_of
 
 FIELDS = {'mcp_url', 'version', 'node_required', 'skills', 'snippets'}
-CARRIERS = {'manifest.json', '.codex/plugins/superme/mcp.json'}
+CARRIERS = {'manifest.json', '.codex/plugins/superme/.mcp.json'}  # P15: Codex plugin format
 
 def exports(active, data_dir):
     """GET onboarding and the three downloads with this data_dir's token; returns (token, snippets, {filename: ZipFile})."""
@@ -18,9 +18,9 @@ def exports(active, data_dir):
     assert set(body) == FIELDS and body['mcp_url'] == MCP_URL, body  # §3: the onboarding fields are unchanged
     archives = {name: download(active, name, bearer(token)) for name in ('claude-desktop.mcpb', 'chatgpt-plugin.zip', 'skills.zip')}
     member = lambda archive, name: json.loads(archives[archive].read(name))
-    manifest, plugin = member('claude-desktop.mcpb', 'manifest.json')['server']['mcp_config'], member('chatgpt-plugin.zip', '.codex/plugins/superme/mcp.json')['mcpServers']['superme']
+    manifest, plugin = member('claude-desktop.mcpb', 'manifest.json')['server']['mcp_config'], member('chatgpt-plugin.zip', '.codex/plugins/superme/.mcp.json')['mcpServers']['superme']
     assert manifest['args'] == ['${__dirname}/server/bridge.mjs', MCP_URL] and manifest['env'] == {'SUPERME_TOKEN': token}
-    assert plugin['args'] == ['${PLUGIN_ROOT}/server/bridge.mjs', MCP_URL] and plugin['env'] == {'SUPERME_TOKEN': token}
+    assert plugin['args'] == ['server/bridge.mjs', MCP_URL] and plugin['env'] == {'SUPERME_TOKEN': token}
     return token, body['snippets'], archives
 
 def test_exports_and_snippets_embed_this_data_dir_token(client, data_dir, sandbox, start):

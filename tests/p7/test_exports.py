@@ -55,17 +55,17 @@ def test_chatgpt_plugin_zip_layout_fields_readme_and_bridge_parity(client, data_
     copies = copy_tree(data_dir, alpha)
     assert sorted(copies) == ['SKILL.md', 'assets/sub/data.json', 'references/参考.md', 'scripts/run.py']
     archive = download(client, 'chatgpt-plugin.zip')
-    fixed = ['.agents/plugins/marketplace.json', '.codex/plugins/superme/assets/icon.png', '.codex/plugins/superme/mcp.json', '.codex/plugins/superme/plugin.json', '.codex/plugins/superme/server/bridge.mjs', 'README.txt']
+    fixed = ['.agents/plugins/marketplace.json', '.codex/plugins/superme/.codex-plugin/plugin.json', '.codex/plugins/superme/.mcp.json', '.codex/plugins/superme/assets/icon.png', '.codex/plugins/superme/plugin.json', '.codex/plugins/superme/server/bridge.mjs', 'README.txt']  # P15: Codex plugin format
     assert archive.files == sorted(fixed + [f'.codex/plugins/superme/skills/alpha-skill/{relative}' for relative in copies])
     assert archive.under('.codex/plugins/superme/skills/alpha-skill/') == copies
-    plugin = archive.json('.codex/plugins/superme/plugin.json')
+    plugin = archive.json('.codex/plugins/superme/.codex-plugin/plugin.json')
+    assert archive.json('.codex/plugins/superme/plugin.json') == plugin and '$schema' not in plugin  # P15: no Agent Plugins schema
     assert set(plugin) == PLUGIN_FIELDS and plugin['name'] == 'superme' and plugin['version'] == superme.__version__, plugin
-    assert 'agent-plugins' in plugin['$schema'] and '1.0.0' in plugin['$schema'] and plugin['description'].strip() and plugin['author']
-    assert plugin['extensions']['com.openai']['interface']['logo'] == './assets/icon.png'  # P9: the logo file ships in the archive
-    mcp = archive.json('.codex/plugins/superme/mcp.json')
-    assert set(mcp) == {'$schema', 'mcpServers'} and isinstance(mcp['$schema'], str) and mcp['$schema']
-    assert mcp['mcpServers'] == {'superme': {'type': 'stdio', 'command': 'node', 'args': ['${PLUGIN_ROOT}/server/bridge.mjs', MCP_URL],
-                                              'env': {'SUPERME_TOKEN': client.app.state.runtime.token}}}
+    assert plugin['description'].strip() and plugin['author']  # skills/ and .mcp.json are Codex's default locations
+    assert plugin['interface']['logo'] == './assets/icon.png'  # P9: the logo file ships in the archive
+    mcp = archive.json('.codex/plugins/superme/.mcp.json')
+    assert mcp == {'mcpServers': {'superme': {'command': 'node', 'args': ['server/bridge.mjs', MCP_URL], 'cwd': '.',
+                                              'env': {'SUPERME_TOKEN': client.app.state.runtime.token}}}}
     assert archive.json('.agents/plugins/marketplace.json') == MARKETPLACE
     readme = archive.text('README.txt')
     assert '~/.agents/plugins/' in readme and 'marketplace.json' in readme and '18' in readme
