@@ -6,7 +6,7 @@ import { APIError, authLabel, connectionKeys, connectionStatus, connectionsAPI, 
 import { displayError } from '../api/mcp'
 import { APIForm } from './APIForms'
 
-export function APIRow({ connection, onOpen, stale }: { connection: APIConnection; onOpen: () => void; stale: boolean }) {
+export function APIRow({ connection, onOpen, onOpenEndpoint, stale }: { connection: APIConnection; onOpen: () => void; onOpenEndpoint?: (name: string) => void; stale: boolean }) {
   const toggle = useConnectionMutation(connection.id, (enabled: boolean) => connectionsAPI.enabled(connection.id, connection.version, enabled))
   const client = useQueryClient()
   const [refreshError, setRefreshError] = useState('')
@@ -27,11 +27,15 @@ export function APIRow({ connection, onOpen, stale }: { connection: APIConnectio
   }
   const grouped = connection.endpoints.length > 1
   const exposed = connection.endpoints.filter(endpoint => endpoint.enabled).length
-  return <div className="mcp-row-wrap"><div className="resource-row"><ResourceIcon name={connection.name} icon={siteIcon(connection.base_url)} />
-    {grouped ? <button type="button" className="resource-name" aria-expanded={open} aria-label={connection.name} onClick={() => setOpen(!open)}><span>{connection.name}<ChevronRight className={`collection-chevron ${open ? 'open' : ''}`} size={13} /></span><small>{connectionStatus(connection)} · {exposed} of {connection.endpoints.length} endpoints enabled</small></button>
+  const panel = `api-endpoints-${connection.id}`
+  // P13 (user 2026-11-06): the name opens the connection; the left chevron and the count line expand its endpoints.
+  return <div className="mcp-row-wrap"><div className="resource-row">
+    {grouped ? <button type="button" className="row-disclosure" aria-expanded={open} aria-controls={panel} aria-label={`Show endpoints of ${connection.name}`} onClick={() => setOpen(!open)}><ChevronRight className={`collection-chevron ${open ? 'open' : ''}`} size={14} /></button> : <span className="row-disclosure" aria-hidden="true" />}
+    {grouped ? <button type="button" className="resource-icon-open" tabIndex={-1} aria-hidden="true" onClick={onOpen}><ResourceIcon name={connection.name} icon={siteIcon(connection.base_url)} /></button> : <ResourceIcon name={connection.name} icon={siteIcon(connection.base_url)} />}
+    {grouped ? <div className="resource-name resource-split"><button type="button" className="resource-open" aria-label={connection.name} onClick={onOpen}><span>{connection.name}</span></button><button type="button" className="resource-count" aria-expanded={open} aria-controls={panel} onClick={() => setOpen(!open)}><small>{connectionStatus(connection)} · {exposed} of {connection.endpoints.length} endpoints enabled</small></button></div>
       : <button type="button" className="resource-name" aria-label={connection.name} onClick={onOpen}><span>{connection.name}</span><small>{connectionStatus(connection)}</small></button>}
     <button type="button" role="switch" aria-checked={connection.enabled} aria-label={`Enable ${connection.name}`} aria-describedby={reason ? `api-enable-${connection.id}` : undefined} title={reason || undefined} disabled={!!reason || toggle.isPending || stale || uncertain} className={`switch ${connection.enabled ? 'checked' : ''}`} onClick={() => toggle.mutate(!connection.enabled)}><span /></button></div>
-    {grouped && open && <div className="endpoint-rows">{connection.endpoints.map(endpoint => <div className="endpoint-row" key={endpoint.name}><button type="button" className="endpoint-open" onClick={onOpen}><strong>{endpoint.name}</strong><small>{endpoint.capability ?? `${endpoint.method} ${endpoint.path}`}</small></button><button type="button" role="switch" aria-checked={endpoint.enabled} aria-label={`Expose ${endpoint.name} to Agents`} disabled={exposure.isPending || stale} className={`switch ${endpoint.enabled ? 'checked' : ''}`} onClick={() => exposure.mutate(endpoint.name)}><span /></button></div>)}</div>}
+    {grouped && open && <div className="endpoint-rows" id={panel}>{connection.endpoints.map(endpoint => <div className="endpoint-row" key={endpoint.name}><button type="button" className="endpoint-open" onClick={() => (onOpenEndpoint ? onOpenEndpoint(endpoint.name) : onOpen())}><strong>{endpoint.name}</strong><small>{endpoint.capability ?? `${endpoint.method} ${endpoint.path}`}</small></button><button type="button" role="switch" aria-checked={endpoint.enabled} aria-label={`Expose ${endpoint.name} to Agents`} disabled={exposure.isPending || stale} className={`switch ${endpoint.enabled ? 'checked' : ''}`} onClick={() => exposure.mutate(endpoint.name)}><span /></button></div>)}</div>}
     {reason && <p id={`api-enable-${connection.id}`} className="row-help">{reason}</p>}{toggle.isPending && <p className="row-help" role="status">Saving switch…</p>}{toggle.isError && <div className="row-error"><p role="alert">{displayError(toggle.error)}</p>{uncertain && <button type="button" className="text-button" onClick={() => { void refresh() }}>Refresh connection state</button>}</div>}{refreshError && <p className="row-error" role="alert">{refreshError}</p>}</div>
 }
 

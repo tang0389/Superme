@@ -509,6 +509,12 @@ async def list_clients(request: Request):
     return {"items": await run_in_threadpool(ready_clients(request).list)}
 
 
+@router.get("/api/v1/clients/{name:path}/activity")
+async def client_activity(request: Request, name: str):
+    """P13: the client's newest calls through /mcp, newest first (tool names and outcomes only)."""
+    return {"items": await run_in_threadpool(ready_clients(request).activity, name)}
+
+
 @router.put("/api/v1/clients/{name:path}/enabled")
 async def enable_client(request: Request, name: str, payload: ClientEnabled):
     return await run_in_threadpool(ready_clients(request).set_enabled, name, payload.enabled)

@@ -113,7 +113,7 @@ export default function MemoryPage() {
             <span className="memory-meta">{entry.verified && <em><Check size={10} />Verified</em>}{entry.superseded && <em className="flag">Superseded</em>}{entry.suppressed && <em className="flag">Disabled</em>}<em className="flag" title="Last edited by"><PenLine size={10} />{editorLabel(entry)}</em></span></span>{entry.pinned && <Pin size={13} className="pinned-icon" aria-label="Pinned" />}</button>)}
           {!query.isError && !shown.length && <EmptyState title={filtering ? 'No memories found' : chip === 'all' ? 'No memories yet' : `No ${chipTitle.toLowerCase()} yet`} icon={filtering ? Search : Brain} />}
         </>}</div>
-        <div className="list-bottom"><Brain size={14} />Four clients share one memory</div>
+        <div className="list-bottom"><Brain size={14} />Shared by all connected clients</div>
       </aside>
       <article className="memory-editor" aria-label="Memory editor">{form ? <>
         <div className="editor-topline"><span className="type-label">{selected ? selected.suppressed ? 'Disabled' : selected.superseded ? 'Superseded' : selected.pinned ? 'Pinned' : 'Memory' : 'New memory'}</span>{selected && <div className="editor-actions">

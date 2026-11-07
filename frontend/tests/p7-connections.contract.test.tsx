@@ -24,7 +24,7 @@ describe('P7 frozen connections page with strict HTTP/DTO fixtures', () => {
     expect(clients().getByRole('switch', { name: 'Enable Codex' })).toHaveAttribute('aria-checked', 'false')
     expect(clients().getByText('Online', { exact: true })).toBeVisible()  // P9: presence; Claude Code is online, Codex offline
     expect(clients().getByText('Offline', { exact: true })).toBeVisible()
-    expect(clients().getByText(/Clients are identified by their self-reported name; a disabled client can neither see nor call tools/)).toBeVisible()
+    expect(clients().getByText(/New clients start disabled; turn one on to let it see and call tools/)).toBeVisible()  // P13 wording
     await user.click(control())
     await waitFor(() => { expect(control()).toHaveAttribute('aria-checked', 'false'); expect(control()).toBeEnabled() })
     await user.click(control())
@@ -37,12 +37,15 @@ describe('P7 frozen connections page with strict HTTP/DTO fixtures', () => {
     const fixture = mockClients({ clients: [dto({ name: spaced })] })
     const user = userEvent.setup()
     render(<App />)
-    await user.click(await clients().findByRole('button', { name: `Forget ${spaced}` }))
-    expect(clients().getByText(/registered anew and enabled by default/)).toBeVisible()
+    // P13: Forget lives in the row's More menu
+    await user.click(await clients().findByRole('button', { name: `More actions for ${spaced}` }))
+    await user.click(clients().getByRole('menuitem', { name: 'Forget' }))
+    expect(clients().getByText(/when the client connects again it starts disabled/)).toBeVisible()
     await user.click(clients().getByRole('button', { name: 'Cancel' }))
     expect(fixture.mutations()).toHaveLength(0)
     expect(clients().getByRole('switch', { name: `Enable ${spaced}` })).toBeVisible()
-    await user.click(clients().getByRole('button', { name: `Forget ${spaced}` }))
+    await user.click(clients().getByRole('button', { name: `More actions for ${spaced}` }))
+    await user.click(clients().getByRole('menuitem', { name: 'Forget' }))
     await user.click(clients().getByRole('button', { name: `Confirm forget ${spaced}` }))
     expect(await clients().findByText('No client has connected yet.', { exact: true })).toBeVisible()
     expect(fixture.mutations()).toEqual([{ method: 'DELETE', path: `${clientsRoot}/Claude%20Desktop%2Fbeta%202`, body: null }])

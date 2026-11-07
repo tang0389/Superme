@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 
@@ -12,6 +13,7 @@ from .registry import _now
 from .store import clients
 
 MAX_NAME, MAX_VERSION = 64, 32
+ACTIVITY = 50  # P13: the newest calls shown per client
 UNKNOWN = "unknown"
 IDLE_SECONDS = 1800  # the SDK closes an MCP session idle this long (app.py session_idle_timeout)
 
@@ -61,9 +63,13 @@ class Presence:
 class ClientRegistry:
     """Synchronous operations; callers run them off the event loop."""
 
-    def __init__(self, runtime):
+    def __init__(self, runtime, *, enable_new: bool = False):
         self.runtime = runtime
         self.presence = Presence()
+        self.enable_new = enable_new
+        # P13 (user 2026-11-06): the switch last read or set per client, so a transient store error does not take the tools
+        # away from an enabled client for its whole session (clients list tools once); never-seen clients stay refused.
+        self._known: dict[str, bool] = {}
 
     @property
     def store(self):
@@ -86,19 +92,27 @@ class ClientRegistry:
         return dict(row)
 
     def touch(self, name: str, version: str | None, *, call: bool = False) -> bool:
-        """Register or update a client when it lists or calls tools; return whether it is enabled."""
+        """Register or update a client when it lists or calls tools; return whether it is enabled. P13 (user 2026-11-06): a
+        client seen for the first time starts disabled until the user turns it on."""
         now = _now()
         with self.store.transaction(write=True) as connection:
             row = connection.execute(select(clients).where(clients.c.name == name)).mappings().first()
             if row is None:
                 connection.execute(insert(clients).values(name=name, version=version, first_seen=now, last_seen=now,
-                                                          calls=1 if call else 0, enabled=True))
-                return True
-            values = {"last_seen": now, "calls": clients.c.calls + (1 if call else 0)}
-            if version is not None:
-                values["version"] = version
-            connection.execute(update(clients).where(clients.c.name == name).values(**values))
-            return bool(row["enabled"])
+                                                          calls=1 if call else 0, enabled=self.enable_new))
+                enabled = self.enable_new
+            else:
+                values = {"last_seen": now, "calls": clients.c.calls + (1 if call else 0)}
+                if version is not None:
+                    values["version"] = version
+                connection.execute(update(clients).where(clients.c.name == name).values(**values))
+                enabled = bool(row["enabled"])
+        self._known[name] = enabled
+        return enabled
+
+    def known(self, name: str) -> bool | None:
+        """The switch last read or set for this client in this process; None if never seen."""
+        return self._known.get(name)
 
     def set_enabled(self, name: str, enabled: bool) -> dict:
         if type(enabled) is not bool:
@@ -106,9 +120,29 @@ class ClientRegistry:
         with self.store.transaction(write=True) as connection:
             self._get(connection, name)
             connection.execute(update(clients).where(clients.c.name == name).values(enabled=enabled))
-            return self._dto(self._get(connection, name))
+            result = self._dto(self._get(connection, name))
+        self._known[name] = enabled
+        return result
+
+    def activity(self, name: str) -> list[dict]:
+        """P13: this client's newest tool calls from the rotating hub log (newest first): time, tool, status, duration."""
+        with self.store.transaction() as connection:
+            since = self._get(connection, name)["first_seen"]  # a forgotten client starts over when it returns
+        items: list[dict] = []
+        for line in self.runtime.log_records('"event":"client_call"'):
+            try:
+                record = json.loads(line)
+            except ValueError:
+                continue
+            if record.get("client") == name and str(record.get("time", "")) >= since[:23]:
+                items.append({"time": record.get("time"), "tool": record.get("tool"), "status": record.get("status"),
+                              "duration_ms": record.get("duration_ms")})
+                if len(items) == ACTIVITY:
+                    break
+        return items
 
     def forget(self, name: str) -> None:
         with self.store.transaction(write=True) as connection:
             self._get(connection, name)
             connection.execute(delete(clients).where(clients.c.name == name))
+        self._known.pop(name, None)

@@ -60,7 +60,7 @@ def ui_dir(sandbox):
 @pytest.fixture
 def app_factory():
     from superme.app import create_app
-    return lambda path, **kwargs: create_app(data_dir=inside(path), **kwargs)
+    return lambda path, **kwargs: create_app(data_dir=inside(path), **{'enable_new_clients': True, **kwargs})
 
 @pytest.fixture
 def start(app_factory, data_dir):

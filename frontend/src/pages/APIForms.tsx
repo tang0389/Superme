@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query'
 import { LoaderCircle, Plus, Save } from 'lucide-react'
 import { APIError, capabilities, connectionKeys, connectionsAPI, credentialKeys, credentialsAPI, isObject, methods, useCredentials, type APIConnection, type Auth, type Capability, type Credential, type Endpoint, type EndpointInput, type Method } from '../api/api'
@@ -36,10 +36,17 @@ function parseEndpoints(drafts: EndpointDraft[]): EndpointInput[] | Validation {
   return endpoints
 }
 
-export function APIForm({ initial, onSaved, onCancel }: { initial?: APIConnection; onSaved: (item: APIConnection) => void; onCancel: () => void }) {
+// P13 (user 2026-11-06): `focus` names the endpoint clicked in Resources; the form scrolls to its fields and marks them.
+export function APIForm({ initial, focus, onSaved, onCancel }: { initial?: APIConnection; focus?: string; onSaved: (item: APIConnection) => void; onCancel: () => void }) {
   const client = useQueryClient()
   const credentials = useCredentials()
   const [fields, setFields] = useState(() => fieldsFor(initial))
+  const [focused] = useState(() => focus === undefined ? -1 : initial?.endpoints.findIndex(endpoint => endpoint.name === focus) ?? -1)
+  useEffect(() => {  // after the dialog's own initial focus on the first field
+    if (focused < 0) return
+    const timer = setTimeout(() => { const input = document.getElementById(`api-endpoint-${focused}-name`); input?.closest('fieldset')?.scrollIntoView?.({ block: 'start' }); input?.focus({ preventScroll: true }) })
+    return () => clearTimeout(timer)
+  }, [focused])
   const [original, setOriginal] = useState(initial)
   const [validation, setValidation] = useState<Validation | null>(null)
   const [created, setCreated] = useState<Credential | null>(null)
@@ -105,7 +112,7 @@ export function APIForm({ initial, onSaved, onCancel }: { initial?: APIConnectio
       {created && <p className="field-help" role="status">Credential "{created.name}" was created and is selected; the connection is not saved yet, so you can retry.</p>}</>}
     <div className="tools-heading endpoints-heading"><h3>Endpoints</h3><button type="button" className="button compact" onClick={() => change('endpoints', [...fields.endpoints, draftFor()])}><Plus size={13} />Add endpoint</button></div>
     <p className="field-help">Each endpoint becomes one gateway tool; the sample request is used only for testing, and the hub forwards it as is without parsing the protocol.</p>
-    {fields.endpoints.map((draft, index) => <fieldset className="endpoint-fieldset" key={index}><legend>Endpoint {index + 1}</legend>
+    {fields.endpoints.map((draft, index) => <fieldset className={`endpoint-fieldset ${index === focused ? 'focused' : ''}`} key={index}><legend>Endpoint {index + 1}</legend>
       <label htmlFor={`api-endpoint-${index}-name`}>Name</label><input id={`api-endpoint-${index}-name`} {...invalid(`endpoint-${index}`)} value={draft.name} onChange={event => changeEndpoint(index, 'name', event.target.value)} maxLength={64} autoComplete="off" spellCheck={false} />
       <label htmlFor={`api-endpoint-${index}-method`}>Method</label><select id={`api-endpoint-${index}-method`} value={draft.method} onChange={event => changeEndpoint(index, 'method', event.target.value as Method)}>{methods.map(method => <option key={method}>{method}</option>)}</select>
       <label htmlFor={`api-endpoint-${index}-path`}>Path</label><input id={`api-endpoint-${index}-path`} value={draft.path} onChange={event => changeEndpoint(index, 'path', event.target.value)} placeholder="/embeddings" autoComplete="off" spellCheck={false} />

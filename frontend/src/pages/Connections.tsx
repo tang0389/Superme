@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
-import { Check, Copy, Download, LoaderCircle, Plug, RefreshCw, Sparkles, Trash2, type LucideIcon } from 'lucide-react'
-import { EmptyState } from '../components'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Check, Copy, Download, History, LoaderCircle, MoreHorizontal, Plug, RefreshCw, Sparkles, Trash2, type LucideIcon } from 'lucide-react'
+import { EmptyState, Modal } from '../components'
 import { ClientError, clientKeys, clientsAPI, exportFiles, useClientMutation, useClients, useOnboarding, type Client, type ExportFile, type Onboarding } from '../api/clients'
 import { displayError } from '../api/mcp'
 import claudeLogo from '../assets/clients/claude.svg'
@@ -87,9 +87,39 @@ function Snippet({ name, logo, action, text, steps, alternative, seen }: ReturnT
   </Card>
 }
 
+const outcome = { ok: 'Succeeded', error: 'Failed', refused: 'Refused', unavailable: 'Not checked' } as const
+const duration = (ms: number | null) => ms === null ? '' : ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`
+
+// P13: the client's newest calls through /mcp, one row each, newest first.
+function Activity({ name }: { name: string }) {
+  // its own key, so list invalidations do not rescan the log; reopening Activity remounts and refetches
+  const query = useQuery({ queryKey: ['client-activity', name], queryFn: () => clientsAPI.activity(name), networkMode: 'always', retry: false, refetchOnMount: 'always' })
+  if (query.isPending) return <p className="form-note" role="status">Loading activity…</p>
+  if (query.isError) return <p className="field-error" role="alert">{displayError(query.error)}</p>
+  if (!query.data.length) return <p className="form-note">No calls recorded yet.</p>
+  // P13 (user 2026-11-06): a framed, scrolling table inside the dialog, one row per call
+  return <div className="activity-frame"><table className="client-activity" aria-label={`Activity of ${name}`}>
+    <thead><tr><th scope="col">Time</th><th scope="col">Tool</th><th scope="col">Status</th><th scope="col">Duration</th></tr></thead>
+    <tbody>{query.data.map((call, index) => <tr key={index}><td><time dateTime={call.time}>{new Date(call.time).toLocaleString()}</time></td><td><code>{call.tool ?? '—'}</code></td><td className={`activity-${call.status}`}>{outcome[call.status]}</td><td>{duration(call.duration_ms)}</td></tr>)}</tbody>
+  </table></div>
+}
+
 function ClientRow({ client }: { client: Client }) {
   const queryClient = useQueryClient()
   const [confirming, setConfirming] = useState(false)
+  const [menu, setMenu] = useState(false)
+  const [showing, setShowing] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {  // the menu closes on Escape (focus back to its button) and on a click elsewhere
+    if (!menu) return
+    menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus()
+    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') { setMenu(false); triggerRef.current?.focus() } }
+    const click = (event: MouseEvent) => { if (!menuRef.current?.contains(event.target as Node)) setMenu(false) }
+    document.addEventListener('keydown', key)
+    document.addEventListener('mousedown', click)
+    return () => { document.removeEventListener('keydown', key); document.removeEventListener('mousedown', click) }
+  }, [menu])
   const toggle = useClientMutation(client.name, (enabled: boolean) => clientsAPI.enabled(client.name, enabled))
   const removal = useClientMutation(client.name, () => clientsAPI.remove(client.name), 'forget')
   const error = toggle.error ?? removal.error
@@ -99,10 +129,13 @@ function ClientRow({ client }: { client: Client }) {
     <span className="client-icon"><Plug size={21} strokeWidth={1.5} /></span>
     <div className="client-name"><h3>{client.name}</h3><p>{client.version ?? 'Unknown version'} · Last connected {new Date(client.last_seen).toLocaleString()} · Calls: {client.calls}</p></div>
     <span className="client-presence" title="Online: a request in the last 30 minutes and the session is still open"><span className={`health-dot ${client.online ? 'connected' : 'offline'}`} />{client.online ? 'Online' : 'Offline'}</span>
-    {confirming ? <div className="editor-actions"><button type="button" className="button compact" disabled={busy} onClick={() => setConfirming(false)}>Cancel</button><button type="button" className="button compact danger" aria-label={`Confirm forget ${client.name}`} disabled={busy || uncertain} onClick={() => removal.mutate()}>{removal.isPending ? <LoaderCircle size={13} className="spin" /> : <Trash2 size={13} />}Confirm forget</button></div> : <button type="button" className="button compact" aria-label={`Forget ${client.name}`} disabled={busy} onClick={() => { removal.reset(); setConfirming(true) }}><Trash2 size={13} />Forget</button>}
     <button type="button" role="switch" aria-checked={client.enabled} aria-label={`Enable ${client.name}`} disabled={busy || uncertain} className={`switch ${client.enabled ? 'checked' : ''}`} onClick={() => toggle.mutate(!client.enabled)}><span /></button>
+    {/* P13 (user 2026-11-06): Forget lives in the row's "More" menu, away from the switch */}
+    <div className="row-menu" ref={menuRef}><button type="button" ref={triggerRef} className="icon-button" aria-label={`More actions for ${client.name}`} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}><MoreHorizontal size={17} /></button>
+      {menu && <div className="row-menu-items" role="menu"><button type="button" role="menuitem" onClick={() => { setMenu(false); setShowing(true) }}><History size={14} />Activity</button><button type="button" role="menuitem" className="danger" disabled={busy} onClick={() => { setMenu(false); removal.reset(); setConfirming(true) }}><Trash2 size={14} />Forget</button></div>}</div>
   </div>
-  {confirming && <p className="row-help">Forgetting removes only this record and its call count; when the client connects again it is registered anew and enabled by default.</p>}
+  {confirming && <div className="row-help row-confirm"><span>Forgetting removes only this record and its call count; when the client connects again it starts disabled.</span><button type="button" className="button compact" disabled={busy} onClick={() => setConfirming(false)}>Cancel</button><button type="button" className="button compact danger" aria-label={`Confirm forget ${client.name}`} disabled={busy || uncertain} onClick={() => removal.mutate()}>{removal.isPending ? <LoaderCircle size={13} className="spin" /> : <Trash2 size={13} />}Confirm forget</button></div>}
+  <Modal open={showing} onOpenChange={setShowing} title="Activity" description={client.name} className="activity-dialog">{showing && <Activity name={client.name} />}</Modal>
   {toggle.isPending && <p className="row-help" role="status">Saving switch…</p>}
   {error && <div className="row-error"><p role="alert">{displayError(error)}</p>{uncertain && <button type="button" className="text-button" onClick={() => { toggle.reset(); removal.reset(); void queryClient.invalidateQueries({ queryKey: clientKeys.all }) }}>Refresh client list</button>}</div>}
   </div>
@@ -116,7 +149,7 @@ export default function ConnectionsPage() {
   const retry = (query: { isFetching: boolean; refetch: () => unknown }) => <button type="button" className="button compact" disabled={query.isFetching} onClick={() => { void query.refetch() }}><RefreshCw size={13} className={query.isFetching ? 'spin' : ''} />Retry</button>
   return <section className="page connections-page" aria-labelledby="connections-title">
     <div className="page-heading"><div><h1 id="connections-title">Clients</h1><p>Let the Agents you know share one workspace.</p></div><Plug className="heading-decoration" size={23} strokeWidth={1.4} /></div>
-    <section className="settings-section" aria-labelledby="clients-title"><h2 id="clients-title">Connected clients</h2><p className="setting-description">Clients are identified by their self-reported name; a disabled client can neither see nor call tools.</p>
+    <section className="settings-section" aria-labelledby="clients-title"><h2 id="clients-title">Connected clients</h2><p className="setting-description">New clients start disabled; turn one on to let it see and call tools.</p>
       {clients.isPending ? <div className="mcp-loading" role="status"><LoaderCircle size={17} className="spin" />Loading clients…</div> : clients.isError ? <div className="mcp-load-error"><p role="alert">{displayError(clients.error)}</p>{retry(clients)}</div> : clients.data.length ? <div className="client-list">{clients.data.map(client => <ClientRow key={client.name} client={client} />)}</div> : <EmptyState title="No client has connected yet." detail="Install any export below and connect once; the client then appears here." icon={Plug} />}
     </section>
     <section className="settings-section" aria-labelledby="export-title"><h2 id="export-title">Client exports</h2><p className="setting-description">Superme never writes to any client configuration. It only provides downloads and steps.</p>

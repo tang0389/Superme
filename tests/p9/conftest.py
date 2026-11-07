@@ -50,7 +50,7 @@ def start(data_dir):
     from superme.app import create_app
     def build(**kwargs):
         kwargs.setdefault('require_token', False)
-        return TestClient(create_app(data_dir=inside(data_dir), **kwargs), base_url=BASE, raise_server_exceptions=False)
+        return TestClient(create_app(data_dir=inside(data_dir), **{'enable_new_clients': True, **kwargs}), base_url=BASE, raise_server_exceptions=False)
     return build
 
 @pytest.fixture

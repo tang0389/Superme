@@ -57,7 +57,7 @@ def app_factory(provider, keyring_backend):
     from superme.app import create_app
     def factory(path, keyring=None, transport='fixture'):
         transport = httpx2.ASGITransport(app=provider.app) if transport == 'fixture' else transport
-        return create_app(data_dir=inside(path), require_token=False, keyring=keyring_backend if keyring is None else keyring, transport=transport)
+        return create_app(data_dir=inside(path), require_token=False, enable_new_clients=True, keyring=keyring_backend if keyring is None else keyring, transport=transport)
     return factory
 
 @pytest.fixture

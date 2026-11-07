@@ -76,7 +76,7 @@ def app_factory():
     apps = []
 
     def factory(path):
-        app = create_app(data_dir=inside_project(path), require_token=False)
+        app = create_app(data_dir=inside_project(path), require_token=False, enable_new_clients=True)
         apps.append(app)
         return app
 

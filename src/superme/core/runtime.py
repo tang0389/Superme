@@ -55,6 +55,10 @@ class HubRuntime:
                 self._cleanup()
                 raise
 
+    def log_records(self, marker: str) -> list[str]:
+        logger = self._logger
+        return logger.records(marker) if logger is not None else []
+
     def log(self, event: str, **safe_fields) -> None:
         logger = self._logger
         if logger is not None:

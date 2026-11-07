@@ -156,7 +156,7 @@ def start(data_dir, fake):
     from superme.app import create_app
     keyring = MemoryKeyring()
     def build():
-        app = create_app(data_dir=inside(data_dir), require_token=False, keyring=keyring, transport=httpx2.MockTransport(fake))
+        app = create_app(data_dir=inside(data_dir), require_token=False, enable_new_clients=True, keyring=keyring, transport=httpx2.MockTransport(fake))
         return TestClient(app, base_url=BASE, raise_server_exceptions=False)
     return build
 

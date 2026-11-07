@@ -18,7 +18,7 @@ from .paths import RuntimePaths
 MAX_BYTES = 1024 * 1024
 BACKUP_COUNT = 3
 _EVENTS = {"runtime_started", "runtime_stopped", "startup_failed", "http_request", "http_error", "api_call", "memory_tool", "library_tool", "skill_tool", "tool_call", "backup_created",
-           "shutdown_requested", "memory_index"}
+           "shutdown_requested", "memory_index", "client_call"}
 _METHODS = {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "CONNECT"}
 _ROUTES = {
     "/health", "/ready", "/api/v1/settings", "/api/v1/resources",
@@ -36,6 +36,7 @@ _ROUTES = {
     "/api/v1/memory/retrieval/ranking", "/api/v1/memory/retrieval/explain", "/api/v1/memory/retrieval/{layer}",
     "/api/v1/memory/retrieval/{layer}/reindex",
     "/api/v1/clients", "/api/v1/clients/{name:path}", "/api/v1/clients/{name:path}/enabled",
+    "/api/v1/clients/{name:path}/activity",
     "/api/v1/onboarding", "/api/v1/onboarding/claude-desktop.mcpb",
     "/api/v1/onboarding/chatgpt-plugin.zip", "/api/v1/onboarding/skills.zip",
     "/api/v1/library/folders", "/api/v1/library/folders/{id}", "/api/v1/library/folders/{id}/entries",
@@ -86,6 +87,10 @@ def _safe_fields(fields: dict) -> dict:
     status = fields.get("status")
     if isinstance(status, str) and _IDENTIFIER.fullmatch(status):
         result["status"] = status
+    for key, maximum in (("client", 64), ("tool", 128)):  # P13 client_call: self-reported names, printable only
+        value = fields.get(key)
+        if isinstance(value, str) and 0 < len(value) <= maximum and value.isprintable():
+            result[key] = value
     layer = fields.get("layer")  # P11 memory_index
     if layer in ("semantic", "graph", "entities"):
         result["layer"] = layer
@@ -130,7 +135,7 @@ class StructuredLogger:
         level = fields.get("level", "ERROR" if error_event else "INFO")
         if not isinstance(level, str) or level not in _LEVELS:
             level = "INFO"
-        if _LEVELS[level] < self.threshold:
+        if _LEVELS[level] < self.threshold and event != "client_call":  # P13: Activity reads client_call at any log level
             return
         record = {
             "time": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
@@ -156,6 +161,18 @@ class StructuredLogger:
                     os.close(fd)
             except OSError:
                 raise HubError("log_error", "Diagnostic log could not be written.", 500) from None
+
+    def records(self, marker: str) -> list[str]:
+        """P13: raw lines containing marker, newest first, read under the write mutex so a rotation cannot interleave."""
+        lines: list[str] = []
+        with self._mutex:
+            for path in [self.paths.log, *(Path(f"{self.paths.log}.{number}") for number in range(1, BACKUP_COUNT + 1))]:
+                try:
+                    text = path.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    continue
+                lines.extend(line for line in reversed(text.splitlines()) if marker in line)
+        return lines
 
     def _rotate(self) -> None:
         # Validate all destinations before any replacement, including symlinks

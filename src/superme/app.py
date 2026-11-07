@@ -30,7 +30,7 @@ from superme.interfaces.mcp import INSTRUCTIONS, ClientMiddleware, EndSessions, 
 
 
 def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | None = None,
-               require_token: bool = True) -> FastAPI:
+               require_token: bool = True, enable_new_clients: bool = False) -> FastAPI:
     """Construct the runtime without taking its instance lock or starting stores.
 
     keyring: a keyring backend instance; the default follows PYTHON_KEYRING_BACKEND.
@@ -38,6 +38,8 @@ def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | N
     ui_dir: a built Web UI to serve at `/`; None keeps every unknown path a JSON 404.
     require_token: `/api/*` and `/mcp` need `Authorization: Bearer <data_dir>/config/token`;
         False is for embedding and tests only (`python -m superme` never passes it).
+    enable_new_clients: P13 starts a client seen for the first time disabled; True keeps the pre-P13 behaviour for
+        tests that are not about the switch (`python -m superme` never passes it).
     """
 
     runtime = HubRuntime(data_dir)
@@ -47,7 +49,7 @@ def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | N
     memory = MemoryStore(runtime)
     retrieval = MemoryRetrieval(runtime, memory, gateway)
     library = Library(runtime)
-    clients = ClientRegistry(runtime)
+    clients = ClientRegistry(runtime, enable_new=enable_new_clients)
     skills = SkillManager(runtime)
     tools = ToolManager(runtime, credentials)
     mcp = FastMCP("Superme", instructions=INSTRUCTIONS, providers=[GatewayProvider(manager, gateway, retrieval, library, skills, tools)],

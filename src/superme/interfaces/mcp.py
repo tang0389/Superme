@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import suppress
 import json
 import time
 from typing import Any
@@ -364,7 +365,8 @@ class GatewayProvider(Provider):
 class ClientMiddleware(Middleware):
     """Registers self-reported clients when they list or call tools and enforces the per-client enable switch."""
 
-    DISABLED = "Client is disabled in Superme."
+    DISABLED = "Client is not enabled in Superme; turn it on under Clients."
+    UNCHECKED = "Superme could not check this client right now; try again."
 
     def __init__(self, registry: ClientRegistry):
         self.registry = registry
@@ -383,12 +385,14 @@ class ClientMiddleware(Middleware):
                 info = None
         return client_name(getattr(info, "name", None)), client_version(getattr(info, "version", None))
 
-    async def _touch(self, context, *, call: bool) -> bool:
+    async def _touch(self, context, *, call: bool) -> bool | None:
+        """Whether the client is enabled. When the registry cannot be read, the switch last read or set in this process
+        (P13, user 2026-11-06); None for a client never seen since start (refused, but not reported as disabled)."""
         name, version = self._identity(context)
         try:
             return await asyncio.to_thread(self.registry.touch, name, version, call=call)
         except Exception:
-            return True
+            return self.registry.known(name)
 
     # P9 (user 2026-11-02): a client is registered when it lists or calls tools, not at the handshake, so probes and
     # health checks that only shake hands (e.g. Claude Desktop's "<name>-era-probe") never appear on the Clients page.
@@ -405,9 +409,26 @@ class ClientMiddleware(Middleware):
         return await call_next(context)
 
     async def on_call_tool(self, context, call_next):
-        if not await self._touch(context, call=True):
-            raise ToolError(self.DISABLED)
-        return await call_next(context)
+        """P13: every call through /mcp leaves one `client_call` log record (client, tool, status, duration), never its
+        arguments or result."""
+        started, status = time.perf_counter(), "error"
+        try:
+            enabled = await self._touch(context, call=True)
+            if enabled is None:  # user 2026-11-06: refuse when the registry cannot be read
+                status = "unavailable"
+                raise ToolError(self.UNCHECKED)
+            if not enabled:
+                status = "refused"
+                raise ToolError(self.DISABLED)
+            result = await call_next(context)
+            status = "error" if getattr(result, "is_error", False) or getattr(result, "isError", False) else "ok"
+            return result
+        finally:
+            name = self._identity(context)[0]
+            tool = getattr(getattr(context, "message", None), "name", None)
+            with suppress(Exception, asyncio.CancelledError):  # a cancelled call keeps its own exception
+                await asyncio.to_thread(self.registry.runtime.log, "client_call", client=name, tool=tool, status=status,
+                                        duration_ms=round((time.perf_counter() - started) * 1000, 3))
 
 
 class EndSessions:

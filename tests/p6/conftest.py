@@ -107,7 +107,7 @@ def data_dir(sandbox):
 def client(data_dir):
     from fastapi.testclient import TestClient
     from superme.app import create_app
-    with TestClient(create_app(data_dir=inside(data_dir), require_token=False), base_url='http://127.0.0.1:8766', raise_server_exceptions=False) as active:
+    with TestClient(create_app(data_dir=inside(data_dir), require_token=False, enable_new_clients=True), base_url='http://127.0.0.1:8766', raise_server_exceptions=False) as active:
         yield active
 
 @pytest.fixture

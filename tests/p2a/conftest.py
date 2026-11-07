@@ -52,7 +52,7 @@ def data_dir(sandbox):
 @pytest.fixture
 def app_factory():
     from superme.app import create_app
-    return lambda path: create_app(data_dir=inside(path), require_token=False)
+    return lambda path: create_app(data_dir=inside(path), require_token=False, enable_new_clients=True)
 
 
 @pytest.fixture

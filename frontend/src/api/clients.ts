@@ -18,6 +18,17 @@ export interface Onboarding { mcp_url: string; version: string; node_required: b
 /** Same shape as MCPError so displayError treats every backend client alike. */
 export class ClientError extends MCPError {}
 
+// P13: one call through /mcp; tool names and outcomes only, never arguments or results.
+export interface ClientCall { time: string; tool: string | null; status: 'ok' | 'error' | 'refused' | 'unavailable'; duration_ms: number | null }
+const activity = (value: unknown): ClientCall[] => {
+  const items = isObject(value) && Array.isArray(value.items) ? value.items : null
+  if (!items || !items.every(item => isObject(item) && typeof item.time === 'string' && (item.tool === null || typeof item.tool === 'string')
+    && ['ok', 'error', 'refused', 'unavailable'].includes(item.status as string) && (item.duration_ms === null || typeof item.duration_ms === 'number'))) {
+    throw new ClientError('The backend returned an unexpected response.')
+  }
+  return items as ClientCall[]
+}
+
 export const clientKeys = { all: ['clients'] as const, onboarding: ['onboarding'] as const }
 // P8b §4: the archives need the token like every API request, so the UI fetches them and saves the Blob under a fixed name.
 export const exportFiles = { mcpb: { path: '/backend/api/v1/onboarding/claude-desktop.mcpb', filename: 'superme.mcpb' }, chatgpt: { path: '/backend/api/v1/onboarding/chatgpt-plugin.zip', filename: 'superme-chatgpt-plugin.zip' }, skills: { path: '/backend/api/v1/onboarding/skills.zip', filename: 'superme-skills.zip' }, backup: { path: '/backend/api/v1/backup', filename: 'superme-backup.zip' } }
@@ -85,6 +96,7 @@ export const clientsAPI = {
   list: () => request('/clients', many),
   enabled: (name: string, enabled: boolean) => request(`/clients/${encode(name)}/enabled`, one, 'PUT', { enabled }),
   remove: (name: string) => request(`/clients/${encode(name)}`, () => undefined, 'DELETE'),
+  activity: (name: string) => request(`/clients/${encode(name)}/activity`, activity),
   onboarding: () => request('/onboarding', guide),
   download,
   backup,

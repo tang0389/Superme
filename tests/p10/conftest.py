@@ -59,7 +59,7 @@ def start(data_dir, keyring):
     def build(**kwargs):
         kwargs.setdefault('require_token', False)
         kwargs.setdefault('keyring', keyring)
-        return TestClient(create_app(data_dir=inside(data_dir), **kwargs), base_url=BASE, raise_server_exceptions=False)
+        return TestClient(create_app(data_dir=inside(data_dir), **{'enable_new_clients': True, **kwargs}), base_url=BASE, raise_server_exceptions=False)
     return build
 
 def source(sandbox, name, text):
