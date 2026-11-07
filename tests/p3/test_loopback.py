@@ -44,7 +44,8 @@ async def test_real_tcp_provider_through_real_tcp_gateway(app_factory, data_dir,
                 result = await gateway.call_tool(gateway_name(item, 'emb'), {'input':'revoked'}, raise_on_error=False)
                 assert result.is_error and len(provider.requests) == sent
     assert all(entry['headers']['authorization'] == f'Bearer {SECRET}' for entry in provider.requests)
-    assert provider.requests[-1]['query'] == {'page':'2'}
+    # P14 (supervisor): the two calls run concurrently, so find the GET by path instead of assuming it arrived last
+    assert [entry['query'] for entry in provider.requests if entry['path'] == '/v1/models'] == [{'page':'2'}]
 
 async def test_real_tcp_streaming_timeout_and_redirect(app_factory, data_dir, provider, monkeypatch):
     # Product default is 60s (CORE_SCOPE §4); the bound assertion uses a short budget over a real socket.

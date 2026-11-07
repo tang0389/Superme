@@ -110,6 +110,16 @@ class ClientRegistry:
         self._known[name] = enabled
         return enabled
 
+    def enabled(self, name: str) -> bool:
+        """P14: whether this client may list tools, without registering it (P9 registers only on a list or call); a client
+        never seen gets the default a first list would give it."""
+        with self.store.transaction() as connection:
+            row = connection.execute(select(clients.c.enabled).where(clients.c.name == name)).first()
+        if row is None:
+            return self.enable_new
+        self._known[name] = bool(row[0])
+        return bool(row[0])
+
     def known(self, name: str) -> bool | None:
         """The switch last read or set for this client in this process; None if never seen."""
         return self._known.get(name)

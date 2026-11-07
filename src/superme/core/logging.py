@@ -18,7 +18,7 @@ from .paths import RuntimePaths
 MAX_BYTES = 1024 * 1024
 BACKUP_COUNT = 3
 _EVENTS = {"runtime_started", "runtime_stopped", "startup_failed", "http_request", "http_error", "api_call", "memory_tool", "library_tool", "skill_tool", "tool_call", "backup_created",
-           "shutdown_requested", "memory_index", "client_call"}
+           "shutdown_requested", "memory_index", "client_call", "tool_map_failed"}
 _METHODS = {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "CONNECT"}
 _ROUTES = {
     "/health", "/ready", "/api/v1/settings", "/api/v1/resources",

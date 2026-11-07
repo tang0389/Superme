@@ -27,6 +27,7 @@ from superme.core.library import Library
 from superme.core.skills import SkillManager
 from superme.core.memory_retrieval import MemoryRetrieval
 from superme.core.tools import ToolManager
+from superme.interfaces.tool_map import tool_map
 
 _STRING = {"type": "string"}
 _TAGS = {"type": "array", "items": _STRING, "maxItems": 10}
@@ -74,12 +75,15 @@ RECALL_DESCRIPTION = ("Find research and development experiences shared across y
                       "returned through this call.")
 MEMORY_TOOLS = {"memory_remember": (REMEMBER_SCHEMA, REMEMBER_DESCRIPTION), "memory_update": (UPDATE_SCHEMA, UPDATE_DESCRIPTION),
                 "memory_recall": (RECALL_SCHEMA, RECALL_DESCRIPTION)}
+# P14 (user 2026-11-06): the opening stands alone within about 250 characters, the part ChatGPT keeps of these instructions.
 INSTRUCTIONS = (
-    "Superme shares tools, skills, a document library and a memory across your AI clients. The memory holds research "
-    "and development experience (what worked, pitfalls and fixes, experiment results, how tools and libraries really "
-    "behave, decisions and why), not personal preferences. Call memory_recall before non-trivial work on a project or "
-    "topic; after you solve, fail at or are corrected on something reusable, call memory_remember, or memory_update "
-    "when a similar entry exists.\n\n"
+    "Superme shares the user's tools (MCP servers, model APIs, Python Tools), skills, a read-only document library and "
+    "an R&D memory across AI clients. Call memory_recall before non-trivial work; save reusable lessons with "
+    "memory_remember.\n\n"
+    "The memory holds research and development experience (what worked, pitfalls and fixes, experiment results, how "
+    "tools and libraries really behave, decisions and why), not personal preferences. Call memory_recall before "
+    "non-trivial work on a project or topic; after you solve, fail at or are corrected on something reusable, call "
+    "memory_remember, or memory_update when a similar entry exists.\n\n"
     "Memory rules: one experience per entry. Scope is one broad technology or domain word (python, sqlite, mcp, macos, "
     "llm-apis ...); reuse an existing scope and put the project name in tags. Write the trigger, cause, fix and limits; "
     "mark guesses as guesses; no counts or state from the current session; write control characters as escapes. When newer "
@@ -342,18 +346,27 @@ class GatewayProvider(Provider):
         self.library = library
         self.skills = skills
 
+    def _exposed(self) -> tuple[list, list, list]:
+        """The user's exposed MCP tools, API endpoints and Tools (synchronous; callers run it off the event loop); tools/list
+        and the P14 tool map share it so the map always describes what is listed."""
+        if not self.manager.runtime.started:
+            return [], [], []
+        return self.manager.exposed_tools(), self.gateway.exposed_endpoints(), self.tools.exposed()
+
     async def _list_tools(self):
         if not self.manager.runtime.started:
             return []
-        exposed = await asyncio.to_thread(self.manager.exposed_tools)
-        endpoints = await asyncio.to_thread(self.gateway.exposed_endpoints)
-        functions = await asyncio.to_thread(self.tools.exposed)
+        exposed, endpoints, functions = await asyncio.to_thread(self._exposed)
         return [GatewayTool(self.manager, server, tool) for server, tool in exposed] + [
             EndpointTool(self.gateway, connection, endpoint) for connection, endpoint in endpoints] + [
             PythonTool(self.tools, item) for item in functions] + [
             MemoryTool(self.memory, name) for name in MEMORY_TOOLS] + [
             LibraryTool(self.library, name) for name in LIBRARY_TOOLS] + [
             SkillTool(self.skills, name) for name in SKILL_TOOLS]
+
+    def tool_map(self) -> str:
+        """P14: the tool map of what _list_tools exposes (synchronous; callers run it off the event loop)."""
+        return tool_map(*self._exposed())
 
     async def _get_tool(self, name: str, version=None):
         for tool in await self._list_tools():
@@ -368,8 +381,9 @@ class ClientMiddleware(Middleware):
     DISABLED = "Client is not enabled in Superme; turn it on under Clients."
     UNCHECKED = "Superme could not check this client right now; try again."
 
-    def __init__(self, registry: ClientRegistry):
+    def __init__(self, registry: ClientRegistry, tool_map=None):
         self.registry = registry
+        self.tool_map = tool_map
 
     @staticmethod
     def _identity(context) -> tuple[str, str | None]:
@@ -402,6 +416,39 @@ class ClientMiddleware(Middleware):
             session = get_http_headers(include_all=True).get("mcp-session-id")
             self.registry.presence.touch(self._identity(context)[0], session)
         return await call_next(context)
+
+    def _map_for(self, name: str) -> str:
+        """P14: the tool map only for a client that may list tools; read without registering it (P9), and when the registry
+        cannot be read, the switch last read in this process (P13), so a client never seen gets none."""
+        try:
+            enabled = self.registry.enabled(name)
+        except Exception:
+            enabled = self.registry.known(name)
+        return self.tool_map() if enabled else ""
+
+    async def _with_map(self, context, result):
+        """P14: append the tool map to the instructions of an initialize or server/discover result."""
+        if result is None or self.tool_map is None:
+            return result
+        try:
+            text = await asyncio.to_thread(self._map_for, self._identity(context)[0])
+        except Exception as exc:  # the map is advisory; the handshake never fails because of it
+            with suppress(Exception):
+                await asyncio.to_thread(self.registry.runtime.log, "tool_map_failed", error_type=type(exc).__name__)
+            return result
+        if not text:
+            return result
+        base = result.get("instructions") if isinstance(result, dict) else result.instructions
+        instructions = f"{base}\n\n{text}" if base else text
+        if isinstance(result, dict):
+            return {**result, "instructions": instructions}
+        return result.model_copy(update={"instructions": instructions})
+
+    async def on_initialize(self, context, call_next):
+        return await self._with_map(context, await call_next(context))
+
+    async def on_discover(self, context, call_next):
+        return await self._with_map(context, await call_next(context))
 
     async def on_list_tools(self, context, call_next):
         if not await self._touch(context, call=False):

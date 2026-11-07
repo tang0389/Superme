@@ -52,8 +52,9 @@ def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | N
     clients = ClientRegistry(runtime, enable_new=enable_new_clients)
     skills = SkillManager(runtime)
     tools = ToolManager(runtime, credentials)
-    mcp = FastMCP("Superme", instructions=INSTRUCTIONS, providers=[GatewayProvider(manager, gateway, retrieval, library, skills, tools)],
-                  middleware=[ClientMiddleware(clients)], mask_error_details=True,
+    provider = GatewayProvider(manager, gateway, retrieval, library, skills, tools)
+    mcp = FastMCP("Superme", instructions=INSTRUCTIONS, providers=[provider],
+                  middleware=[ClientMiddleware(clients, provider.tool_map)], mask_error_details=True,
                   strict_input_validation=False, dereference_schemas=False, tasks=False)
     # Stateful sessions keep the client's clientInfo across requests (needed for per-client
     # attribution and the enable switch); the SDK reaps idle sessions after 30 minutes.
