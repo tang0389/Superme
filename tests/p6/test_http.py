@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 
 from .conftest import BODY, OUTSIDE, PNG, ROOT, error
 
-FIELDS = {'id', 'name', 'path', 'description', 'excluded', 'version', 'created_at', 'updated_at'}
+FIELDS = {'id', 'name', 'path', 'description', 'excluded', 'included', 'version', 'created_at', 'updated_at'}  # P17: included
 ECHO = 'NO_ECHO_SENTINEL_P6'
 
 def folder_dto(value, version=None):
@@ -102,18 +102,28 @@ def test_query_parameters_out_of_range_are_422_without_echo(client, folder, subt
 
 
 def test_excluded_subdirectories_are_invisible_to_browse_read_and_search(client, folder):
-    """Contract §2 (supervisor addendum 2026-10-29, user request): excluded paths behave like hidden ones."""
+    """Contract §2 (supervisor addendum 2026-10-29, user request); since P17 (§3, §4) excluded paths are hidden from Agents
+    only: the Web UI still lists and reads them, marked hidden."""
     url = f"{ROOT}/folders/{folder['id']}"
     for body in [{'expected_version': 1, 'excluded': ['../x']}, {'expected_version': 1, 'excluded': ['/abs']}, {'expected_version': 1, 'excluded': ['.']}]:
         error(client.patch(url, json=body), 422)
     edited = folder_dto(client.patch(url, json={'expected_version': 1, 'excluded': ['notes/deep/', 'zeta']}).json(), 2)
     assert edited['excluded'] == ['notes/deep', 'zeta']
-    assert 'zeta' not in [e['name'] for e in client.get(f'{url}/entries').json()['entries']]
-    assert 'deep' not in [e['name'] for e in client.get(f'{url}/entries', params={'path': 'notes'}).json()['entries']]
+    assert {e['name']: e['hidden'] for e in client.get(f'{url}/entries').json()['entries']}['zeta'] is True
+    assert {e['name']: e['hidden'] for e in client.get(f'{url}/entries', params={'path': 'notes'}).json()['entries']}['deep'] is True
+    library = client.app.state.library  # the Agents' side: the core the library_* tools call
+    current = library.get(folder['id'])
     for path in ('notes/deep/inner.txt', 'notes/deep', 'zeta', 'notes/../notes/deep/inner.txt', 'Notes/DEEP/inner.txt', 'ZETA'):  # review: case-folded
-        error(client.get(f'{url}/read', params={'path': path}), 404, 'not_found')
-        error(client.get(f'{url}/file', params={'path': path}), 404, 'not_found')
+        try:
+            library.read(current, path)
+        except Exception as exc:
+            assert getattr(exc, 'code', None) == 'not_found', path
+        else:
+            raise AssertionError(path)
+    ui = client.get(f'{url}/read', params={'path': 'Notes/DEEP/inner.txt'})
+    assert ui.status_code == 200 and ui.json()['hidden'] is True
     hits = client.get(f'{ROOT}/search', params={'q': 'deep line'}).json()['hits']
-    assert hits == [] and client.get(f'{url}/read', params={'path': 'notes/alpha.md'}).status_code == 200
+    assert hits and all(hit['hidden'] for hit in hits) and library.search([current], 'deep line')['hits'] == []
+    assert client.get(f'{url}/read', params={'path': 'notes/alpha.md'}).json()['hidden'] is False
     restored = folder_dto(client.patch(url, json={'expected_version': 2, 'excluded': []}).json(), 3)
     assert restored['excluded'] == [] and client.get(f'{url}/read', params={'path': 'notes/deep/inner.txt'}).status_code == 200

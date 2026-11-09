@@ -150,6 +150,16 @@ h1, h2, h3, p { margin: 0; }
 .collection-item.selected { background: var(--accent-soft); }
 .collection-item.selected strong, .collection-item.selected > svg:first-child { color: var(--accent-text); }
 .item-chevron { color: var(--muted); align-self: center; opacity: 0; }
+/* P17: paths hidden from Agents stay readable here, dimmed with an eye-off mark; folder rows carry a settings button. */
+.collection-item.agent-hidden > svg:first-child, .collection-item.agent-hidden > span { opacity: 0.5; }
+.agent-mark { color: var(--muted); align-self: center; flex-shrink: 0; }
+.library-folder-row { position: relative; }
+.library-folder-row > .collection-item > span { margin-right: 34px; }  /* room for the settings button, which sits before the chevron */
+.library-folder-row > .row-action { position: absolute; right: 30px; top: 50%; transform: translateY(-50%); }
+.library-rules { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 220px; overflow: auto; }
+.library-rules li { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.library-rules code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.dialog-actions .library-remove { margin-right: auto; }
 .collection-item.selected .item-chevron { opacity: 1; color: var(--accent-text); }
 .list-bottom { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 10px; border-top: 1px solid var(--line-soft); padding: 13px 17px; }
 .reader-pane { flex: 1; min-width: 0; padding: 27px 34px 26px; overflow-y: auto; overflow-wrap: anywhere; }
@@ -261,7 +271,7 @@ h1, h2, h3, p { margin: 0; }
 .dialog-heading .icon-button { margin-right: -5px; }
 .dialog-description { color: var(--muted); font-size: 12px; line-height: 1.8; margin-top: 7px; padding-right: 8px; }
 .dialog-form { display: flex; flex-direction: column; margin-top: 24px; }
-.dialog-form label { font-size: 12px; color: var(--secondary); margin: 0 0 9px; }
+.dialog-form label, .dialog-form .field-label { font-size: 12px; color: var(--secondary); margin: 0 0 9px; }
 .dialog-form input, .dialog-form textarea { width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 10px 11px; color: var(--text); font-size: 12px; line-height: 1.7; }
 .dialog-form input + label { margin-top: 20px; }
 .dialog-form textarea { resize: vertical; min-height: 110px; }

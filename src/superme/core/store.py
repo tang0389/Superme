@@ -17,7 +17,7 @@ from .errors import HubError
 from .paths import RuntimePaths
 
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 metadata = MetaData()
 resources = Table(
     "resources", metadata,
@@ -198,6 +198,7 @@ library_folders = Table(
     Column("path", Text, nullable=False, unique=True),
     Column("description", Text, nullable=False),
     Column("excluded", JSON, nullable=False),
+    Column("included", JSON, nullable=False),  # P17: paths shown to Agents below a hidden path
     Column("version", Integer, nullable=False),
     Column("created_at", String(32), nullable=False),
     Column("updated_at", String(32), nullable=False),
@@ -306,9 +307,15 @@ def _migration_12(connection: Connection) -> None:
         table.create(connection, checkfirst=False)
 
 
+def _migration_13(connection: Connection) -> None:
+    # P17. Migration 7 creates library_folders from the current table definition, which already has the column.
+    if "included" not in {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(library_folders)")}:
+        connection.exec_driver_sql("ALTER TABLE library_folders ADD COLUMN included JSON NOT NULL DEFAULT '[]'")
+
+
 MIGRATIONS = ((1, _migration_1), (2, _migration_2), (3, _migration_3), (4, _migration_4), (5, _migration_5),
               (6, _migration_6), (7, _migration_7), (8, _migration_8), (9, _migration_9), (10, _migration_10),
-              (11, _migration_11), (12, _migration_12))
+              (11, _migration_11), (12, _migration_12), (13, _migration_13))
 
 
 class SQLiteStore:

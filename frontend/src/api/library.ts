@@ -3,16 +3,17 @@ import { MCPError } from './mcp'
 import { authHeaders, tokenRequired } from './token'
 
 // P6 contract §5: the Library is read-only; only folder registrations change, under expected_version CAS.
-export interface Folder { id: string; name: string; path: string; description: string; excluded: string[]; version: number; created_at: string; updated_at: string }
-export interface Entry { name: string; type: 'dir' | 'file'; kind?: string; size?: number; modified?: string }
-export interface Listing { folder: string; path: string; entries: Entry[]; truncated: boolean; guide?: { name: string; text: string } | null }
-export interface ReadResult { folder: string; path: string; kind: string; text?: string; total_lines?: number; start_line?: number; end_line?: number; next_start_line?: number | null; size?: number; modified?: string; mime_type?: string }
-export interface Hit { folder: string; path: string; kind: 'name' | 'line'; line?: number; text?: string }
+export interface Folder { id: string; name: string; path: string; description: string; excluded: string[]; included: string[]; version: number; created_at: string; updated_at: string }
+// P17 §4: `hidden` marks what Agents cannot see; the Web UI still lists and reads it.
+export interface Entry { name: string; type: 'dir' | 'file'; kind?: string; size?: number; modified?: string; hidden?: boolean }
+export interface Listing { folder: string; path: string; hidden?: boolean; entries: Entry[]; truncated: boolean; guide?: { name: string; text: string } | null }
+export interface ReadResult { folder: string; path: string; kind: string; hidden?: boolean; text?: string; total_lines?: number; start_line?: number; end_line?: number; next_start_line?: number | null; size?: number; modified?: string; mime_type?: string }
+export interface Hit { folder: string; path: string; kind: 'name' | 'line'; line?: number; text?: string; hidden?: boolean }
 export interface SearchResult { hits: Hit[]; truncated: boolean; scanned_files: number }
 export class LibraryError extends MCPError {}
 
 export const libraryKeys = { all: ['library'] as const, folders: ['library', 'folders'] as const }
-const isFolder = (value: unknown): value is Folder => isObject(value) && typeof value.id === 'string' && typeof value.name === 'string' && typeof value.path === 'string' && typeof value.description === 'string' && Array.isArray(value.excluded) && Number.isInteger(value.version)
+const isFolder = (value: unknown): value is Folder => isObject(value) && typeof value.id === 'string' && typeof value.name === 'string' && typeof value.path === 'string' && typeof value.description === 'string' && Array.isArray(value.excluded) && Array.isArray(value.included) && Number.isInteger(value.version)
 const isEntry = (value: unknown): value is Entry => isObject(value) && typeof value.name === 'string' && (value.type === 'dir' || value.type === 'file')
 const folder = (value: unknown): Folder => { if (!isFolder(value)) throw new Error('invalid_response'); return value }
 const folders = (value: unknown): Folder[] => { if (!isObject(value) || !Array.isArray(value.items) || !value.items.every(isFolder)) throw new Error('invalid_response'); return value.items }
@@ -30,7 +31,7 @@ function errorMessage(status: number, code: string): string {
   if (codeText[code]) return codeText[code]
   if (status === 409) return codeText.version_conflict
   if (status === 404) return 'Not found in this folder. Refresh and retry.'
-  if (status === 422) return 'Fields failed validation (name 1–64 characters, description up to 500, up to 20 excluded paths inside the folder, search 1–200).'
+  if (status === 422) return 'Fields failed validation (name 1–64 characters, description up to 500, up to 200 hidden paths inside the folder, search 1–200).'
   if (status === 503) return 'Backend is not ready yet. Try again later.'
   return 'Request failed. Try again later.'
 }
@@ -69,6 +70,8 @@ const at = (id: string) => `/folders/${encodeURIComponent(id)}`
 export const libraryAPI = {
   folders: () => request('/folders', json(folders)),
   add: (body: { path: string; name?: string; description?: string; excluded?: string[] }) => request('/folders', json(folder), 'POST', body),
+  update: (id: string, version: number, changes: { name?: string; description?: string; excluded?: string[]; included?: string[] }) => request(at(id), json(folder), 'PATCH', { expected_version: version, ...changes }),
+  setHidden: (id: string, version: number, path: string, hidden: boolean) => request(`${at(id)}/hidden`, json(folder), 'PUT', { expected_version: version, path, hidden }),
   remove: (id: string, version: number) => request(`${at(id)}?expected_version=${version}`, async () => undefined, 'DELETE'),
   entries: (id: string, path = '', offset = 0) => request(`${at(id)}/entries${query({ path, offset: offset || undefined })}`, json(listing)),
   read: (id: string, path: string, options: { start_line?: number; anchor?: string; pages?: string } = {}) => request(`${at(id)}/read${query({ path, ...options })}`, json(read)),

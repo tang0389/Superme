@@ -218,19 +218,28 @@ class ClientEnabled(BaseModel):
     enabled: bool
 
 
+RulePaths = Annotated[list[Annotated[str, Field(min_length=1, max_length=512)]], Field(max_length=200)]
+
+
 class LibraryFolderCreate(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     path: Annotated[str, Field(min_length=1, max_length=4096)]
     name: Annotated[str, Field(min_length=1, max_length=64)] | None = None
     description: Annotated[str, Field(max_length=500)] | None = None
-    excluded: Annotated[list[Annotated[str, Field(min_length=1, max_length=512)]], Field(max_length=20)] | None = None
+    excluded: RulePaths | None = None
 
 
 class LibraryFolderPatch(MCPVersion):
     name: Annotated[str, Field(min_length=1, max_length=64)] | None = None
     description: Annotated[str, Field(max_length=500)] | None = None
-    excluded: Annotated[list[Annotated[str, Field(min_length=1, max_length=512)]], Field(max_length=20)] | None = None
+    excluded: RulePaths | None = None
+    included: RulePaths | None = None
+
+
+class LibraryHidden(MCPVersion):
+    path: Annotated[str, Field(max_length=4096)]
+    hidden: bool
 
 
 class ExplainRequest(BaseModel):

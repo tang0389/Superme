@@ -14,7 +14,7 @@ from superme.core import backup as backup_module, library as library_module, onb
 from superme.core.errors import HubError
 
 from .models import (APICreate, APIPatch, APITest, CredentialCreate, CredentialPatch, MCPCreate, MCPEnabled,
-                     ClientEnabled, LibraryFolderCreate, LibraryFolderPatch, MCPImport, MCPPatch, MCPTools, MCPVersion, MemoryCreate, MemoryPatch, ExplainRequest, GraphConfig, RankingConfig, SemanticConfig,
+                     ClientEnabled, LibraryFolderCreate, LibraryFolderPatch, LibraryHidden, MCPImport, MCPPatch, MCPTools, MCPVersion, MemoryCreate, MemoryPatch, ExplainRequest, GraphConfig, RankingConfig, SemanticConfig,
                      QueryVersion, ResourceCreate, ResourcePatch, SkillCreate, ToolCreate, ToolFile)
 
 
@@ -422,6 +422,11 @@ async def patch_library_folder(request: Request, id: str, payload: LibraryFolder
     return await run_in_threadpool(ready_library(request).update, id, payload.expected_version, changes)
 
 
+@router.put("/api/v1/library/folders/{id}/hidden")
+async def put_library_hidden(request: Request, id: str, payload: LibraryHidden):
+    return await run_in_threadpool(ready_library(request).set_hidden, id, payload.expected_version, payload.path, payload.hidden)
+
+
 @router.delete("/api/v1/library/folders/{id}", status_code=204)
 async def delete_library_folder(request: Request, id: str, expected_version: Annotated[QueryVersion, Query()]):
     await run_in_threadpool(ready_library(request).delete, id, expected_version)
@@ -434,7 +439,7 @@ LibraryPath = Annotated[str, Query(max_length=4096)]
 @router.get("/api/v1/library/folders/{id}/entries")
 async def library_entries(request: Request, id: str, path: LibraryPath = "", offset: Annotated[int, Query(ge=0)] = 0):
     library = ready_library(request)
-    return await run_in_threadpool(lambda: library.browse(library.get(id), path, offset))
+    return await run_in_threadpool(lambda: library.browse(library.get(id), path, offset, agents=False))
 
 
 @router.get("/api/v1/library/folders/{id}/read")
@@ -443,7 +448,7 @@ async def library_read(request: Request, id: str, path: LibraryPath, start_line:
                        pages: Annotated[str | None, Query(max_length=16)] = None):
     library = ready_library(request)
     result, _ = await run_in_threadpool(
-        lambda: library.read(library.get(id), path, start_line=start_line, anchor=anchor, pages=pages))
+        lambda: library.read(library.get(id), path, start_line=start_line, anchor=anchor, pages=pages, agents=False))
     return result
 
 
@@ -456,7 +461,7 @@ async def library_file(request: Request, id: str, path: LibraryPath):
 
     def locate():
         folder = library.get(id)
-        target = library_module.resolve(folder, path)
+        target = library_module.resolve(folder, path, agents=False)
         if not Path(target).is_file():
             raise library_module.path_missing()
         kind = library_module.kind_of(target)
@@ -478,7 +483,7 @@ async def library_search(request: Request, q: Annotated[str, Query(min_length=1,
         if path is not None and folder is None:
             raise HubError("validation_error", "Invalid resource fields.", 422)
         folders = [library.by_name(folder)] if folder is not None else library.list()
-        return library.search(folders, q, path, limit)
+        return library.search(folders, q, path, limit, agents=False)
 
     return await run_in_threadpool(run)
 

@@ -18,7 +18,7 @@ from .mcp_manager import conflict
 from .registry import _id, _now, _version
 from .store import library_folders
 
-MAX_NAME, MAX_DESCRIPTION, MAX_PATH, MAX_EXCLUDED = 64, 500, 4096, 20
+MAX_NAME, MAX_DESCRIPTION, MAX_PATH, MAX_RULES = 64, 500, 4096, 200
 CHUNK = 32 * 1024
 TEXT_MAX = 16 * 1024 * 1024
 IMAGE_MAX = 10 * 1024 * 1024
@@ -27,7 +27,7 @@ BROWSE_MAX, GUIDE_MAX, PDF_PAGES = 500, 16 * 1024, 20
 QUERY_MAX, SEARCH_LIMIT, SEARCH_MAX, SNIPPET, SEARCH_SECONDS = 200, 20, 100, 200, 10.0
 IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
 GUIDES = ("agents.md", "readme.md", "index.md")
-FIELDS = ("id", "name", "path", "description", "excluded", "version", "created_at", "updated_at")
+FIELDS = ("id", "name", "path", "description", "excluded", "included", "version", "created_at", "updated_at")
 _ANCHOR = re.compile(r"""\b(?:id|name)\s*=\s*["']([^"']+)["']""")
 _HEADING = re.compile(r"(#{1,6})\s+(.*?)\s*#*\s*$")
 _PAGES = re.compile(r"(\d{1,6})(?:\s*-\s*(\d{1,6}))?\Z")
@@ -56,12 +56,27 @@ def _iso(timestamp: float) -> str:
     return datetime.fromtimestamp(timestamp, timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
-def _hidden(relative: str, excluded=()) -> bool:
-    """Hidden segments, and paths at or under an excluded subdirectory, are never shown or read."""
+def _state(joined: str, folder: dict, *, strict: bool = False) -> bool:
+    """True when the nearest rule at (strict: above) the folded path hides it; no rule means visible (P17 §2)."""
+    best, hidden = -1, False
+    for items, value in ((folder.get("excluded") or (), True), (folder.get("included") or (), False)):
+        for item in items:
+            rule = _fold(item)
+            if (rule == joined and not strict or joined.startswith(rule + "/")) and len(rule) > best:
+                best, hidden = len(rule), value
+    return hidden
+
+
+def _hidden(relative: str, folder: dict, agents: bool) -> bool:
+    """Dot segments are hidden from everyone. For Agents a path is also hidden when its nearest rule hides it and no
+    visible rule lies below it (a visible node keeps the folders above it visible)."""
     parts = [part for part in relative.split(os.sep) if part not in ("", ".")]
+    if any(part.startswith(".") for part in parts):
+        return True
     joined = _fold("/".join(parts))
-    return any(part.startswith(".") for part in parts) or any(
-        joined == _fold(item) or joined.startswith(_fold(item) + "/") for item in excluded)
+    if not agents or not joined or not _state(joined, folder):
+        return False
+    return not any(_fold(item).startswith(joined + "/") for item in folder.get("included") or ())
 
 
 def _fold(text: str) -> str:
@@ -69,16 +84,15 @@ def _fold(text: str) -> str:
     return unicodedata.normalize("NFC", text).casefold()
 
 
-def _inside(folder: dict, path: str) -> bool:
+def _inside(folder: dict, path: str, agents: bool = True) -> bool:
     root, target = folder["path"], os.path.realpath(path)
     if os.path.commonpath([root, target]) != root:
         return False
-    return not _hidden(os.path.relpath(target, root), folder.get("excluded") or ()) and not _hidden(
-        os.path.relpath(path, root), folder.get("excluded") or ())
+    return not _hidden(os.path.relpath(target, root), folder, agents) and not _hidden(os.path.relpath(path, root), folder, agents)
 
 
-def resolve(folder: dict, relative) -> str:
-    """Absolute real path inside the folder; hidden or excluded segments and escapes are treated as missing."""
+def resolve(folder: dict, relative, agents: bool = True) -> str:
+    """Absolute real path inside the folder; escapes and paths hidden from this reader are treated as missing."""
     if relative is None:
         relative = ""
     if not isinstance(relative, str) or "\x00" in relative or len(relative) > MAX_PATH:
@@ -88,17 +102,25 @@ def resolve(folder: dict, relative) -> str:
     target = os.path.realpath(os.path.join(root, lexical))
     if os.path.commonpath([root, target]) != root or not os.path.exists(target):
         raise path_missing()
-    excluded = folder.get("excluded") or ()
-    if _hidden(lexical, excluded) or _hidden(os.path.relpath(target, root), excluded):
+    if _hidden(lexical, folder, agents) or _hidden(os.path.relpath(target, root), folder, agents):
         raise path_missing()
     return target
 
 
+def hidden_from_agents(folder: dict, relative) -> bool:
+    """For a path the Web UI can read: whether Agents would be told it does not exist."""
+    try:
+        resolve(folder, relative)
+    except HubError:
+        return True
+    return False
+
+
 def excluded_paths(value) -> list[str]:
-    """Up to 20 subdirectories relative to the folder, normalised to 'a/b' form."""
+    """Up to 200 paths relative to the folder, normalised to 'a/b' form."""
     if value is None:
         return []
-    if not isinstance(value, list) or len(value) > MAX_EXCLUDED:
+    if not isinstance(value, list) or len(value) > MAX_RULES:
         raise validation_error()
     result: list[str] = []
     for item in value:
@@ -106,9 +128,24 @@ def excluded_paths(value) -> list[str]:
         normal = os.path.normpath(item).replace(os.sep, "/")
         if not item or normal in (".", "..") or normal.startswith("../") or os.path.isabs(item):
             raise validation_error()
-        if normal not in result:
+        if _fold(normal) not in {_fold(existing) for existing in result}:  # case and Unicode variants are one path (P6)
             result.append(normal)
     return result
+
+
+def rules(excluded, included) -> dict:
+    """P17 §2 / §4: valid hidden and visible paths, never both, at most 200 in all, without rules that repeat the state
+    already inherited from above (each list keeps its order)."""
+    excluded, included = excluded_paths(excluded), excluded_paths(included)
+    if len(excluded) + len(included) > MAX_RULES or {_fold(item) for item in excluded} & {_fold(item) for item in included}:
+        raise validation_error()
+    kept: dict = {"excluded": [], "included": []}
+    for hidden, item in sorted([(True, item) for item in excluded] + [(False, item) for item in included],
+                               key=lambda pair: pair[1].count("/")):
+        if _state(_fold(item), kept, strict=True) != hidden:
+            kept["excluded" if hidden else "included"].append(item)
+    return {"excluded": [item for item in excluded if item in kept["excluded"]],
+            "included": [item for item in included if item in kept["included"]]}
 
 
 def kind_of(path: str) -> str:
@@ -290,8 +327,7 @@ class Library:
         description = _text(payload.get("description") or "", MAX_DESCRIPTION, empty=True)
         now = _now()
         row = {"id": str(uuid4()), "name": name, "path": path, "description": description,
-               "excluded": excluded_paths(payload.get("excluded")), "version": 1,
-               "created_at": now, "updated_at": now}
+               **rules(payload.get("excluded"), None), "version": 1, "created_at": now, "updated_at": now}
         try:
             with self.store.transaction(write=True) as connection:
                 taken = connection.execute(select(library_folders.c.id).where(
@@ -311,9 +347,8 @@ class Library:
             values["name"] = _text(changes["name"], MAX_NAME)
         if changes.get("description") is not None:
             values["description"] = _text(changes["description"], MAX_DESCRIPTION, empty=True)
-        if changes.get("excluded") is not None:
-            values["excluded"] = excluded_paths(changes["excluded"])
-        if not values:
+        ruled = changes.get("excluded") is not None or changes.get("included") is not None
+        if not values and not ruled:
             raise validation_error()
         with self.store.transaction(write=True) as connection:
             current = connection.execute(select(library_folders).where(library_folders.c.id == folder_id)).mappings().first()
@@ -321,11 +356,40 @@ class Library:
                 raise folder_missing()
             if current["version"] != expected_version:
                 raise conflict()
+            if ruled:
+                values.update(rules(*(current[key] if changes.get(key) is None else changes[key] for key in ("excluded", "included"))))
             if "name" in values and connection.execute(select(library_folders.c.id).where(
                     library_folders.c.name == values["name"], library_folders.c.id != folder_id)).first() is not None:
                 raise self._exists()
             row = connection.execute(update(library_folders).where(library_folders.c.id == folder_id)
                                      .values(**values, version=current["version"] + 1, updated_at=_now())
+                                     .returning(*library_folders.c)).mappings().first()
+        return {key: row[key] for key in FIELDS}
+
+    def set_hidden(self, folder_id: str, expected_version: int, path, hidden) -> dict:
+        """P17 §2: hide or show a path and everything below it; showing it keeps the folders above it visible."""
+        _version(expected_version)
+        if type(hidden) is not bool:
+            raise validation_error()
+        folder = self.get(folder_id)
+        resolve(folder, path, agents=False)
+        relative = os.path.normpath((path or "").strip().lstrip("/") or ".").replace(os.sep, "/")
+        if relative in ("", "."):
+            raise path_missing()
+        folded = _fold(relative)
+        with self.store.transaction(write=True) as connection:
+            current = connection.execute(select(library_folders).where(library_folders.c.id == folder["id"])).mappings().first()
+            if current is None:
+                raise folder_missing()
+            if current["version"] != expected_version:
+                raise conflict()
+            kept = {key: [item for item in current[key] if not (_fold(item) == folded or _fold(item).startswith(folded + "/"))]
+                    for key in ("excluded", "included")}
+            if _state(folded, kept, strict=True) != hidden:  # §2: a rule only where the parent's state differs
+                kept["excluded" if hidden else "included"].append(relative)
+            kept = rules(kept["excluded"], kept["included"])  # the same checks as PATCH (path form, 512 characters, 200 rules)
+            row = connection.execute(update(library_folders).where(library_folders.c.id == folder["id"])
+                                     .values(**kept, version=current["version"] + 1, updated_at=_now())
                                      .returning(*library_folders.c)).mappings().first()
         return {key: row[key] for key in FIELDS}
 
@@ -342,11 +406,12 @@ class Library:
 
     # ----- read-only access -----
 
-    def browse(self, folder: dict, path=None, offset=0) -> dict:
+    def browse(self, folder: dict, path=None, offset=0, *, agents: bool = True) -> dict:
+        """agents=False is the Web UI: it also sees paths hidden from Agents, each marked `hidden` (P17 §4)."""
         if type(offset) is not int or offset < 0:
             raise validation_error()
         root = folder["path"]
-        target = resolve(folder, path)
+        target = resolve(folder, path, agents)
         if not os.path.isdir(target):
             raise path_missing()
         entries, guide = [], None
@@ -355,7 +420,7 @@ class Library:
         except OSError:
             raise path_missing() from None
         for item in listing:
-            if item.name.startswith(".") or not _inside(folder, item.path):
+            if item.name.startswith(".") or not _inside(folder, item.path, agents):
                 continue
             try:
                 stat = item.stat()
@@ -363,10 +428,13 @@ class Library:
             except OSError:
                 continue
             if is_dir:
-                entries.append({"name": item.name, "type": "dir", "modified": _iso(stat.st_mtime)})
+                entry = {"name": item.name, "type": "dir", "modified": _iso(stat.st_mtime)}
             else:
-                entries.append({"name": item.name, "type": "file", "kind": kind_of(item.path), "size": stat.st_size,
-                                "modified": _iso(stat.st_mtime)})
+                entry = {"name": item.name, "type": "file", "kind": kind_of(item.path), "size": stat.st_size,
+                         "modified": _iso(stat.st_mtime)}
+            if not agents:
+                entry["hidden"] = not _inside(folder, item.path)
+            entries.append(entry)
         entries.sort(key=lambda entry: (entry["type"] != "dir", entry["name"].casefold(), entry["name"]))
         files = {entry["name"].lower(): entry["name"] for entry in entries if entry["type"] == "file"}
         for candidate in GUIDES:
@@ -380,19 +448,22 @@ class Library:
         relative = "" if target == root else os.path.relpath(target, root).replace(os.sep, "/")
         result = {"folder": folder["name"], "path": relative,
                   "entries": entries[offset:offset + BROWSE_MAX], "truncated": offset + BROWSE_MAX < len(entries)}
+        if not agents:
+            result["hidden"] = hidden_from_agents(folder, path)
         if guide is not None:
             result["guide"] = guide
         return result
 
-    def read(self, folder: dict, path, *, start_line=None, anchor=None, pages=None) -> tuple[dict, bytes | None]:
+    def read(self, folder: dict, path, *, start_line=None, anchor=None, pages=None, agents: bool = True) -> tuple[dict, bytes | None]:
         """The read result plus raw image bytes when the file is returned as an image."""
         try:
-            return self._read(folder, path, start_line=start_line, anchor=anchor, pages=pages)
+            result, data = self._read(folder, path, start_line=start_line, anchor=anchor, pages=pages, agents=agents)
+            return (result if agents else dict(result, hidden=hidden_from_agents(folder, path))), data
         except OSError:  # unreadable files are missing; the OS error (with its path) never reaches logs
             raise path_missing() from None
 
-    def _read(self, folder: dict, path, *, start_line=None, anchor=None, pages=None) -> tuple[dict, bytes | None]:
-        target = resolve(folder, path)
+    def _read(self, folder: dict, path, *, start_line=None, anchor=None, pages=None, agents=True) -> tuple[dict, bytes | None]:
+        target = resolve(folder, path, agents)
         if not os.path.isfile(target):
             raise path_missing()
         relative = os.path.relpath(target, folder["path"]).replace(os.sep, "/")
@@ -456,17 +527,17 @@ class Library:
         return dict(meta, page_count=count, start_page=first, end_page=end, text="\n".join(parts),
                     next_page=end + 1 if end < count else None)
 
-    def search(self, folders: list[dict], query, path=None, limit=SEARCH_LIMIT) -> dict:
+    def search(self, folders: list[dict], query, path=None, limit=SEARCH_LIMIT, *, agents: bool = True) -> dict:
         terms = _text(query, QUERY_MAX).casefold().split()
         if type(limit) is not int or not 1 <= limit <= SEARCH_MAX:
             raise validation_error()
         deadline = time.monotonic() + SEARCH_SECONDS
-        files: list[tuple[dict, str, str]] = []
+        files: list[tuple[dict, str, str, dict]] = []
         truncated = False
         for folder in folders:
             root = folder["path"]
             try:
-                start = resolve(folder, path)
+                start = resolve(folder, path, agents)
             except HubError:
                 if len(folders) == 1:
                     raise
@@ -476,18 +547,19 @@ class Library:
                     truncated = True
                     break
                 subdirectories[:] = sorted(name for name in subdirectories
-                                           if not name.startswith(".") and _inside(folder, os.path.join(directory, name)))
+                                           if not name.startswith(".") and _inside(folder, os.path.join(directory, name), agents))
                 for name in sorted(names):
                     full = os.path.join(directory, name)
-                    if not name.startswith(".") and _inside(folder, full):
-                        files.append((folder, full, os.path.relpath(full, root).replace(os.sep, "/")))
+                    if not name.startswith(".") and _inside(folder, full, agents):
+                        mark = {} if agents else {"hidden": not _inside(folder, full)}
+                        files.append((folder, full, os.path.relpath(full, root).replace(os.sep, "/"), mark))
         hits, scanned = [], 0
-        for folder, _, relative in files:
+        for folder, _, relative, mark in files:
             if all(term in relative.casefold() for term in terms):
-                hits.append({"folder": folder["name"], "path": relative, "kind": "name"})
+                hits.append({"folder": folder["name"], "path": relative, "kind": "name", **mark})
                 if len(hits) >= limit:
                     return {"hits": hits, "truncated": True, "scanned_files": scanned}
-        for folder, full, relative in files:
+        for folder, full, relative, mark in files:
             if time.monotonic() > deadline:
                 truncated = True
                 break
@@ -503,7 +575,7 @@ class Library:
                 folded = line.casefold()
                 if all(term in folded for term in terms):
                     hits.append({"folder": folder["name"], "path": relative, "kind": "line", "line": number,
-                                 "text": line.strip()[:SNIPPET]})
+                                 "text": line.strip()[:SNIPPET], **mark})
                     if len(hits) >= limit:
                         return {"hits": hits, "truncated": True, "scanned_files": scanned}
         return {"hits": hits, "truncated": truncated, "scanned_files": scanned}

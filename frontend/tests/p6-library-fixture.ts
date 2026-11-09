@@ -3,11 +3,11 @@ import { expect, vi } from 'vitest'
 import { onboarding } from './contract-helpers'
 import { failure, reply, type Recorded } from './p2a-mcp-fixture'
 
-export type Folder = { id: string; name: string; path: string; description: string; excluded: string[]; version: number; created_at: string; updated_at: string }
+export type Folder = { id: string; name: string; path: string; description: string; excluded: string[]; included: string[]; version: number; created_at: string; updated_at: string }
 export type Call = Recorded & { query: Record<string, string> }
 export const libraryRoot = '/backend/api/v1/library'
 const stamp = '2026-10-29T10:00:00.000Z'
-export const folderDto = (overrides: Partial<Folder> = {}): Folder => ({ id: '6f0e0d0c-0b0a-4908-8706-050403020100', name: 'Docs', path: '/fixture/Docs', description: 'Team notes', excluded: [], version: 1, created_at: stamp, updated_at: stamp, ...overrides })
+export const folderDto = (overrides: Partial<Folder> = {}): Folder => ({ id: '6f0e0d0c-0b0a-4908-8706-050403020100', name: 'Docs', path: '/fixture/Docs', description: 'Team notes', excluded: [], included: [], version: 1, created_at: stamp, updated_at: stamp, ...overrides })
 // One registered tree; directories are keys ending in '/', files map to text (kind by extension per §2).
 export const tree: Record<string, string> = {
   'readme.md': '# Docs guide\nStart in notes.\n',
