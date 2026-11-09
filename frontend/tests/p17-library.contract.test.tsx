@@ -51,6 +51,20 @@ describe('P17 Library folder settings and the Hidden from Agents eye (contract Â
     expect(await browser().findByText('No folders yet', { exact: true })).toBeVisible()
   })
 
+  it('v0.21.1: Cancel in the Remove folder confirmation returns to Folder settings with the unsaved edits', async () => {
+    const fixture = mockSettings(folder(['outputs'], []))
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(await screen.findByRole('button', { name: 'Settings for Docs' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Folder settings' }))
+    await user.clear(dialog.getByLabelText(/^Name/))
+    await user.type(dialog.getByLabelText(/^Name/), 'Shelf')
+    await user.click(dialog.getByRole('button', { name: 'Remove folder' }))
+    await user.click(within(await screen.findByRole('dialog', { name: 'Remove this folder?' })).getByRole('button', { name: 'Cancel' }))
+    expect(within(await screen.findByRole('dialog', { name: 'Folder settings' })).getByLabelText(/^Name/)).toHaveValue('Shelf')
+    expect(fixture.writes()).toEqual([])
+  })
+
   it('toggles the eye in the subfolder and file bars with aria-pressed and the PUT body, and marks rows hidden from Agents', async () => {
     const fixture = mockSettings(folder(['outputs'], ['outputs/run1']))
     const user = userEvent.setup()

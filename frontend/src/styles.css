@@ -154,8 +154,8 @@ h1, h2, h3, p { margin: 0; }
 .collection-item.agent-hidden > svg:first-child, .collection-item.agent-hidden > span { opacity: 0.5; }
 .agent-mark { color: var(--muted); align-self: center; flex-shrink: 0; }
 .library-folder-row { position: relative; }
-.library-folder-row > .collection-item > span { margin-right: 34px; }  /* room for the settings button, which sits before the chevron */
-.library-folder-row > .row-action { position: absolute; right: 30px; top: 50%; transform: translateY(-50%); }
+.library-folder-row > .collection-item > span { margin-right: 34px; }  /* room for the settings button at the row's end (v0.21.1: no chevron) */
+.library-folder-row > .row-action { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); }
 .library-rules { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 220px; overflow: auto; }
 .library-rules li { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
 .library-rules code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
@@ -167,7 +167,7 @@ h1, h2, h3, p { margin: 0; }
 .reader-focused .library-pdf { height: calc(100vh - 160px); }
 .katex-display { overflow-x: auto; overflow-y: hidden; }
 .reader-kicker { display: flex; gap: 10px; align-items: center; color: var(--muted); font-size: 10px; margin-bottom: 19px; }
-.type-label { display: inline-flex; align-items: center; color: var(--secondary); background: var(--surface-soft); border: 1px solid var(--line); border-radius: 4px; padding: 3px 6px; font-size: 10px; }
+.type-label { display: inline-flex; align-items: center; color: var(--secondary); background: var(--surface-soft); border: 1px solid var(--line); border-radius: 4px; padding: 3px 6px; font-size: 10px; flex-shrink: 0; white-space: nowrap; }
 .reader-pane h2, .memory-editor h2 { font-size: 21px; font-weight: 600; line-height: 1.5; letter-spacing: -.035em; }
 .reader-body { margin-top: 31px; font-size: 12px; color: var(--secondary); line-height: 1.95; }
 .reader-body h3 { font-size: 13px; font-weight: 550; color: var(--text); margin-bottom: 17px; }
@@ -441,12 +441,17 @@ select:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .list-search .scope-filter:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
 .memory-item em { display: flex; align-items: center; gap: 3px; color: var(--accent-text); }
 .memory-editor .dialog-form { margin-top: 20px; }
-.library-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 0 15px 9px; font-size: 11px; color: var(--muted); }
-.library-crumbs button { border: 0; background: none; color: var(--secondary); font: inherit; padding: 2px 3px; border-radius: 4px; cursor: pointer; }
+/* v0.21.1: one line; long names shrink with an ellipsis and show in full on hover (title). */
+.library-crumbs { display: flex; flex-wrap: nowrap; align-items: center; gap: 2px; padding: 0 15px 9px; font-size: 11px; color: var(--muted); min-width: 0; overflow: hidden; }
+.library-crumbs button { border: 0; background: none; color: var(--secondary); font: inherit; padding: 2px 3px; border-radius: 4px; cursor: pointer; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.library-crumbs > button { flex-shrink: 0; }
 .library-crumbs button:hover { background: var(--surface-hover); }
-.library-crumbs span { display: inline-flex; align-items: center; gap: 2px; }
+.library-crumbs span { display: inline-flex; align-items: center; gap: 2px; min-width: 1.6em; flex-shrink: 1; }
+.library-crumbs span:last-child { flex-shrink: 0.3; }
+.library-crumbs svg { flex-shrink: 0; }
+.truncate { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list-items > .button.compact { margin: 8px 6px; }
-.reader-actions { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.reader-actions { margin-left: auto; display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .library-body { margin-top: 20px; }
 .library-text { font: 12px/1.7 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; color: var(--text); margin: 0 0 14px; }
 .library-text.plain { font-family: inherit; }

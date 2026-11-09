@@ -31,12 +31,13 @@ describe('P6 Library user flow over the frozen HTTP contract (§5, §7)', () => 
     expect(screen.queryByRole('button', { name: 'Show in Finder' })).not.toBeInTheDocument()
   })
 
-  it('browses into a subdirectory with breadcrumbs, dirs first, and shows the folder guide', async () => {
+  it('browses into a subdirectory with breadcrumbs, dirs first, and does not render the folder guide (v0.21.1, user 2026-11-09)', async () => {
     const fixture = mockLibrary({ folders: [folderDto()] })
     const user = userEvent.setup()
     render(<App />)
     await user.click(await item('Docs'))
-    expect(await reader().findByRole('heading', { name: 'Docs guide' })).toBeVisible()
+    expect(await reader().findByRole('heading', { name: 'Docs' })).toBeVisible()
+    expect(reader().queryByRole('heading', { name: 'Docs guide' })).toBeNull()
     const names = () => browser().getAllByRole('button').filter((button) => !button.closest('[aria-label="Breadcrumbs"]')).map((button) => button.textContent ?? '').filter((text) => /^(notes|zeta|readme\.md|guide\.md|plain\.txt|target note\.md)/.test(text))
     expect(names().map((text) => text.split(/text ·/)[0])).toEqual(['notes', 'zeta', 'readme.md'])
     await user.click(await item('notes'))
