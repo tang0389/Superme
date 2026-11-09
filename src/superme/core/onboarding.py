@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import filecmp
 import io
 import json
 import os
 from pathlib import Path
+import shlex
+import shutil
+import stat
+from uuid import uuid4
 import zipfile
 
 from superme import __version__
@@ -131,38 +136,59 @@ async function close() {
 reader.on("close", () => { chain.then(close, close); });
 '''
 
-CHATGPT_README = """Superme - ChatGPT desktop local plugin
+CHATGPT_README = """Superme - ChatGPT desktop local plugin (the Codex CLI and IDE extension share it)
 
-1. Unzip this archive into your home directory (~). It provides ~/.agents/plugins/marketplace.json and
-   ~/.codex/plugins/superme/. If ~/.agents/plugins/marketplace.json already exists, merge the "plugins"
-   entry from this archive into it (source.path is relative to the home directory).
+Before you unzip:
+- If ~/.agents/plugins/marketplace.json already lists other plugins, use the second command in step 1 (it keeps
+  your file) and merge the "plugins" entry from this archive's marketplace.json into it (source.path is relative
+  to the home directory).
+- If ~/.agents/skills/superme is a real folder, move it away first: unzip cannot replace it with the link.
+- Updating from an earlier export: run rm -rf ~/.codex/plugins/superme/skills and
+  rm -rf ~/.codex/plugins/cache/superme-local/superme/*/skills (the copy Codex installed) first, and delete
+  Superme skills you copied into ~/.codex/skills/ earlier (they would be listed next to superme:<name> and stay
+  after you disable them in Superme).
+
+1. Unzip into your home directory:
+     unzip -o superme-chatgpt-plugin.zip -d ~
+   or, to keep your own marketplace.json:
+     unzip -o superme-chatgpt-plugin.zip -x .agents/plugins/marketplace.json -d ~
+   This provides ~/.agents/plugins/marketplace.json, ~/.codex/plugins/superme/ and the link
+   ~/.agents/skills/superme -> {skills_path} (this machine's Superme skills folder).
 2. Restart the ChatGPT desktop app -> Plugins / Marketplace -> local marketplace "Superme" -> install superme.
 3. Node 18+ must be installed (the plugin forwards stdio to the local {mcp_url} through server/bridge.mjs).
 4. Keep the Superme backend running; when it is stopped the client sees a connection failure.
 5. The local access token is embedded in .mcp.json (env). After rotating the token in Superme (delete
    config/token in the data directory and restart), export again.
-6. To update, export again, unzip over the same location, reinstall superme in the ChatGPT desktop app, then
-   start a new chat (and a new Codex CLI session).
+6. Skills come from Superme directly, as superme:<name>. Edits apply at once and a disabled skill can no longer be
+   read. The list of names updates when Codex starts again: quit and reopen the ChatGPT desktop app (a new chat
+   is not enough) or start the Codex CLI again. Skill changes need no new export.
+7. To update the plugin, export again, unzip over the same location, reinstall superme in the ChatGPT desktop app,
+   then start a new chat (and a new Codex CLI session).
+8. This archive names this machine's Superme data directory. On another machine, or after moving the data
+   directory, export again from that Superme and repeat these steps.
 Superme never writes to any client configuration.
 """
 PLUGIN_DIR = ".codex/plugins/superme/"
 MARKETPLACE_FILE = ".agents/plugins/marketplace.json"
+SKILLS_LINK = ".agents/skills/superme"
 
 SKILLS_README = """Superme - enabled skills
 
-Copy each directory in this archive as a whole to:
-  Claude Code: ~/.claude/skills/<directory name>/
-  Codex:       ~/.codex/skills/<directory name>/
-The directory name must stay unchanged (it equals the name in the SKILL.md header).
+For clients that cannot read Superme's skills folder on this machine (for example claude.ai): upload each
+directory the way that client asks. The directory name must stay unchanged (it equals the name in the SKILL.md header).
+Claude Code, Codex and the ChatGPT desktop app do not need this archive: they read Superme's skills folder directly
+(see Clients in Superme). Delete Superme skills you copied into a client's own skills folder earlier; they would be
+listed next to superme:<name>.
 Superme never writes to any client configuration or skills directory for you.
 """
+CLAUDE_MARKETPLACE = "superme-local"
 
 
 def mcp_url(host: str, port: int) -> str:
     return f"http://{'[' + host + ']' if ':' in host else host}:{port}/mcp"
 
 
-def snippets(url: str, token: str) -> dict:
+def snippets(url: str, token: str, folder: Path) -> dict:
     bearer = f"Bearer {token}"
     return {
         "codex_toml": f'[mcp_servers.superme]\nurl = "{url}"\nhttp_headers = {{ Authorization = "{bearer}" }}',
@@ -172,12 +198,16 @@ def snippets(url: str, token: str) -> dict:
             "type": "http", "url": url, "headers": {"Authorization": bearer}}}}, indent=2),
         # P9: the same three facts for any client that connects to an HTTP MCP server with a custom header.
         "generic_http": f"URL: {url}\nTransport: Streamable HTTP\nHeader: Authorization: {bearer}",
+        # P16: one-time setup; afterwards each client reads the skills folder that Superme keeps current.
+        "claude_code_skills_commands": f"claude plugin marketplace add {shlex.quote(str(folder))}\n"
+                                       f"claude plugin install superme@{CLAUDE_MARKETPLACE}",
+        "codex_skills_command": f"mkdir -p ~/.agents/skills && ln -sfn {shlex.quote(str(skills_path(folder)))} ~/{SKILLS_LINK}",
     }
 
 
-def info(url: str, skills: list[tuple[str, Path]], token: str) -> dict:
-    return {"mcp_url": url, "version": __version__, "node_required": True,
-            "skills": [name for name, _ in skills], "snippets": snippets(url, token)}
+def info(url: str, skills: list[tuple[str, Path]], token: str, folder: Path) -> dict:
+    return {"mcp_url": url, "version": __version__, "node_required": True, "skills_folder": str(folder),
+            "skills": [name for name, _ in skills], "snippets": snippets(url, token, folder)}
 
 
 def _manifest(url: str, token: str) -> dict:
@@ -241,7 +271,8 @@ def mcpb_bundle(url: str, token: str) -> bytes:
     return _zip(build)
 
 
-def chatgpt_bundle(url: str, skills: list[tuple[str, Path]], token: str) -> bytes:
+def chatgpt_bundle(url: str, folder: Path, token: str) -> bytes:
+    """P16: no skill copies; a link entry makes unzip create ~/.agents/skills/superme -> this machine's skills folder."""
     def build(archive):
         archive.writestr(MARKETPLACE_FILE, _dump(_marketplace()))
         # The root plugin.json (no schema) overwrites an earlier export's Agent Plugins manifest when unzipped over it.
@@ -251,9 +282,10 @@ def chatgpt_bundle(url: str, skills: list[tuple[str, Path]], token: str) -> byte
         archive.writestr(PLUGIN_DIR + "assets/icon.png", ICON.read_bytes())
         archive.writestr(PLUGIN_DIR + ".mcp.json", _dump(_mcp_json(url, token)))
         archive.writestr(PLUGIN_DIR + "server/bridge.mjs", BRIDGE_MJS)
-        for name, directory in skills:
-            _add_tree(archive, f"{PLUGIN_DIR}skills/{name}/", directory)
-        archive.writestr("README.txt", CHATGPT_README.format(mcp_url=url))
+        link = zipfile.ZipInfo(SKILLS_LINK)
+        link.create_system, link.external_attr = 3, (stat.S_IFLNK | 0o777) << 16  # Unix symlink; unzip restores it
+        archive.writestr(link, str(skills_path(folder)))
+        archive.writestr("README.txt", CHATGPT_README.format(mcp_url=url, skills_path=skills_path(folder)))
     return _zip(build)
 
 
@@ -263,3 +295,90 @@ def skills_bundle(skills: list[tuple[str, Path]]) -> bytes:
             _add_tree(archive, f"{name}/", directory)
         archive.writestr("README.txt", SKILLS_README)
     return _zip(build)
+
+
+# P16: <data_dir>/clients is a Claude Code local marketplace whose plugin holds the enabled skills. Claude Code loads it in
+# place; Codex reaches plugin/skills through ~/.agents/skills/superme and names the skills after plugin.json (superme:<name>).
+def skills_path(folder: Path) -> Path:
+    return folder / "plugin" / "skills"
+
+
+def _claude_marketplace() -> dict:
+    return {"name": CLAUDE_MARKETPLACE, "owner": {"name": "Superme"},
+            "plugins": [{"name": "superme", "source": "./plugin", "description": DESCRIPTION}]}
+
+
+def _claude_plugin() -> dict:
+    return {"name": "superme", "description": DESCRIPTION, "version": __version__}
+
+
+def _remove(path: Path) -> None:
+    if path.is_symlink() or not path.is_dir():
+        path.unlink(missing_ok=True)  # a link is removed, never followed
+    else:
+        shutil.rmtree(path)
+
+
+def _real_directory(path: Path) -> Path:
+    if path.is_symlink() or (path.exists() and not path.is_dir()):
+        _remove(path)
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _prune(directory: Path, keep: set[str]) -> None:
+    for entry in directory.iterdir():
+        if entry.name not in keep:
+            _remove(entry)
+
+
+def _put(directory: Path, name: str, text: str) -> None:
+    path, data = _real_directory(directory) / name, text.encode("utf-8")
+    if path.is_symlink() or path.is_dir():
+        _remove(path)
+    if not (path.is_file() and path.read_bytes() == data):  # bytes, so a damaged file is replaced, not a decode error
+        temporary = directory / f".{name}.{uuid4().hex}"
+        temporary.write_bytes(data)
+        os.replace(temporary, path)
+    _prune(directory, {name})
+
+
+def _files(root: Path) -> list[str]:
+    return sorted(path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file())
+
+
+def _same_tree(source: Path, copy: Path) -> bool:
+    if copy.is_symlink() or not copy.is_dir():
+        return False
+    names = _files(source)
+    return names == _files(copy) and all(filecmp.cmp(source / name, copy / name, shallow=True) for name in names)
+
+
+def write_clients(folder: Path, skills: list[tuple[str, Path]]) -> None:
+    """Make `folder` hold exactly `skills` (name, copy directory). Skills are added, removed or replaced one by one,
+    unchanged ones are left alone, and plugin/ and plugin/skills/ never disappear; anything else in `folder` goes."""
+    _real_directory(folder)
+    _prune(folder, {".claude-plugin", "plugin"})  # also clears leftovers of an interrupted update
+    _put(folder / ".claude-plugin", "marketplace.json", _dump(_claude_marketplace()))
+    plugin = _real_directory(folder / "plugin")
+    _prune(plugin, {".claude-plugin", "skills"})
+    _put(plugin / ".claude-plugin", "plugin.json", _dump(_claude_plugin()))
+    target = _real_directory(skills_path(folder))
+    _prune(target, {name for name, _ in skills})
+    failure = None
+    for name, source in skills:
+        current = target / name
+        try:
+            if _same_tree(source, current):
+                continue
+            staging, previous = folder / f".new-{uuid4().hex}", folder / f".old-{uuid4().hex}"
+            shutil.copytree(source, staging)  # complete before it becomes visible
+            if current.is_symlink() or current.exists():
+                os.rename(current, previous)
+            os.rename(staging, current)
+            if previous.is_symlink() or previous.exists():
+                _remove(previous)
+        except OSError as exc:  # one unreadable copy must not hold back the skills after it
+            failure = failure or exc
+    if failure is not None:
+        raise failure

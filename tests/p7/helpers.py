@@ -17,8 +17,9 @@ TOOLS = {'memory_remember', 'memory_recall', 'memory_update', 'library_browse', 
 DISABLED = 'Client is not enabled in Superme; turn it on under Clients.'  # P13 wording
 PROBE = 'p7-probe'
 CLIENT_FIELDS = {'name', 'version', 'first_seen', 'last_seen', 'calls', 'enabled', 'online'}  # P9 adds online
-ONBOARDING_FIELDS = {'mcp_url', 'version', 'node_required', 'skills', 'snippets'}
-SNIPPETS = {'codex_toml', 'codex_command', 'claude_code_command', 'claude_code_mcp_json', 'generic_http'}  # P9 adds generic_http
+ONBOARDING_FIELDS = {'mcp_url', 'version', 'node_required', 'skills', 'snippets', 'skills_folder'}  # P16 adds skills_folder
+SKILL_SNIPPETS = {'claude_code_skills_commands', 'codex_skills_command'}  # P16: one-time skills setup, no MCP address
+SNIPPETS = {'codex_toml', 'codex_command', 'claude_code_command', 'claude_code_mcp_json', 'generic_http'} | SKILL_SNIPPETS  # P9 adds generic_http
 MANIFEST_FIELDS = {'manifest_version', 'name', 'version', 'description', 'author', 'server', 'compatibility', 'display_name', 'icon'}  # P9 adds the icon
 PLUGIN_FIELDS = {'name', 'version', 'description', 'author', 'interface'}  # P15: Codex plugin format; interface carries the logo (P9)
 MARKETPLACE = {'name': 'superme-local', 'interface': {'displayName': 'Superme'},
@@ -100,7 +101,7 @@ def onboarding(client):
     assert set(body) == ONBOARDING_FIELDS and set(body['snippets']) == SNIPPETS, body
     assert isinstance(body['mcp_url'], str) and body['mcp_url'].endswith('/mcp') and body['node_required'] is True
     assert isinstance(body['skills'], list) and all(isinstance(name, str) for name in body['skills'])
-    assert all(isinstance(text, str) and body['mcp_url'] in text for text in body['snippets'].values()), body['snippets']
+    assert all(isinstance(text, str) and (key in SKILL_SNIPPETS or body['mcp_url'] in text) for key, text in body['snippets'].items()), body['snippets']
     return body
 
 class Archive:

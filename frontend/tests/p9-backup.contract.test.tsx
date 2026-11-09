@@ -22,7 +22,7 @@ afterEach(() => localStorage.clear())
 function guide() {
   const frozen = onboarding()
   const header = `Authorization: Bearer ${TOKEN}`
-  return { ...frozen, mcp_url: URL_NOW, snippets: {
+  return { ...frozen, mcp_url: URL_NOW, snippets: { ...frozen.snippets,
     codex_toml: `[mcp_servers.superme]\nurl = "${URL_NOW}"\nhttp_headers = { Authorization = "Bearer ${TOKEN}" }`,
     codex_command: `codex mcp add superme --url ${URL_NOW}`,
     claude_code_command: `claude mcp add --transport http --scope user superme ${URL_NOW} --header "${header}"`,

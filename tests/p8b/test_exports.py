@@ -6,7 +6,7 @@ import json
 
 from .conftest import MCP_URL, ONBOARDING, bearer, download, log_text, token_of
 
-FIELDS = {'mcp_url', 'version', 'node_required', 'skills', 'snippets'}
+FIELDS = {'mcp_url', 'version', 'node_required', 'skills', 'snippets', 'skills_folder'}  # P16 adds skills_folder
 CARRIERS = {'manifest.json', '.codex/plugins/superme/.mcp.json'}  # P15: Codex plugin format
 
 def exports(active, data_dir):

@@ -56,10 +56,14 @@ export function healthResponse(body: unknown, status = 200): Response {
 
 export const mcpUrl = 'http://127.0.0.1:8766/mcp'
 // P7 contract §3: the onboarding document, with the five snippets (P9 adds generic_http) spelled from mcp_url exactly as frozen.
-export const onboarding = (skills: string[] = []) => ({ mcp_url: mcpUrl, version: '0.1.0', node_required: true, skills, snippets: {
+// P16 adds skills_folder and the two one-time skills snippets.
+export const skillsFolder = '/Users/me/Superme data/clients'
+export const onboarding = (skills: string[] = []) => ({ mcp_url: mcpUrl, version: '0.1.0', node_required: true, skills_folder: skillsFolder, skills, snippets: {
   codex_toml: `[mcp_servers.superme]\nurl = "${mcpUrl}"`, codex_command: `codex mcp add superme --url ${mcpUrl}`,
   claude_code_command: `claude mcp add --transport http --scope user superme ${mcpUrl}`, claude_code_mcp_json: `{"mcpServers":{"superme":{"type":"http","url":"${mcpUrl}"}}}`,
-  generic_http: `URL: ${mcpUrl}\nTransport: Streamable HTTP` } })
+  generic_http: `URL: ${mcpUrl}\nTransport: Streamable HTTP`,
+  claude_code_skills_commands: `claude plugin marketplace add '${skillsFolder}'\nclaude plugin install superme@superme-local`,
+  codex_skills_command: `mkdir -p ~/.agents/skills && ln -sfn '${skillsFolder}/plugin/skills' ~/.agents/skills/superme` } })
 
 // P10: the Tools group is a real list; two tested Tools give the P1a page tests rows, switches and a detail to open.
 export const toolItems = ['Markdown Formatter', 'Citation Helper'].map((name, index) => ({ id: `7c1f0e2a-0000-4000-8000-00000000000${index + 1}`, type: 'tool', name, description: '',

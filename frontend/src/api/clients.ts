@@ -13,8 +13,9 @@ export interface Client {
   /** P9: made a request in the last 30 minutes and has not ended its session */
   online: boolean
 }
-export type Snippets = Record<'codex_toml' | 'codex_command' | 'claude_code_command' | 'claude_code_mcp_json' | 'generic_http', string>
-export interface Onboarding { mcp_url: string; version: string; node_required: boolean; skills: string[]; snippets: Snippets }
+export type Snippets = Record<'codex_toml' | 'codex_command' | 'claude_code_command' | 'claude_code_mcp_json' | 'generic_http' | 'claude_code_skills_commands' | 'codex_skills_command', string>
+/** P16: skills_folder is the folder Superme keeps current with the enabled skills (read by Claude Code, Codex and ChatGPT). */
+export interface Onboarding { mcp_url: string; version: string; node_required: boolean; skills_folder: string; skills: string[]; snippets: Snippets }
 /** Same shape as MCPError so displayError treats every backend client alike. */
 export class ClientError extends MCPError {}
 
@@ -33,13 +34,13 @@ export const clientKeys = { all: ['clients'] as const, onboarding: ['onboarding'
 // P8b §4: the archives need the token like every API request, so the UI fetches them and saves the Blob under a fixed name.
 export const exportFiles = { mcpb: { path: '/backend/api/v1/onboarding/claude-desktop.mcpb', filename: 'superme.mcpb' }, chatgpt: { path: '/backend/api/v1/onboarding/chatgpt-plugin.zip', filename: 'superme-chatgpt-plugin.zip' }, skills: { path: '/backend/api/v1/onboarding/skills.zip', filename: 'superme-skills.zip' }, backup: { path: '/backend/api/v1/backup', filename: 'superme-backup.zip' } }
 export type ExportFile = keyof typeof exportFiles
-const snippetKeys: Array<keyof Snippets> = ['codex_toml', 'codex_command', 'claude_code_command', 'claude_code_mcp_json', 'generic_http']
+const snippetKeys: Array<keyof Snippets> = ['codex_toml', 'codex_command', 'claude_code_command', 'claude_code_mcp_json', 'generic_http', 'claude_code_skills_commands', 'codex_skills_command']
 const stringArray = (value: unknown): value is string[] => Array.isArray(value) && value.every(item => typeof item === 'string')
 function isClient(value: unknown): value is Client {
   return isObject(value) && typeof value.name === 'string' && (value.version === null || typeof value.version === 'string') && typeof value.first_seen === 'string' && typeof value.last_seen === 'string' && Number.isInteger(value.calls) && Number(value.calls) >= 0 && typeof value.enabled === 'boolean' && typeof value.online === 'boolean'
 }
 function isOnboarding(value: unknown): value is Onboarding {
-  return isObject(value) && typeof value.mcp_url === 'string' && typeof value.version === 'string' && typeof value.node_required === 'boolean' && stringArray(value.skills) && isObject(value.snippets) && snippetKeys.every(key => typeof (value.snippets as Record<string, unknown>)[key] === 'string')
+  return isObject(value) && typeof value.mcp_url === 'string' && typeof value.version === 'string' && typeof value.node_required === 'boolean' && typeof value.skills_folder === 'string' && stringArray(value.skills) && isObject(value.snippets) && snippetKeys.every(key => typeof (value.snippets as Record<string, unknown>)[key] === 'string')
 }
 const one = (value: unknown): Client => { if (!isClient(value)) throw new Error('invalid_response'); return value }
 const many = (value: unknown): Client[] => { if (!isObject(value) || !Array.isArray(value.items) || !value.items.every(isClient)) throw new Error('invalid_response'); return value.items }

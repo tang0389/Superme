@@ -65,6 +65,7 @@ def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | N
         runtime = app.state.runtime
         try:
             await run_in_threadpool(runtime.start)
+            await run_in_threadpool(skills.refresh_clients)  # P16: rebuilt at every start; never fails the start
             manager.open()
             tools.open()
             gateway.open()

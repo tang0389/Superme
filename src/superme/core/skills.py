@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import io
 import json
 import os
@@ -16,7 +17,7 @@ import httpx2
 import yaml
 from sqlalchemy import delete, select, update
 
-from . import icons
+from . import icons, onboarding
 from .errors import HubError, validation_error
 from .library import _lines
 from .mcp_manager import conflict
@@ -150,13 +151,25 @@ def copy_files(source: Path, files: list[Path], destination: Path) -> None:
         shutil.copyfile(path, target)
 
 
+def _refreshes(method):
+    """P16: after every skill change (even a failed or partial one) the clients folder follows the database."""
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        try:
+            return method(self, *args, **kwargs)
+        finally:
+            self.refresh_clients()
+    return wrapper
+
+
 class SkillManager:
     """Synchronous operations; callers run them off the event loop."""
 
     def __init__(self, runtime):
         self.runtime = runtime
         # Commit plus directory swap is short; serializing it keeps two overlapping
-        # reimports (or a reimport and a delete) from interleaving their renames.
+        # reimports (or a reimport and a delete) from interleaving their renames. P16: the clients
+        # folder is rewritten under the same lock, so it never copies a copy in mid-swap.
         self._swap = threading.Lock()
 
     @property
@@ -167,6 +180,22 @@ class SkillManager:
 
     def _directory(self, resource_id: str, suffix: str = "") -> Path:
         return self.runtime.paths.data / "skills" / (resource_id + suffix)
+
+    def clients_folder(self) -> Path:
+        """P16: <data_dir>/clients, absolute, as exports and snippets name it."""
+        return self.runtime.paths.data.resolve() / "clients"
+
+    def refresh_clients(self) -> None:
+        """P16: rewrite the clients folder from the enabled skills. Never raises: the skill change itself already
+        succeeded, and the next change or start writes it again."""
+        try:
+            with self._swap:
+                onboarding.write_clients(self.clients_folder(), self.enabled_copies())
+        except Exception as exc:
+            try:
+                self.runtime.log("clients_refresh_failed", error_type=type(exc).__name__)
+            except Exception:  # an unwritable log must not undo the skill change or stop the start (contract §2)
+                pass
 
     def enabled_copies(self) -> list[tuple[str, Path]]:
         """(skill name, copy directory) for every enabled skill; used by the onboarding exports."""
@@ -258,6 +287,7 @@ class SkillManager:
                                      .where(skills.c.source_path == str(folder))).mappings().first()
         return dict(row) if row else None
 
+    @_refreshes
     def create(self, path) -> dict:
         """P9 (user 2026-11-03): a folder holding a SKILL.md is one skill; any other folder imports every skill
         found inside it (at most four levels down, hidden folders skipped), updates the ones already imported
@@ -275,7 +305,7 @@ class SkillManager:
                 existing = self._same_source(source) if exc.code == "skill_exists" else None
                 if existing is None:
                     raise
-                return self.reimport(existing["id"], existing["version"])
+                return self._reimport(existing["id"], existing["version"])
         found: list[Path] = []
         for current, directories, names in os.walk(source):
             if "SKILL.md" in names:
@@ -297,7 +327,7 @@ class SkillManager:
                     existing = self._same_source(folder) if exc.code == "skill_exists" else None
                     if existing is None:
                         raise
-                    updated.append(self.reimport(existing["id"], existing["version"], collection))  # imported from here before: refresh it
+                    updated.append(self._reimport(existing["id"], existing["version"], collection))  # imported from here before: refresh it
             except HubError as exc:
                 skipped.append({"path": folder.relative_to(source).as_posix(), "code": exc.code, "message": exc.message})
         return {"items": items, "updated": updated, "skipped": skipped}
@@ -328,7 +358,12 @@ class SkillManager:
             raise
         return skill_dto(resource, skill)
 
+    @_refreshes
     def reimport(self, resource_id: str, expected_version: int, collection: str | None = None) -> dict:
+        return self._reimport(resource_id, expected_version, collection)
+
+    def _reimport(self, resource_id: str, expected_version: int, collection: str | None = None) -> dict:
+        """Without the folder refresh: a batch import (create) refreshes once at its end."""
         _version(expected_version)
         resource_id = _id(resource_id)
         with self.store.transaction() as connection:
@@ -364,6 +399,7 @@ class SkillManager:
         shutil.rmtree(previous, ignore_errors=True)
         return skill_dto(dict(row), dict(skill, **changes))
 
+    @_refreshes
     def set_enabled(self, resource_id: str, expected_version: int, enabled: bool) -> dict:
         _version(expected_version)
         resource_id = _id(resource_id)
@@ -378,6 +414,7 @@ class SkillManager:
                 raise conflict()
             return skill_dto(dict(row), skill)
 
+    @_refreshes
     def delete(self, resource_id: str, expected_version: int) -> None:
         _version(expected_version)
         resource_id = _id(resource_id)

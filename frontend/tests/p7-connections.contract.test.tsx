@@ -63,7 +63,7 @@ describe('P7 frozen connections page with strict HTTP/DTO fixtures', () => {
     expect(exports().getByText(/Superme never writes to any client configuration\. It only provides downloads and steps/)).toBeVisible()
     // P8b: the archives are fetched with the token on click, so the exports are buttons and nothing is fetched until one is pressed.
     for (const name of ['Download Claude Desktop extension (.mcpb)', 'Download ChatGPT local plugin (zip)', 'Download Skills (zip)']) expect(exports().getByRole('button', { name })).toBeEnabled()
-    for (const step of [/Double-click the \.mcpb/, /Node 18\+ \(bundled with Claude Desktop\)/, /Unzip into your home directory ~ \(this creates \.agents\/plugins\/marketplace\.json and \.codex\/plugins\/superme\/; if marketplace\.json already exists, merge the plugins entries\)/, /local marketplace/, /~\/\.claude\/skills\/ or ~\/\.codex\/skills\//, /~\/\.codex\/config\.toml/, /\.mcp\.json at the project root/]) expect(exports().getByText(step)).toBeInTheDocument()  // P9: steps sit behind each card's "How to install"
+    for (const step of [/Double-click the \.mcpb/, /Node 18\+ \(bundled with Claude Desktop\)/, /Run unzip -o superme-chatgpt-plugin\.zip -d ~/, /local marketplace/, /cannot read Superme's skills folder/, /~\/\.codex\/config\.toml/, /\.mcp\.json at the project root/]) expect(exports().getByText(step)).toBeInTheDocument()  // P9: steps sit behind each card's "How to install"
     const guide = onboarding()
     const write = vi.spyOn(navigator.clipboard, 'writeText')
     const codex = exports().getByRole('button', { name: 'Copy config snippet for Codex' })  // P9: one install item per client

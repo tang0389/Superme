@@ -15,7 +15,7 @@ FIXED = ['.agents/plugins/marketplace.json', 'README.txt'] + [ROOT + name for na
 def test_layout_and_both_manifests_are_codex_format(client, data_dir, sandbox):
     alpha = skill(client, skill_source(sandbox / 'sources', 'alpha-skill', FILES), True)
     archive = download(client, 'chatgpt-plugin.zip')
-    assert archive.files == sorted(FIXED + [f'{ROOT}skills/alpha-skill/{relative}' for relative in copy_tree(data_dir, alpha)])  # no mcp.json
+    assert archive.files == sorted(FIXED + ['.agents/skills/superme'])  # no mcp.json; P16: skills through the link, no copies
     marketplace = archive.json('.agents/plugins/marketplace.json')
     assert marketplace == MARKETPLACE and marketplace['plugins'][0]['source']['path'] == './' + ROOT.rstrip('/')
     manifest = archive.json(ROOT + '.codex-plugin/plugin.json')

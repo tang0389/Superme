@@ -56,8 +56,7 @@ def test_chatgpt_plugin_zip_layout_fields_readme_and_bridge_parity(client, data_
     assert sorted(copies) == ['SKILL.md', 'assets/sub/data.json', 'references/参考.md', 'scripts/run.py']
     archive = download(client, 'chatgpt-plugin.zip')
     fixed = ['.agents/plugins/marketplace.json', '.codex/plugins/superme/.codex-plugin/plugin.json', '.codex/plugins/superme/.mcp.json', '.codex/plugins/superme/assets/icon.png', '.codex/plugins/superme/plugin.json', '.codex/plugins/superme/server/bridge.mjs', 'README.txt']  # P15: Codex plugin format
-    assert archive.files == sorted(fixed + [f'.codex/plugins/superme/skills/alpha-skill/{relative}' for relative in copies])
-    assert archive.under('.codex/plugins/superme/skills/alpha-skill/') == copies
+    assert archive.files == sorted(fixed + ['.agents/skills/superme'])  # P16: skills come through the link entry, no copies
     plugin = archive.json('.codex/plugins/superme/.codex-plugin/plugin.json')
     assert archive.json('.codex/plugins/superme/plugin.json') == plugin and '$schema' not in plugin  # P15: no Agent Plugins schema
     assert set(plugin) == PLUGIN_FIELDS and plugin['name'] == 'superme' and plugin['version'] == superme.__version__, plugin
@@ -82,14 +81,14 @@ def test_skills_zip_contains_only_enabled_skills_byte_identical(client, data_dir
     assert archive.files == sorted(expected) and 'beta-skill' not in ''.join(archive.names)
     assert archive.under('alpha-skill/') == copy_tree(data_dir, alpha) and archive.under('gamma-skill/') == copy_tree(data_dir, gamma)
     readme = archive.text('README.txt')
-    assert '~/.claude/skills/' in readme and '~/.codex/skills/' in readme
+    assert 'claude.ai' in readme  # P16: the zip is for clients that cannot read the skills folder
     beta = switch(client, beta, True)
     alpha = switch(client, alpha, False)
     archive = download(client, 'skills.zip')
     assert archive.files == sorted(['README.txt'] + [f'beta-skill/{r}' for r in copy_tree(data_dir, beta)] + [f'gamma-skill/{r}' for r in copy_tree(data_dir, gamma)])
     assert archive.under('beta-skill/') == copy_tree(data_dir, beta) and 'alpha-skill' not in ''.join(archive.names)
     chat = download(client, 'chatgpt-plugin.zip')
-    assert {name for name in chat.files if name.startswith('.codex/plugins/superme/skills/')} == {f'.codex/plugins/superme/skills/{name}' for name in archive.files if name != 'README.txt'}
+    assert not any(name.startswith('.codex/plugins/superme/skills/') for name in chat.files)  # P16: no copies in the plugin
     for item in (switch(client, beta, False), switch(client, gamma, False)):
         assert item['enabled'] is False
     assert download(client, 'skills.zip').files == ['README.txt'] and onboarding(client)['skills'] == []

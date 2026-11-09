@@ -18,14 +18,18 @@ import openaiLogo from '../assets/clients/openai.svg'
 type Mark = { logo?: string; icon?: LucideIcon; client?: string }
 const downloads: Array<Mark & { name: string; title: string; label: string; file: ExportFile; steps: string[] }> = [
   { name: 'Claude Desktop', title: 'Claude Desktop extension', logo: claudeLogo, client: 'claude-ai', label: '.mcpb', file: 'mcpb', steps: ['Download the .mcpb file', 'Double-click the .mcpb and confirm the installation in Claude Desktop', 'Requires Node 18+ (bundled with Claude Desktop)'] },
-  { name: 'ChatGPT', title: 'ChatGPT local plugin', logo: openaiLogo, client: 'codex-mcp-client', label: 'zip', file: 'chatgpt', steps: ['Download the zip', 'Unzip into your home directory ~ (this creates .agents/plugins/marketplace.json and .codex/plugins/superme/; if marketplace.json already exists, merge the plugins entries)', 'Restart the ChatGPT desktop app and install it from the local marketplace', 'The Codex CLI and IDE extension share this setup and see Superme too', 'Requires Node 18+ on this machine'] },
+  { name: 'ChatGPT', title: 'ChatGPT local plugin', logo: openaiLogo, client: 'codex-mcp-client', label: 'zip', file: 'chatgpt', steps: ['Download the zip', 'Before unzipping: if ~/.agents/plugins/marketplace.json already lists other plugins, add -x .agents/plugins/marketplace.json to the command below and merge the plugins entry by hand; when updating an earlier export, first run rm -rf ~/.codex/plugins/superme/skills and rm -rf ~/.codex/plugins/cache/superme-local/superme/*/skills, and delete Superme skills you copied into ~/.codex/skills/','Run unzip -o superme-chatgpt-plugin.zip -d ~ in the download folder. It also links ~/.agents/skills/superme to this machine\'s Superme skills folder (move a real folder at that path away first)', 'Restart the ChatGPT desktop app and install it from the local marketplace. Skills appear as superme:<name> and follow changes in Superme; the list of names updates when you quit and reopen the app','The Codex CLI and IDE extension share this setup and see Superme too', 'Requires Node 18+ on this machine'] },
 ]
-const skills: (typeof downloads)[number] = { name: 'Skills', title: 'Skills', icon: Sparkles, label: 'zip', file: 'skills', steps: ['Download the zip', 'Unzip and copy into ~/.claude/skills/ or ~/.codex/skills/'] }
-const snippets = (guide: Onboarding): Array<Mark & { name: string; action: string; text: string; steps: string[]; alternative?: { title: string; text: string; step: string } }> => [
+const skills: (typeof downloads)[number] = { name: 'Skills', title: 'Skills', icon: Sparkles, label: 'zip', file: 'skills', steps: ['For clients that cannot read Superme\'s skills folder on this machine (for example claude.ai): download the zip and upload each directory the way that client asks', 'Claude Code, Codex and the ChatGPT desktop app do not need it: they read the skills folder directly'] }
+type Extra = { title: string; text: string; step: string }
+const snippets = (guide: Onboarding): Array<Mark & { name: string; action: string; text: string; steps: string[]; extras?: Extra[] }> => [
   // P9: one install item per client, through the client's own documented entry point; Superme never writes client files.
   { name: 'Claude Code', logo: claudeCodeLogo, client: 'claude-code', action: 'Copy install command', text: guide.snippets.claude_code_command, steps: ['Paste the command into a terminal and run it; Claude Code adds the server itself', 'Run claude mcp list to check that superme is connected'],
-    alternative: { title: 'Claude Code project file', text: guide.snippets.claude_code_mcp_json, step: 'Alternative to the command: save as .mcp.json at the project root (keeps the token out of shell history)' } },
-  { name: 'Codex', logo: codexLogo, client: 'codex-mcp-client', action: 'Copy config snippet', text: guide.snippets.codex_toml, steps: ['Skip this if the ChatGPT plugin is installed; adding both lists superme twice', 'Paste into ~/.codex/config.toml (the Codex CLI cannot add a server with a token header from the command line)', 'Run codex mcp list to check that superme is listed'] },
+    extras: [{ title: 'Claude Code project file', text: guide.snippets.claude_code_mcp_json, step: 'Alternative to the command: save as .mcp.json at the project root (keeps the token out of shell history)' },
+      // P16: a local marketplace that Claude Code loads in place from the skills folder Superme keeps current
+      { title: 'Claude Code skills', text: guide.snippets.claude_code_skills_commands, step: 'Skills (one-time): run these two commands. Skills appear as superme:<name>; changes in Superme apply in a new session or after /reload-plugins. Delete Superme skills you copied into ~/.claude/skills/ earlier (both would load). After moving the data directory, run claude plugin marketplace remove superme-local before these commands' }] },
+  { name: 'Codex', logo: codexLogo, client: 'codex-mcp-client', action: 'Copy config snippet', text: guide.snippets.codex_toml, steps: ['Skip this if the ChatGPT plugin is installed; adding both lists superme twice', 'Paste into ~/.codex/config.toml (the Codex CLI cannot add a server with a token header from the command line)', 'Run codex mcp list to check that superme is listed'],
+    extras: [{ title: 'Codex skills link', text: guide.snippets.codex_skills_command, step: 'Skills (one-time): only when you use this snippet without the ChatGPT plugin, run this once (move a real folder at ~/.agents/skills/superme away first); skip it if the plugin is installed (its zip already contains the link)' }] },
   { name: 'Any MCP client', logo: mcpLogo, action: 'Copy connection details', text: guide.snippets.generic_http, steps: ['For any other client that connects to a Streamable HTTP MCP server with a custom header: enter these values where its documentation says', 'Clients that only start local command (stdio) servers need a package such as the Claude Desktop extension above'] },
 ]
 const Steps = ({ steps }: { steps: string[] }) => <ol className="export-steps">{steps.map(step => <li key={step}>{step}</li>)}</ol>
@@ -77,13 +81,17 @@ function useCopy(text: string, reveal: () => void) {
   return { button, shown }
 }
 
-function Snippet({ name, logo, action, text, steps, alternative, seen }: ReturnType<typeof snippets>[number] & Seen) {
+function ExtraBlock({ title, text, step, reveal }: Extra & { reveal: () => void }) {
+  const copy = useCopy(text, reveal)
+  return <div className="install-alternative"><div className="tools-heading"><p className="export-steps">{step}</p>{copy.button('Copy', title)}</div>{copy.shown(title)}</div>
+}
+
+function Snippet({ name, logo, action, text, steps, extras = [], seen }: ReturnType<typeof snippets>[number] & Seen) {
   const [open, setOpen] = useState(false)
   const main = useCopy(text, () => setOpen(true))
-  const other = useCopy(alternative?.text ?? '', () => setOpen(true))
   return <Card name={name} logo={logo} seen={seen} action={main.button(action, name)} open={open} onOpen={setOpen}>
     <Steps steps={steps} />{main.shown(name)}
-    {alternative && <div className="install-alternative"><div className="tools-heading"><p className="export-steps">{alternative.step}</p>{other.button('Copy', alternative.title)}</div>{other.shown(alternative.title)}</div>}
+    {extras.map(extra => <ExtraBlock key={extra.title} {...extra} reveal={() => setOpen(true)} />)}
   </Card>
 }
 
@@ -152,14 +160,14 @@ export default function ConnectionsPage() {
     <section className="settings-section" aria-labelledby="clients-title"><h2 id="clients-title">Connected clients</h2><p className="setting-description">New clients start disabled; turn one on to let it see and call tools.</p>
       {clients.isPending ? <div className="mcp-loading" role="status"><LoaderCircle size={17} className="spin" />Loading clients…</div> : clients.isError ? <div className="mcp-load-error"><p role="alert">{displayError(clients.error)}</p>{retry(clients)}</div> : clients.data.length ? <div className="client-list">{clients.data.map(client => <ClientRow key={client.name} client={client} />)}</div> : <EmptyState title="No client has connected yet." detail="Install any export below and connect once; the client then appears here." icon={Plug} />}
     </section>
-    <section className="settings-section" aria-labelledby="export-title"><h2 id="export-title">Client exports</h2><p className="setting-description">Superme never writes to any client configuration. It only provides downloads and steps.</p>
+    <section className="settings-section" aria-labelledby="export-title"><h2 id="export-title">Client exports</h2><p className="setting-description">Superme never writes to any client configuration. It only provides downloads and steps. They name this machine's data directory: on another machine, or after moving the data directory, set up again from that Superme.</p>
       {guide.isPending ? <div className="mcp-loading" role="status"><LoaderCircle size={17} className="spin" />Loading export details…</div> : guide.isError ? <div className="mcp-load-error"><p role="alert">{displayError(guide.error)}</p>{retry(guide)}</div> : <>
         <div className="install-grid">
           {/* grouped by vendor: Anthropic, then OpenAI, then the generic item and skills */}
           {[downloads[0], snippets(guide.data)[0], downloads[1], snippets(guide.data)[1], snippets(guide.data)[2], skills].map(item =>
             'file' in item ? <Archive key={item.name} {...item} seen={seen(item.client)} /> : <Snippet key={item.name} {...item} seen={seen(item.client)} />)}
         </div>
-        <p className="install-facts">Local MCP address <code>{guide.data.mcp_url}</code> · <span>Enabled skills: {guide.data.skills.length}</span> · Export version {guide.data.version}</p>
+        <p className="install-facts">Local MCP address <code>{guide.data.mcp_url}</code> · <span>Enabled skills: {guide.data.skills.length}</span> · Skills folder <code>{guide.data.skills_folder}</code> · Export version {guide.data.version}</p>
       </>}
     </section>
   </section>
