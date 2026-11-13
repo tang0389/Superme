@@ -1,5 +1,6 @@
-"""P11 optional retrieval layers over the memory entries: semantic search (local Qdrant) and a knowledge graph
-(entities and relationships extracted by an LLM, held in NetworkX); the in-process indexing task; the fused recall.
+"""P11 optional semantic layer over the memory entries (local Qdrant), the in-process indexing task and the fused recall.
+P18: the knowledge graph is gone; entries and their details are the evidence, FTS5 and the vectors only find them, topic pages
+(memory_topics) only navigate. Detail and unfiled conditions filter both lanes and never change a score.
 
 SQLite stays the primary format: everything here can be rebuilt from it. Models are API endpoints registered in the
 gateway and are called through its in-process entry, so credentials, logging and switches stay the gateway's.
@@ -11,61 +12,33 @@ import asyncio
 import hashlib
 import json
 import logging
-import re
 import threading
 import time
-import unicodedata
 from contextlib import nullcontext
 from datetime import datetime, timezone
-from uuid import uuid4
 
-import networkx as nx
 from sqlalchemy import delete, insert, select, update
 from sqlalchemy.dialects.sqlite import insert as upsert
 
 from .errors import HubError, validation_error
 from .mcp_manager import conflict
-from .memory import _CJK, SIMILAR, MemoryStore, capped, header, recall_arguments, same_scope, typed
-from .memory_rules import fuzzy_matches, generic, shingle_index
+from .memory import RECALL_KEYS, SIMILAR, MemoryStore, capped, header, recall_arguments, same_scope, typed
+from .memory_topics import TopicStore
 from .registry import _version
-from .store import (memory_entities, memory_entries, memory_index_state, memory_mentions, memory_relationships,
-                    memory_retrieval)
+from .store import memory_entries, memory_index_state, memory_retrieval
 
 LOG = logging.getLogger(__name__)
-LAYERS = ("semantic", "graph")
+LAYERS = ("semantic",)
 # P12 defaults (user 2026-11-06): min_similarity is Mem0's per-lane semantic floor (0.1, mem0/memory/main.py) until the user
 # calibrates it on their own data; duplicate_threshold is memory-lancedb-pro's 0.7 on its score 1/(1 + cosine distance),
 # i.e. cosine >= 2 - 1/0.7 = 0.57 (smart-extractor.ts SIMILARITY_THRESHOLD, store.ts score).
-RANKING = {"keyword_weight": 1.0, "semantic_weight": 0.6, "graph_weight": 0.3, "min_similarity": 0.1, "max_depth": 2,
-           "entity_threshold": 0.75, "duplicate_threshold": 0.57, "recency_weight": 0.3, "half_life_days": 90, "top_k": 5}
-RANGES = {"keyword_weight": (0, 1), "semantic_weight": (0, 1), "graph_weight": (0, 1), "min_similarity": (0, 0.9), "max_depth": (1, 2),
-          "entity_threshold": (0.5, 0.99), "duplicate_threshold": (0.5, 0.99), "recency_weight": (0, 1),
-          "half_life_days": (7, 3650), "top_k": (1, 20)}
-INTEGERS = {"max_depth", "half_life_days", "top_k"}
-BATCH, CANDIDATES, RERANK, RRF_K, SEEDS = 32, 50, 20, 60, 5
-TEST_TIMEOUT, QUERY_TIMEOUT, KEYWORDS_TIMEOUT, INDEX_TIMEOUT, PAUSE, ATTEMPTS = 30.0, 10.0, 5.0, 60.0, 60.0, 3
-ENTITY_TYPES = ("tool", "library", "language", "project", "concept", "error", "method", "data", "other")
-NAMED_TYPES = frozenset({"tool", "library", "language", "project"})
-RELATIONSHIP_TYPES = ("uses", "fixes", "causes", "depends_on", "part_of", "alternative_to", "conflicts_with", "related_to")
-MAX_ENTITIES, MAX_ALIASES, MAX_RELATIONSHIPS, MAX_NAME, ALIASES_KEPT = 20, 5, 30, 80, 20
-KNOWN, KNOWN_SIMILARITY = 15, 0.6  # P12: Graphiti nominates at most 15 existing entities with cosine >= 0.6
-
-EXTRACT_PROMPT = (
-    "You build a knowledge graph from one research or software-development experience note. Return only a JSON object: "
-    '{"entities": [{"name": str, "type": str, "aliases": [str]}], "relationships": [{"source": str, "type": str, '
-    '"target": str}]}. Entities are the specific tools, libraries, languages, projects, concepts, errors, methods or '
-    f"data sets the note explicitly names; at most {MAX_ENTITIES}. type is one of: {', '.join(ENTITY_TYPES)}. "
-    "Do not extract pronouns, abstract concepts, generic nouns or dates; when in doubt, do not extract. "
-    f"aliases are other spellings of the same thing or its name in another language; at most {MAX_ALIASES}. When an "
-    "entity is the same thing as one in KNOWN ENTITIES, use exactly that name. Relationships connect two of your "
-    f"entity names; type is one of: {', '.join(RELATIONSHIP_TYPES)}; at most {MAX_RELATIONSHIPS}. No other text.")
-KEYWORDS_PROMPT = (
-    "List the specific tools, libraries, languages, projects, concepts, errors or methods named in the question. "
-    'Return only a JSON object: {"entities": [str]} with at most 10 names. No other text.')
-TEST_NOTE = ("Title: Format Python with Ruff\nScope: general\nTags: python\n"
-             "Approach: Ran ruff format through pre-commit instead of Black.\nOutcome: Same style, much faster.")
-
-
+RANKING = {"keyword_weight": 1.0, "semantic_weight": 0.6, "min_similarity": 0.1, "duplicate_threshold": 0.57, "recency_weight": 0.3,
+           "half_life_days": 90, "top_k": 5}
+RANGES = {"keyword_weight": (0, 1), "semantic_weight": (0, 1), "min_similarity": (0, 0.9), "duplicate_threshold": (0.5, 0.99),
+          "recency_weight": (0, 1), "half_life_days": (7, 3650), "top_k": (1, 20)}
+INTEGERS = {"half_life_days", "top_k"}
+BATCH, CANDIDATES, RERANK, RRF_K = 32, 50, 20, 60
+TEST_TIMEOUT, QUERY_TIMEOUT, INDEX_TIMEOUT, PAUSE, ATTEMPTS = 30.0, 10.0, 60.0, 60.0, 3
 def no_endpoint() -> HubError:
     return HubError("memory_no_endpoint", "Choose an enabled, tested API endpoint.", 422)
 
@@ -137,51 +110,6 @@ def read_scores(body, count: int) -> list[float]:
     return scores
 
 
-def generate_request(sample, system: str, user: str) -> dict:
-    if isinstance(sample, dict) and isinstance(sample.get("messages"), list):
-        request = {key: value for key, value in sample.items() if key not in ("messages", "response_format")}
-        request["messages"] = [{"role": "system", "content": system}, {"role": "user", "content": user}]
-        return request
-    raise bad_format()
-
-
-def read_generated(body) -> str | dict:
-    if isinstance(body, dict):
-        result = body.get("result")
-        if isinstance(result, dict) and isinstance(result.get("response"), (str, dict)):
-            return result["response"]
-        # OpenAI-compatible, also inside Cloudflare's result envelope (chat.completion models)
-        choices = result.get("choices") if isinstance(result, dict) and "choices" in result else body.get("choices")
-        if isinstance(choices, list) and choices and isinstance(choices[0], dict):
-            message = choices[0].get("message")
-            if isinstance(message, dict) and isinstance(message.get("content"), str) and message["content"].strip():
-                return message["content"]
-            if isinstance(message, dict):  # e.g. a reasoning model spent max_tokens before answering
-                raise bad_format("The model's reply had no text; raise max_tokens in the sample request.")
-    raise bad_format()
-
-
-def json_object(value, key: str = "entities") -> dict:
-    """The last JSON object in a reply that has a `key` list: a model that thinks aloud may write drafts or other JSON
-    first, and its final answer comes last."""
-    if isinstance(value, dict) and isinstance(value.get(key), list):
-        return value
-    decoder = json.JSONDecoder()
-    text = value[:20000] if isinstance(value, str) else ""
-    answer = None
-    for index, char in enumerate(text):
-        if char == "{":
-            try:
-                found, _ = decoder.raw_decode(text, index)
-            except ValueError:
-                continue
-            if isinstance(found, dict) and isinstance(found.get(key), list):
-                answer = found
-    if answer is None:
-        raise bad_format(f'The model\'s reply had no JSON object with an "{key}" list.')
-    return answer
-
-
 def _json_or_text(text: str):
     try:
         return json.loads(text)
@@ -189,71 +117,13 @@ def _json_or_text(text: str):
         return text
 
 
-def norm(name: str) -> str:
-    return " ".join(unicodedata.normalize("NFKC", name).casefold().split())
-
-
-def _name(value) -> str | None:
-    if isinstance(value, str) and norm(value) and len(value.strip()) <= MAX_NAME:
-        try:
-            value.encode("utf-8")  # a lone surrogate cannot be stored
-        except UnicodeEncodeError:
-            return None
-        return value.strip()
-    return None
-
-
-def parse_graph(value) -> tuple[list[dict], list[tuple[str, str, str]]]:
-    data = json_object(value)
-    entities: list[dict] = []
-    for item in data["entities"]:
-        name = _name(item.get("name")) if isinstance(item, dict) else None
-        if name is None:  # not an object with a usable name: skip it, keep the rest of the reply
-            continue
-        kind = item.get("type") if item.get("type") in ENTITY_TYPES else "other"
-        if generic(name) and kind not in NAMED_TYPES:  # P12: stop words (spaCy, GraphRAG), short numbers
-            continue  # (LightRAG); a typed tool / library / language / project such as Go or make is kept (user 2026-11-06)
-        aliases = [alias for alias in map(_name, item.get("aliases") if isinstance(item.get("aliases"), list) else [])
-                   if alias is not None and not generic(alias)][:MAX_ALIASES]
-        entities.append({"name": name, "type": kind, "aliases": aliases})
-        if len(entities) == MAX_ENTITIES:
-            break
-    known = {norm(name) for entity in entities for name in (entity["name"], *entity["aliases"])}
-    relationships: list[tuple[str, str, str]] = []
-    for item in data.get("relationships") if isinstance(data.get("relationships"), list) else []:
-        if not isinstance(item, dict):
-            continue
-        source, target = _name(item.get("source")), _name(item.get("target"))
-        if source and target and norm(source) in known and norm(target) in known and norm(source) != norm(target):
-            kind = item.get("type") if item.get("type") in RELATIONSHIP_TYPES else "related_to"
-            relationships.append((source, kind, target))
-            if len(relationships) == MAX_RELATIONSHIPS:
-                break
-    return entities, relationships
-
-
-def mentioned(name: str, text: str) -> bool:
-    """Whether a normalized entity name occurs in normalized text (whole words for non-CJK names)."""
-    if len(name) < 2:
-        return False
-    if re.search(_CJK, name):
-        return name in text
-    return re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", text) is not None
-
-
 def entry_text(row: dict) -> str:
     return "\n".join((row["title"], row["scope"], row["approach"], row["outcome"], " ".join(row["tags"]))).strip()
-
-
-def _note(row: dict, known: list[str]) -> str:
-    return (f"KNOWN ENTITIES: {', '.join(known) or '(none)'}\n\nNOTE:\nTitle: {row['title']}\nScope: {row['scope']}\n"
-            f"Tags: {', '.join(row['tags'])}\nApproach: {row['approach']}\nOutcome: {row['outcome']}")
 
 
 def _default() -> dict:
     return {"semantic": {"enabled": False, "embedding": None, "rerank": None, "dimension": None, "key": None,
                          "last_error": None},
-            "graph": {"enabled": False, "model": None, "query_keywords": False, "key": None, "last_error": None},
             "ranking": dict(RANKING)}
 
 
@@ -282,13 +152,9 @@ def recency(row: dict, ranking: dict, now: datetime) -> float:
 class MemoryRetrieval:
     def __init__(self, runtime, memory: MemoryStore, gateway):
         self.runtime, self.memory, self.gateway = runtime, memory, gateway
-        self._lock = threading.Lock()  # the Qdrant client and the in-memory graph
+        self.topics = TopicStore(memory)
+        self._lock = threading.Lock()  # the Qdrant client
         self._qdrant = None
-        self._graph = nx.MultiDiGraph()  # nodes "entity:<id>" and "entry:<id>"
-        self._links = nx.Graph()  # entity ids joined by any relationship, for hop distances
-        self._names: dict[str, str] = {}  # normalized name or alias -> entity id
-        self._entities: dict[str, dict] = {}
-        self._entity_failures: dict[str, int] = {}
         self._wake: asyncio.Event | None = None
         self._stop: asyncio.Event | None = None
         self._task: asyncio.Task | None = None
@@ -344,9 +210,18 @@ class MemoryRetrieval:
             if not (self.runtime.paths.data / "memory" / "qdrant").exists():
                 # A restore or a deleted folder: every vector has to be made again.
                 connection.execute(delete(memory_index_state).where(memory_index_state.c.layer == "semantic"))
-                connection.execute(update(memory_entities).values(embedded=False))
-        with self._lock:
-            self._reload_graph()
+                return
+            semantic_on = self._config(connection)[0]["semantic"]["enabled"]
+        if not semantic_on:
+            return
+        with self._lock:  # P18: the P11 entity vectors went with the graph; entry vectors stay
+            try:
+                client = self._client()
+                for collection in client.get_collections().collections:
+                    if collection.name.startswith("entities_"):
+                        client.delete_collection(collection.name)
+            except Exception:
+                LOG.warning("old memory entity vectors were not removed")
 
     # ----- configuration -----
 
@@ -401,16 +276,11 @@ class MemoryRetrieval:
             config, version = self._config(connection)
             counts = {layer: self._counts(connection, layer) if config[layer]["key"] else {"indexed": 0, "pending": 0, "failed": 0}
                       for layer in LAYERS}
-            entities = connection.exec_driver_sql("SELECT COUNT(*) FROM memory_entities").scalar_one()
-            relationships = connection.exec_driver_sql("SELECT COUNT(*) FROM memory_relationships").scalar_one()
-        semantic, graph = config["semantic"], config["graph"]
+        semantic = config["semantic"]
         return {"version": version, "endpoints": endpoints, "keyword": {"enabled": True},
                 "semantic": {"enabled": semantic["enabled"], "embedding": labelled(semantic["embedding"]),
                              "rerank": labelled(semantic["rerank"]), "dimension": semantic["dimension"],
                              **counts["semantic"], "last_error": semantic["last_error"]},
-                "graph": {"enabled": graph["enabled"], "model": labelled(graph["model"]),
-                          "query_keywords": graph["query_keywords"], **counts["graph"], "entities": entities,
-                          "relationships": relationships, "last_error": graph["last_error"]},
                 "ranking": config["ranking"]}
 
     @staticmethod
@@ -437,18 +307,10 @@ class MemoryRetrieval:
             change(config)
             if clear == "semantic":
                 connection.execute(delete(memory_index_state).where(memory_index_state.c.layer == "semantic"))
-                connection.execute(update(memory_entities).values(embedded=False))
-            elif clear == "graph":
-                connection.execute(delete(memory_index_state).where(memory_index_state.c.layer == "graph"))
-                for table in (memory_relationships, memory_mentions, memory_entities):
-                    connection.execute(delete(table))
             connection.execute(update(memory_retrieval).where(memory_retrieval.c.id == 1)
                                .values(config=config, version=version + 1))
-        if clear is not None:
-            if old_semantic:  # a new embedding drops both collections; a new graph drops the entity vectors
-                self._drop_collections(old_semantic if clear == "semantic" else None, old_semantic)
-            if clear == "graph":
-                self._reload_graph()
+        if clear is not None and old_semantic:  # a new embedding drops the old collection
+            self._drop_collection(old_semantic)
 
     async def _call(self, ref: dict, arguments: dict, timeout: float):
         try:
@@ -488,29 +350,6 @@ class MemoryRetrieval:
 
         await asyncio.to_thread(self._save, payload.get("expected_version"), change,
                                 "semantic" if current["semantic"]["key"] != key else None)
-        self._entity_failures.clear()
-        self.changed()
-        return await asyncio.to_thread(self.describe)
-
-    async def set_graph(self, payload) -> dict:
-        if not isinstance(payload, dict) or not payload.keys() <= {"expected_version", "model", "query_keywords"}:
-            raise validation_error()
-        model = _ref(payload.get("model"))
-        query_keywords = payload.get("query_keywords", False)
-        if type(query_keywords) is not bool:
-            raise validation_error()
-        connection, endpoint = await asyncio.to_thread(self._endpoint, model)
-        body = await self._call(model, generate_request(endpoint["sample"], EXTRACT_PROMPT, _note_text_test()), TEST_TIMEOUT)
-        await asyncio.to_thread(lambda: parse_graph(read_generated(body)))
-        key = self._key(connection, endpoint, "graph")
-        current = await asyncio.to_thread(self.snapshot)
-
-        def change(config):
-            config["graph"].update(enabled=True, model=model, query_keywords=query_keywords, key=key, last_error=None)
-
-        await asyncio.to_thread(self._save, payload.get("expected_version"), change,
-                                "graph" if current["graph"]["key"] != key else None)
-        self._entity_failures.clear()
         self.changed()
         return await asyncio.to_thread(self.describe)
 
@@ -525,7 +364,6 @@ class MemoryRetrieval:
             raise HubError("not_found", "Resource not found.", 404)
         if not self.snapshot()[layer]["enabled"]:
             raise layer_off()
-        self._entity_failures.clear()
         self._save(expected, lambda config: config[layer].update(last_error=None), layer)
         return self.describe()
 
@@ -563,11 +401,10 @@ class MemoryRetrieval:
         client.create_collection(name, vectors_config=models.VectorParams(size=dimension, distance=models.Distance.COSINE))
         return name
 
-    def _drop_collections(self, entries_of: str | None, entities_of: str | None) -> None:
+    def _drop_collection(self, key: str) -> None:
         client = self._client()
-        for name in ([f"entries_{entries_of}"] if entries_of else []) + ([f"entities_{entities_of}"] if entities_of else []):
-            if client.collection_exists(name):
-                client.delete_collection(name)
+        if client.collection_exists(f"entries_{key}"):
+            client.delete_collection(f"entries_{key}")
 
     def _upsert(self, kind: str, key: str, ids: list[str], vectors: list[list[float]]) -> None:
         from qdrant_client import models
@@ -582,77 +419,15 @@ class MemoryRetrieval:
         return [(str(point.id), point.score) for point in points]
 
     def forget(self, entry_id: str) -> None:
-        """After the user deleted an entry: drop its vector and its place in the graph."""
+        """After the user deleted an entry: drop its vector."""
         key = self.snapshot()["semantic"]["key"]
         with self._lock:
-            self._reload_graph()
             try:
                 if key and self._collection("entries", key) is not None:
                     from qdrant_client import models
                     self._client().delete(f"entries_{key}", points_selector=models.PointIdsList(points=[entry_id]))
             except Exception:  # the entry is already gone; a leftover point is filtered out by every search
                 LOG.warning("memory vector of a deleted entry was not removed")
-
-    # ----- the graph (callers hold self._lock) -----
-
-    def _reload_graph(self) -> None:
-        graph = nx.MultiDiGraph()
-        names: dict[str, str] = {}
-        entities: dict[str, dict] = {}
-        with self.store.transaction() as connection:
-            rows = list(connection.execute(select(memory_entities)).mappings())
-            for row in rows:
-                entities[row["id"]] = {"name": row["name"], "type": row["type"], "aliases": list(row["aliases"])}
-                graph.add_node("entity:" + row["id"])
-                if not generic(row["name"]):  # P12: generic words never seed a search
-                    names.setdefault(norm(row["name"]), row["id"])
-            for row in rows:  # P12: an alias never takes over another entity's name as a search start
-                for alias in row["aliases"]:
-                    if not generic(alias):
-                        names.setdefault(norm(alias), row["id"])
-            for entry_id, entity_id in connection.execute(select(memory_mentions.c.entry_id, memory_mentions.c.entity_id)):
-                graph.add_edge("entry:" + entry_id, "entity:" + entity_id, key="mentions")
-            for row in connection.execute(select(memory_relationships)).mappings():
-                graph.add_edge("entity:" + row["source_id"], "entity:" + row["target_id"], key=f"{row['type']}:{row['entry_id']}")
-        self._graph, self._names, self._entities = graph, names, entities
-        self._links = nx.Graph(graph.subgraph(node for node in graph if node.startswith("entity:")))
-
-    def _seeds(self, query: str, keywords: list[str]) -> set[str]:
-        text = norm(query)
-        seeds = {entity_id for name, entity_id in self._names.items() if mentioned(name, text)}
-        seeds.update(self._names[norm(word)] for word in keywords if not generic(word) and norm(word) in self._names)
-        return seeds
-
-    def _graph_ranked(self, seeds: set[str], depth: int) -> list[tuple[str, float]]:
-        """Entries mentioning the seeds or entities within depth hops of them, nearest first, with their hops."""
-        distance: dict[str, int] = {}
-        for seed in seeds:
-            node = "entity:" + seed
-            if node not in self._links:
-                self._links.add_node(node)
-            for found, hops in nx.single_source_shortest_path_length(self._links, node, cutoff=depth).items():
-                distance[found] = min(hops, distance.get(found, hops))
-        entries: dict[str, list[int]] = {}
-        for node, hops in distance.items():
-            for source in self._graph.predecessors(node) if node in self._graph else ():
-                if source.startswith("entry:"):
-                    best = entries.setdefault(source[6:], [hops, 0])
-                    best[0] = min(best[0], hops)
-                    best[1] += 1
-        return [(item, float(entries[item][0])) for item in sorted(entries, key=lambda item: (entries[item][0], -entries[item][1]))]
-
-    def entry_graph(self, entry_id: str) -> dict:
-        with self.store.transaction() as connection:
-            entities = [dict(row, aliases=list(row["aliases"])) for row in connection.execute(
-                select(memory_entities.c.id, memory_entities.c.name, memory_entities.c.type, memory_entities.c.aliases)
-                .join(memory_mentions, memory_mentions.c.entity_id == memory_entities.c.id)
-                .where(memory_mentions.c.entry_id == entry_id).order_by(memory_entities.c.name)).mappings()]
-            names = {row["id"]: row["name"] for row in connection.execute(select(memory_entities.c.id, memory_entities.c.name)).mappings()}
-            relationships = [{"source": names.get(row["source_id"]), "type": row["type"], "target": names.get(row["target_id"])}
-                             for row in connection.execute(select(memory_relationships)
-                                                           .where(memory_relationships.c.entry_id == entry_id)
-                                                           .order_by(memory_relationships.c.seq)).mappings()]
-        return {"entities": entities, "relationships": relationships}
 
     # ----- the indexing task -----
 
@@ -711,7 +486,7 @@ class MemoryRetrieval:
             LOG.warning("memory %s indexing failed: %s", layer, type(exc).__name__)
         if rows:
             await asyncio.to_thread(self._mark, layer, rows, message)
-        await asyncio.to_thread(self._set_error, "semantic" if layer == "entities" else layer, message)
+        await asyncio.to_thread(self._set_error, layer, message)
         if _pauses(exc) or isinstance(exc, TimeoutError):
             try:
                 await asyncio.wait_for(self._stop.wait(), PAUSE)
@@ -719,21 +494,11 @@ class MemoryRetrieval:
                 pass
 
     async def _step(self) -> bool:
-        config = await asyncio.to_thread(self.snapshot)
-        semantic, graph = config["semantic"], config["graph"]
+        semantic = (await asyncio.to_thread(self.snapshot))["semantic"]
         if semantic["enabled"]:
             rows = await asyncio.to_thread(self._pending, "semantic", BATCH)
             if rows:
                 await self._embed_entries(semantic, rows)
-                return True
-            entities = await asyncio.to_thread(self._pending_entities)
-            if entities:
-                await self._embed_entities(semantic, entities)
-                return True
-        if graph["enabled"]:
-            rows = await asyncio.to_thread(self._pending, "graph", 1)
-            if rows:
-                await self._extract(config, rows[0])
                 return True
         return False
 
@@ -768,135 +533,6 @@ class MemoryRetrieval:
         self._set_error("semantic", None)
         if started is not None:
             self._log("semantic", len(rows), started, "indexed")
-
-    def _pending_entities(self) -> list[dict]:
-        failed = [item for item, count in self._entity_failures.items() if count >= ATTEMPTS]
-        with self.store.transaction() as connection:
-            rows = connection.execute(select(memory_entities).where(memory_entities.c.embedded.is_(False),
-                                                                    memory_entities.c.id.not_in(failed))
-                                      .order_by(memory_entities.c.id).limit(BATCH)).mappings().all()
-        return [dict(row) for row in rows]
-
-    async def _embed_entities(self, semantic: dict, rows: list[dict]) -> None:
-        texts = [f"{row['name']} ({row['type']}): {', '.join(row['aliases'])}" for row in rows]
-        started = time.perf_counter()
-        try:
-            vectors = await self._embed(semantic, texts, INDEX_TIMEOUT)
-        except Exception as exc:
-            for row in rows:
-                self._entity_failures[row["id"]] = self._entity_failures.get(row["id"], 0) + 1
-            await self._failed("entities", [], exc, started)
-            return
-
-        def store():
-            with self._lock:
-                if self.snapshot()["semantic"]["key"] != semantic["key"]:  # another model meanwhile
-                    return
-                self._upsert("entities", semantic["key"], [row["id"] for row in rows], vectors)
-                with self.store.transaction(write=True) as connection:
-                    connection.execute(update(memory_entities).where(memory_entities.c.id.in_([row["id"] for row in rows]))
-                                       .values(embedded=True))
-            self._log("entities", len(rows), started, "indexed")
-
-        try:
-            await asyncio.to_thread(store)
-        except Exception as exc:
-            for row in rows:
-                self._entity_failures[row["id"]] = self._entity_failures.get(row["id"], 0) + 1
-            await self._failed("entities", [], exc, started)
-
-    def _known(self, row: dict, semantic: dict) -> list[str]:
-        """Existing entity names to offer the extraction model (Graphiti: candidates are only nominated, the LLM decides):
-        names found in the text, then vector neighbours with cosine >= 0.6, at most 15."""
-        with self._lock:
-            text = norm(entry_text(row))
-            names = [self._entities[item]["name"] for name, item in self._names.items() if mentioned(name, text)]
-            if semantic["enabled"] and semantic["key"]:
-                entries = self._collection("entries", semantic["key"])
-                found = self._client().retrieve(entries, ids=[row["id"]], with_vectors=True) if entries else []
-                if found and found[0].vector:
-                    names += [self._entities[item]["name"] for item, _ in self._search(
-                        "entities", semantic["key"], found[0].vector, KNOWN, KNOWN_SIMILARITY) if item in self._entities]
-        return list(dict.fromkeys(names))[:KNOWN]
-
-    async def _extract(self, config: dict, row: dict) -> None:
-        graph = config["graph"]
-        started = time.perf_counter()
-        try:
-            _, endpoint = await asyncio.to_thread(self._endpoint, graph["model"])
-            known = await asyncio.to_thread(self._known, row, config["semantic"])
-            body = await self._call(graph["model"], generate_request(endpoint["sample"], EXTRACT_PROMPT, _note(row, known)),
-                                    INDEX_TIMEOUT)
-            entities, relationships = await asyncio.to_thread(lambda: parse_graph(read_generated(body)))
-        except Exception as exc:
-            await self._failed("graph", [row], exc, started)
-            return
-        try:
-            stored = await asyncio.to_thread(self._store_graph, row, entities, relationships, graph["key"])
-        except Exception as exc:  # counts toward Failed like any other extraction error
-            await self._failed("graph", [row], exc, started)
-            return
-        if stored:
-            await asyncio.to_thread(self._log, "graph", 1, started, "indexed")
-
-    def _store_graph(self, row: dict, entities: list[dict], relationships: list[tuple[str, str, str]], key: str) -> bool:
-        with self.store.transaction(write=True) as connection:
-            if self._config(connection)[0]["graph"]["key"] != key:  # Reindex or another model meanwhile
-                return False
-            if connection.execute(select(memory_entries.c.id).where(memory_entries.c.id == row["id"])).first() is None:
-                return False
-            connection.execute(delete(memory_relationships).where(memory_relationships.c.entry_id == row["id"]))
-            connection.execute(delete(memory_mentions).where(memory_mentions.c.entry_id == row["id"]))
-            # P12: an entity is kept only when its name or an alias occurs in the text (LangExtract's exact alignment);
-            # it merges by its exact name (LightRAG) or Graphiti's fuzzy name rule; aliases are search labels, not merge keys.
-            text = norm(entry_text(row))
-            exact: dict[str, str] = {}
-            stored: dict[str, dict] = {}
-            for item in connection.execute(select(memory_entities)).mappings():
-                stored[item["id"]] = dict(item, aliases=list(item["aliases"]))
-                exact.setdefault(norm(item["name"]), item["id"])
-            index = shingle_index({item_id: item["name"] for item_id, item in stored.items()})
-            local: dict[str, str] = {}
-            for entity in entities:
-                names = [entity["name"], *entity["aliases"]]
-                if not any(mentioned(norm(name), text) for name in names):
-                    continue
-                entity_id = exact.get(norm(entity["name"]))
-                if entity_id is None:
-                    matches = fuzzy_matches(entity["name"], index)
-                    entity_id = max(matches, key=matches.get) if matches else None
-                if entity_id is None:
-                    entity_id = str(uuid4())
-                    aliases = list({norm(alias): alias for alias in entity["aliases"] if norm(alias) != norm(entity["name"])}.values())
-                    connection.execute(insert(memory_entities).values(id=entity_id, name=entity["name"], type=entity["type"],
-                                                                      aliases=aliases, embedded=False))
-                    stored[entity_id] = {"name": entity["name"], "aliases": aliases}
-                    exact[norm(entity["name"])] = entity_id
-                    index.update(shingle_index({entity_id: entity["name"]}))
-                else:
-                    current = stored[entity_id]
-                    seen = {norm(name) for name in (current["name"], *current["aliases"])}
-                    added = [name for name in names if norm(name) not in seen]
-                    if added and len(current["aliases"]) < ALIASES_KEPT:
-                        current["aliases"] = (current["aliases"] + list({norm(name): name for name in added}.values()))[:ALIASES_KEPT]
-                        connection.execute(update(memory_entities).where(memory_entities.c.id == entity_id)
-                                           .values(aliases=current["aliases"], embedded=False))
-                local[norm(entity["name"])] = entity_id  # a name wins over another entity's alias for relationships
-                for alias in entity["aliases"]:
-                    local.setdefault(norm(alias), entity_id)
-                connection.execute(upsert(memory_mentions).values(entry_id=row["id"], entity_id=entity_id)
-                                   .on_conflict_do_nothing())
-            for source, kind, target in relationships:
-                source_id, target_id = local.get(norm(source)), local.get(norm(target))
-                if source_id and target_id and source_id != target_id:
-                    connection.execute(insert(memory_relationships).values(entry_id=row["id"], source_id=source_id,
-                                                                           target_id=target_id, type=kind))
-            connection.exec_driver_sql("DELETE FROM memory_entities WHERE id NOT IN (SELECT entity_id FROM memory_mentions)")
-            self._mark_rows(connection, "graph", [row], None)  # same transaction as the key check
-        self._set_error("graph", None)
-        with self._lock:
-            self._reload_graph()
-        return True
 
     # ----- agent tools -----
 
@@ -936,18 +572,26 @@ class MemoryRetrieval:
         return result
 
     async def recall(self, arguments) -> dict:
+        """id: one full entry; topic: one topic page; no condition: the topic index; otherwise the fused search."""
         if isinstance(arguments, dict) and arguments.get("id") is not None:
-            if not arguments.keys() <= {"id", "query", "scope", "tags", "limit", "include_superseded"}:
+            if not arguments.keys() <= RECALL_KEYS:
                 raise validation_error()
-            entry = await asyncio.to_thread(self.memory.read_tool, arguments["id"])
-            entry.update(await asyncio.to_thread(self.entry_graph, entry["id"]))
-            return entry
-        found = await self._search_entries(recall_arguments(arguments))
-        lanes = ("keyword", "semantic", "graph")
-        return {"entries": capped([dict(header(found["rows"][item]), matched=[lane for lane in lanes
-                                                                              if lane in found["lanes"].get(item, {})])
-                                   for item in found["ordered"][:found["limit"]]]),
-                "semantic": found["semantic"]}
+            return await asyncio.to_thread(self.memory.read_tool, arguments["id"])
+        if isinstance(arguments, dict) and arguments.get("topic") is not None:
+            if arguments.keys() - {"topic"}:
+                raise validation_error()
+            return await asyncio.to_thread(self.topics.page, arguments["topic"])
+        args = recall_arguments(arguments)
+        if not args["searching"]:
+            return await asyncio.to_thread(self.topics.index)
+        found = await self._search_entries(args)
+        headers = []
+        for item in found["ordered"][:found["limit"]]:
+            head = dict(header(found["rows"][item]), matched=[lane for lane in ("keyword", "semantic") if lane in found["lanes"].get(item, {})])
+            if args["detail"] is not None:  # the evidence of the match: only the details that satisfy the filter
+                head["details"] = found["details"].get(item, [])
+            headers.append(head)
+        return {"entries": capped(headers), "semantic": found["semantic"]}
 
     async def explain(self, payload) -> dict:
         """Debugging only (scripts/memory-explain.sh): how recall ranks entries for a question."""
@@ -960,36 +604,33 @@ class MemoryRetrieval:
             items.append({"id": item, "title": found["rows"][item]["title"], "scope": found["rows"][item]["scope"],
                           "final": found["final"].get(item), "fused": found["fused"].get(item),
                           "recency": found["recency"].get(item), "keyword": lanes.get("keyword"),
-                          "semantic": lanes.get("semantic"), "graph": lanes.get("graph"),
-                          "rerank": found["rerank"].get(item) if found["rerank"] else None})
+                          "semantic": lanes.get("semantic"), "rerank": found["rerank"].get(item) if found["rerank"] else None})
         return {"semantic": found["semantic"], "rerank": bool(found["rerank"]), "items": items}
+
+    def _allowed(self, args: dict) -> tuple[set[str] | None, dict[str, list[dict]]]:
+        """The ids the detail and unfiled conditions leave (None: no such condition) and each entry's matching details."""
+        allowed, details = None, {}
+        if args["detail"] is not None:
+            details = self.memory.matching_details(args["detail"])
+            allowed = set(details)
+        if args["unfiled"]:
+            unfiled = self.memory.unfiled_ids()
+            allowed = unfiled if allowed is None else allowed & unfiled
+        return allowed, details
 
     async def _search_entries(self, args: dict) -> dict:
         config = await asyncio.to_thread(self.snapshot)
-        semantic, graph, ranking = config["semantic"], config["graph"], config["ranking"]
+        semantic, ranking = config["semantic"], config["ranking"]
         query = args["query"]
-        vector, keywords = None, []
-        if query and semantic["enabled"]:
-            vector = await self._query_vector(semantic, query)
-        if query and graph["enabled"] and graph["query_keywords"]:
-            keywords = await self._query_keywords(graph, query)
-        found = await asyncio.to_thread(self._candidates, args, config, vector, keywords, args["limit"] or ranking["top_k"])
-        found.update(limit=args["limit"] or ranking["top_k"], semantic=vector is not None, rerank={})
+        vector = await self._query_vector(semantic, query) if query and semantic["enabled"] else None
+        allowed, details = await asyncio.to_thread(self._allowed, args)
+        found = await asyncio.to_thread(self._candidates, args, config, vector, args["limit"] or ranking["top_k"], allowed)
+        found.update(limit=args["limit"] or ranking["top_k"], semantic=vector is not None, rerank={}, details=details)
         if query and semantic["enabled"] and semantic["rerank"] and len(found["ordered"]) > 1:
             head, scores = await self._rerank(semantic["rerank"], query, found["ordered"][:RERANK], found["rows"])
             found["ordered"] = head + found["ordered"][RERANK:]
             found["rerank"] = scores
         return found
-
-    async def _query_keywords(self, graph: dict, query: str) -> list[str]:
-        try:
-            _, endpoint = await asyncio.to_thread(self._endpoint, graph["model"])
-            body = await self._call(graph["model"], generate_request(endpoint["sample"], KEYWORDS_PROMPT, query),
-                                    KEYWORDS_TIMEOUT)
-            names = (await asyncio.to_thread(lambda: json_object(read_generated(body)))).get("entities")
-            return [name for name in names if isinstance(name, str)][:10] if isinstance(names, list) else []
-        except Exception:
-            return []
 
     async def _rerank(self, ref: dict, query: str, ids: list[str], rows: dict) -> tuple[list[str], dict[str, float]]:
         documents = [f"{rows[item]['title']}\n{rows[item]['approach']}\n{rows[item]['outcome']}"[:2000] for item in ids]
@@ -1002,37 +643,28 @@ class MemoryRetrieval:
         ordered = [item for _, item in sorted(zip(scores, ids), key=lambda pair: -pair[0])]
         return ordered, dict(zip(ids, scores))
 
-    def _candidates(self, args: dict, config: dict, vector, keywords: list[str], limit: int) -> dict:
-        """Weighted reciprocal rank fusion of the keyword, semantic and graph lanes, times the recency factor."""
+    def _candidates(self, args: dict, config: dict, vector, limit: int, allowed: set[str] | None) -> dict:
+        """Weighted reciprocal rank fusion of the keyword and semantic lanes, times the recency factor; `allowed` filters both."""
         superseded = None if args["include_superseded"] else False
         query, ranking = args["query"], config["ranking"]
         keyword = self.memory.recall(query=query, scope=args["scope"], tags=args["tags"],
-                                     limit=CANDIDATES if query else limit, superseded=superseded)
+                                     limit=CANDIDATES if query else limit, superseded=superseded, allowed=allowed)
         rows = {row["id"]: row for row in keyword}
         found = {"rows": rows, "lanes": {}, "fused": {}, "recency": {}, "final": {}}
         if not query:  # filters only: newest first, as before P11
             found["ordered"] = [row["id"] for row in keyword]
             return found
         lanes: dict[str, list[tuple[str, float | None]]] = {"keyword": [(row["id"], None) for row in keyword]}
-        semantic, graph = config["semantic"], config["graph"]
-        with self._lock:
-            if vector is not None:
-                lanes["semantic"] = self._search("entries", semantic["key"], vector, CANDIDATES, ranking["min_similarity"])
-            if graph["enabled"]:
-                seeds = self._seeds(query, keywords)
-                if vector is not None and semantic["key"]:
-                    seeds.update(item for item, _ in self._search("entities", semantic["key"], vector, SEEDS,
-                                                                  ranking["entity_threshold"])
-                                 if item in self._entities and not generic(self._entities[item]["name"]))  # P12: no generic starts
-                if seeds:
-                    lanes["graph"] = self._graph_ranked(seeds, ranking["max_depth"])[:CANDIDATES]
-        missing = [item for lane, pairs in lanes.items() if lane != "keyword" for item, _ in pairs if item not in rows]
+        if vector is not None:
+            with self._lock:
+                lanes["semantic"] = self._search("entries", config["semantic"]["key"], vector, CANDIDATES, ranking["min_similarity"])
+        missing = [item for item, _ in lanes.get("semantic", []) if item not in rows]
         for item, row in self.memory.rows(list(dict.fromkeys(missing))).items():
             if (not row["suppressed"] and (superseded is None or not row["superseded"])
                     and (args["scope"] is None or same_scope(row["scope"], args["scope"]))
-                    and set(args["tags"]) <= set(row["tags"])):
+                    and set(args["tags"]) <= set(row["tags"]) and (allowed is None or item in allowed)):
                 rows[item] = row
-        weights = {"keyword": ranking["keyword_weight"], "semantic": ranking["semantic_weight"], "graph": ranking["graph_weight"]}
+        weights = {"keyword": ranking["keyword_weight"], "semantic": ranking["semantic_weight"]}
         now = datetime.now(timezone.utc)
         for lane, pairs in lanes.items():
             for rank, (item, value) in enumerate(pair for pair in pairs if pair[0] in rows):
@@ -1040,15 +672,9 @@ class MemoryRetrieval:
                 detail = {"rank": rank + 1}
                 if lane == "semantic":
                     detail["similarity"] = value
-                elif lane == "graph":
-                    detail["hops"] = int(value)
                 found["lanes"].setdefault(item, {})[lane] = detail
         for item, score in found["fused"].items():
             found["recency"][item] = recency(rows[item], ranking, now)
             found["final"][item] = score * found["recency"][item]
         found["ordered"] = sorted(found["final"], key=lambda item: -found["final"][item])
         return found
-
-
-def _note_text_test() -> str:
-    return "KNOWN ENTITIES: (none)\n\nNOTE:\n" + TEST_NOTE

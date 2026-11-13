@@ -1,25 +1,19 @@
-"""P12 name rules for memory duplicates and graph entities. Each rule follows a published implementation; no thresholds
-are invented here.
+"""P12 name rules for memory duplicates (near-identical titles). Each rule follows a published implementation; no thresholds
+are invented here. P18 removed the graph-entity rules (generic names, stop words) with the graph layer.
 
 - Fuzzy names: Graphiti graphiti_core/utils/maintenance/dedup_helpers.py (main, read 2026-11-06): lowercase and collapse
   whitespace; the fuzzy form keeps [a-z0-9' ]; names shorter than 6 characters with fewer than 2 words, or with character
   Shannon entropy below 1.5, skip fuzzy matching; 3-gram shingles of the name without spaces; Jaccard >= 0.9 is the same
   name. Exact Jaccard is computed instead of Graphiti's MinHash/LSH, which only speeds up large collections.
-- Generic names: every word is a spaCy English or GraphRAG stop word (stopwords.py), or LightRAG's rule that an all-digit
-  name shorter than 3 characters is dropped.
 """
 
 from __future__ import annotations
 
 import math
 import re
-import unicodedata
-
-from .stopwords import STOP_WORDS
 
 FUZZY_JACCARD = 0.9  # Graphiti _FUZZY_JACCARD_THRESHOLD
 _MIN_NAME_LENGTH, _MIN_TOKEN_COUNT, _ENTROPY = 6, 2, 1.5  # Graphiti _MIN_NAME_LENGTH, _MIN_TOKEN_COUNT, _NAME_ENTROPY_THRESHOLD
-_WORD = re.compile(r"[\w'‘’]+")
 
 
 def exact_form(name: str) -> str:
@@ -84,10 +78,3 @@ def fuzzy_matches(name: str, index: dict[str, set[str]]) -> dict[str, float]:
     scores = {key: jaccard(incoming, other) for key, other in index.items()}
     return {key: score for key, score in scores.items() if score >= FUZZY_JACCARD}
 
-
-def generic(name: str) -> bool:
-    words = _WORD.findall(name.casefold())
-    if not words or all(word in STOP_WORDS for word in words):
-        return True
-    stripped = unicodedata.normalize("NFKC", name).strip()  # LightRAG converts full-width digits, then matches ^[0-9]+$
-    return re.fullmatch(r"[0-9]+", stripped) is not None and len(stripped) < 3

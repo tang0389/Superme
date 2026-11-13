@@ -1,20 +1,23 @@
-"""Structured work-experience entries maintained by agents (P11), with a table-local FTS5 index and version history."""
+"""Structured work-experience entries maintained by agents (P11), with a table-local FTS5 index and version history; P18 typed
+details (version, number, identifier) are the precise part of the evidence and filter recall."""
 
 from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 import unicodedata
 from uuid import uuid4
 
-from sqlalchemy import delete, insert, select, update
+from packaging.version import InvalidVersion, Version
+from sqlalchemy import delete, func, insert, select, update
 
 from .errors import HubError, validation_error
 from .mcp_manager import conflict
 from .registry import _id, _now, _version
 from .memory_rules import fuzzy_matches, shingle_index
-from .store import memory_entries, memory_history, memory_index_state
+from .store import memory_details, memory_entries, memory_history, memory_index_state, memory_topic_entries, memory_topics
 
 MAX_TITLE, MAX_BODY, MAX_SCOPE, MAX_TAGS, MAX_TAG, MAX_REASON = 120, 4000, 200, 10, 32, 500
 RECALL_LIMIT, RECALL_MAX, RECALL_BYTES, SIMILAR = 5, 20, 8192, 5  # P12: 5 candidates as in memory-lancedb-pro and LangMem
@@ -29,6 +32,14 @@ HEADER = ("id", "title", "scope", "verified", "tags", "pinned", "superseded", "u
 SNAPSHOT = ("title", "approach", "outcome", "scope", "tags", "verified", "pinned", "suppressed", "superseded",
             "superseded_reason", "superseded_by")
 CONTENT = ("title", "approach", "outcome", "scope", "tags")
+KINDS = {"version": ({"subject": 80, "version": 64}, {}), "number": ({"name": 80}, {"unit": 16}), "identifier": ({"value": 200}, {})}
+MAX_DETAILS, MAX_CONDITION, OPS = 20, 200, ("=", "<", "<=", ">", ">=")
+DETAILS_ERROR = ("Invalid details: a list of up to 20 objects, each {kind: 'version', subject (1-80 chars), version (1-64)}, "
+                 "{kind: 'number', name (1-80), value (a finite number), unit (up to 16)} or {kind: 'identifier', value (1-200)}; "
+                 "any of them may add condition (up to 200 chars).")
+FILTER_ERROR = ("Invalid detail filter: {kind: 'version', subject, op, version}, {kind: 'number', name, op, value} or "
+                "{kind: 'identifier', value, prefix}; op is one of =, <, <=, >, >= (default =) and needs version or value; "
+                "a version that is not PEP 440 only allows '='.")
 
 
 def exists() -> HubError:
@@ -78,7 +89,7 @@ def _bool(value, default=None) -> bool:
 
 
 def validate_fields(payload, *, partial: bool) -> dict:
-    allowed = {"title", "approach", "outcome", "scope", "tags", "verified"} | (
+    allowed = {"title", "approach", "outcome", "scope", "tags", "verified", "details"} | (
         {"pinned", "suppressed", "superseded", "superseded_reason", "superseded_by"} if partial else set())
     if not isinstance(payload, dict) or not payload.keys() <= allowed or (partial and not payload):
         raise validation_error()
@@ -94,6 +105,8 @@ def validate_fields(payload, *, partial: bool) -> dict:
         result["tags"] = _tags(payload.get("tags"))
     if "verified" in payload or not partial:
         result["verified"] = _bool(payload.get("verified"), False)
+    if "details" in payload or not partial:
+        result["details"] = validate_details(payload.get("details", []))
     for key in ("pinned", "suppressed", "superseded"):
         if key in payload:
             result[key] = _bool(payload[key])
@@ -102,6 +115,125 @@ def validate_fields(payload, *, partial: bool) -> dict:
     if "superseded_by" in payload:
         result["superseded_by"] = None if payload["superseded_by"] is None else _id(payload["superseded_by"])
     return result
+
+
+def details_error() -> HubError:
+    return HubError("validation_error", DETAILS_ERROR, 422)
+
+
+def filter_error() -> HubError:
+    return HubError("validation_error", FILTER_ERROR, 422)
+
+
+def _detail_text(value, maximum: int, error, *, empty: bool = False) -> str:
+    """Review P18: a lone surrogate cannot be stored as UTF-8 and would make later reads of the entry fail, so it is refused here."""
+    try:
+        text = _text(value, maximum, empty=empty)
+        text.encode("utf-8")
+        return text
+    except (HubError, UnicodeEncodeError):
+        raise error() from None
+
+
+def _finite(value, error) -> int | float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise error()
+    try:
+        if math.isfinite(float(value)):
+            return value
+    except OverflowError:
+        pass
+    raise error()
+
+
+def parsed_version(text: str) -> Version | None:
+    try:
+        return Version(text)
+    except InvalidVersion:
+        return None
+
+
+def detail_key(detail: dict) -> str:
+    """The compared form: subject or name like a scope (NFKC, trimmed, casefolded); an identifier exactly."""
+    return detail["value"] if detail["kind"] == "identifier" else scope_key(detail.get("subject") or detail["name"])
+
+
+def validate_details(value) -> list[dict]:
+    if not isinstance(value, list) or len(value) > MAX_DETAILS:
+        raise details_error()
+    details, seen = [], set()
+    for item in value:
+        if not isinstance(item, dict) or not isinstance(item.get("kind"), str) or item["kind"] not in KINDS:
+            raise details_error()
+        required, optional = KINDS[item["kind"]]
+        needed = set(required) | ({"value"} if item["kind"] == "number" else set())
+        if not needed <= item.keys() <= needed | set(optional) | {"kind", "condition"}:
+            raise details_error()
+        detail = {"kind": item["kind"]}
+        for key, maximum in required.items():
+            detail[key] = _detail_text(item[key], maximum, details_error)
+        if item["kind"] == "version":
+            found = parsed_version(detail["version"])
+            detail["version"] = detail["version"] if found is None else str(found)
+        if item["kind"] == "number":
+            detail["value"] = _finite(item["value"], details_error)
+        for key, maximum in {**optional, "condition": MAX_CONDITION}.items():
+            text = _detail_text(item.get(key, ""), maximum, details_error, empty=True)
+            if text:
+                detail[key] = text
+        # Duplicates compare the normalized forms: subject / name like a scope, a version without case, a number as a float.
+        same = {key: value for key, value in detail.items() if key not in ("subject", "name")}
+        same.update(key=detail_key(detail), version=detail.get("version", "").casefold())
+        if detail["kind"] == "number":
+            same["value"] = float(detail["value"])
+        mark = json.dumps(same, sort_keys=True)
+        if mark not in seen:
+            seen.add(mark)
+            details.append(detail)
+    return details
+
+
+def detail_filter(value) -> dict:
+    """A validated memory_recall `detail`."""
+    if not isinstance(value, dict) or not isinstance(value.get("kind"), str) or value["kind"] not in KINDS:
+        raise filter_error()
+    kind = value["kind"]
+    if kind == "identifier":
+        if not {"value"} <= value.keys() <= {"kind", "value", "prefix"} or type(value.get("prefix", False)) is not bool:
+            raise filter_error()
+        return {"kind": kind, "key": _detail_text(value["value"], 200, filter_error), "prefix": value.get("prefix", False)}
+    name, target = ("subject", "version") if kind == "version" else ("name", "value")
+    if not {name} <= value.keys() <= {"kind", name, "op", target} or ("op" in value and target not in value):
+        raise filter_error()
+    result = {"kind": kind, "key": scope_key(_detail_text(value[name], 80, filter_error))}
+    if target in value:
+        result["op"] = value.get("op", "=")
+        if result["op"] not in OPS:
+            raise filter_error()
+        if kind == "version":
+            result["version"] = _detail_text(value["version"], 64, filter_error)
+            result["parsed"] = parsed_version(result["version"])
+            if result["parsed"] is None and result["op"] != "=":
+                raise filter_error()
+        else:
+            result["value"] = _finite(value["value"], filter_error)
+    return result
+
+
+def _compare(left, op: str, right) -> bool:
+    return left == right if op == "=" else left < right if op == "<" else left <= right if op == "<=" else \
+        left > right if op == ">" else left >= right
+
+
+def detail_matches(flt: dict, detail: dict) -> bool:
+    if "op" not in flt:
+        return True
+    if flt["kind"] == "number":
+        return _compare(detail["value"], flt["op"], flt["value"])
+    stored = parsed_version(detail["version"])
+    if flt["op"] == "=" and (stored is None or flt["parsed"] is None):
+        return detail["version"].casefold() == flt["version"].casefold()
+    return stored is not None and _compare(stored, flt["op"], flt["parsed"])
 
 
 def content_hash(title: str, approach: str, outcome: str, scope: str) -> str:
@@ -168,6 +300,52 @@ class MemoryStore:
                 "search": search_text(fields["title"], fields["approach"], fields["outcome"], fields["scope"], *fields["tags"]),
                 "title_search": search_text(fields["title"])}
 
+    @staticmethod
+    def details_of(connection, ids: list[str]) -> dict[str, list[dict]]:
+        found: dict[str, list[dict]] = {item: [] for item in ids}
+        if ids:
+            for entry_id, data in connection.execute(select(memory_details.c.entry_id, memory_details.c.data).where(
+                    memory_details.c.entry_id.in_(ids)).order_by(memory_details.c.seq)):
+                found[entry_id].append(data)
+        return found
+
+    @staticmethod
+    def _store_details(connection, entry_id: str, details: list[dict]) -> None:
+        connection.execute(delete(memory_details).where(memory_details.c.entry_id == entry_id))
+        for detail in details:
+            connection.execute(insert(memory_details).values(entry_id=entry_id, kind=detail["kind"], key=detail_key(detail),
+                                                             data=detail))
+
+    def _with_details(self, connection, entries: list[dict]) -> list[dict]:
+        details = self.details_of(connection, [entry["id"] for entry in entries])
+        return [dict(entry, details=details[entry["id"]]) for entry in entries]
+
+    @staticmethod
+    def topics_of(connection, entry_id: str) -> list[dict]:
+        return [dict(row) for row in connection.execute(
+            select(memory_topics.c.id, memory_topics.c.title).join(memory_topic_entries, memory_topic_entries.c.topic_id == memory_topics.c.id)
+            .where(memory_topic_entries.c.entry_id == entry_id).order_by(memory_topics.c.title_key)).mappings()]
+
+    def unfiled_ids(self) -> set[str]:
+        with self.store.transaction() as connection:
+            return set(connection.execute(select(memory_entries.c.id).where(
+                memory_entries.c.id.not_in(select(memory_topic_entries.c.entry_id)))).scalars())
+
+    def matching_details(self, flt: dict) -> dict[str, list[dict]]:
+        """Entry id -> its details that satisfy a validated detail filter, in submission order."""
+        query = select(memory_details.c.entry_id, memory_details.c.data).where(memory_details.c.kind == flt["kind"])
+        if flt.get("prefix"):
+            query = query.where(func.substr(memory_details.c.key, 1, len(flt["key"])) == flt["key"])
+        else:
+            query = query.where(memory_details.c.key == flt["key"])
+        with self.store.transaction() as connection:
+            rows = connection.execute(query.order_by(memory_details.c.seq)).all()
+        found: dict[str, list[dict]] = {}
+        for entry_id, data in rows:
+            if detail_matches(flt, data):
+                found.setdefault(entry_id, []).append(data)
+        return found
+
     def _row(self, connection, entry_id: str) -> dict:
         row = connection.execute(select(memory_entries).where(memory_entries.c.id == entry_id)).mappings().first()
         if row is None:
@@ -180,14 +358,20 @@ class MemoryStore:
 
     def _insert(self, connection, fields: dict, source_client: str | None) -> dict:
         now = _now()
+        fields = dict(fields)
+        details = fields.pop("details", [])
         row = dict(fields, id=str(uuid4()), source_client=source_client, updated_by=source_client, pinned=False,
                    suppressed=False, superseded=False, superseded_reason="", superseded_by=None, use_count=0,
                    last_used_at=None, version=1, created_at=now, updated_at=now, **self._indexed(fields))
         connection.execute(insert(memory_entries).values(**row))
-        return entry_dto(row)
+        self._store_details(connection, row["id"], details)
+        return dict(entry_dto(row), details=details)
 
     def _write(self, connection, current: dict, changes: dict, editor: str | None) -> dict:
-        """Apply changes as the next version and keep the current one in the history."""
+        """Apply changes as the next version and keep the current one in the history (details included)."""
+        changes = dict(changes)
+        details = changes.pop("details", None)
+        before = self.details_of(connection, [current["id"]])[current["id"]]
         if changes.get("superseded") is False:
             changes.update(superseded_reason="", superseded_by=None)
         if changes.get("superseded_by") is not None:
@@ -203,7 +387,7 @@ class MemoryStore:
             # Tags are not in the content hash but are in the indexed text: make the layers redo this entry.
             connection.execute(delete(memory_index_state).where(memory_index_state.c.entry_id == current["id"]))
         connection.execute(insert(memory_history).values(
-            entry_id=current["id"], version=current["version"], snapshot={key: current[key] for key in SNAPSHOT},
+            entry_id=current["id"], version=current["version"], snapshot={**{key: current[key] for key in SNAPSHOT}, "details": before},
             changed_by=current["updated_by"], changed_at=current["updated_at"]))
         row = connection.execute(update(memory_entries)
                                  .where(memory_entries.c.id == current["id"], memory_entries.c.version == current["version"])
@@ -212,13 +396,17 @@ class MemoryStore:
                                  .returning(*memory_entries.c)).mappings().first()
         if row is None:
             raise conflict()
-        return entry_dto(row)
+        if details is not None:
+            self._store_details(connection, current["id"], details)
+        return dict(entry_dto(row), details=before if details is None else details)
 
     # ----- the keyword path (the primary format's own search) -----
 
     def recall(self, *, query: str | None = None, scope: str | None = None, tags: list[str] | None = None,
-               limit: int = RECALL_LIMIT, suppressed: bool = False, superseded: bool | None = False) -> list[dict]:
-        """Rows matching the filters; bm25 order with a query, otherwise newest first. superseded None = either."""
+               limit: int = RECALL_LIMIT, suppressed: bool = False, superseded: bool | None = False,
+               allowed: set[str] | None = None) -> list[dict]:
+        """Rows matching the filters; bm25 order with a query, otherwise newest first. superseded None = either;
+        allowed: only these ids (P18 detail and unfiled filters)."""
         match = fts_query(query) if query else None
         if query and match is None:
             return []
@@ -239,6 +427,8 @@ class MemoryStore:
             rows = [row for row in rows if same_scope(row["scope"], scope)]
         if tags:
             rows = [row for row in rows if set(tags) <= set(row["tags"])]
+        if allowed is not None:
+            rows = [row for row in rows if row["id"] in allowed]
         return [entry_dto(row) for row in rows[:limit]]
 
     def rows(self, ids: list[str]) -> dict[str, dict]:
@@ -251,21 +441,27 @@ class MemoryStore:
 
     # ----- management (HTTP) -----
 
-    def list(self, *, query=None, scope=None, tag=None, suppressed=False, superseded=False, limit=LIST_LIMIT) -> list[dict]:
+    def list(self, *, query=None, scope=None, tag=None, suppressed=False, superseded=False, unfiled=False,
+             limit=LIST_LIMIT) -> list[dict]:
         if query is not None:
             query = _text(query, MAX_SCOPE, empty=True) or None
         if scope is not None:
             scope = _text(scope, MAX_SCOPE, empty=True) or None
         if tag is not None:
             tag = _text(tag, MAX_TAG, empty=True) or None
-        if type(limit) is not int or not 1 <= limit <= LIST_MAX or type(suppressed) is not bool or type(superseded) is not bool:
+        if type(limit) is not int or not 1 <= limit <= LIST_MAX or type(suppressed) is not bool or type(superseded) is not bool \
+                or type(unfiled) is not bool:
             raise validation_error()
-        return self.recall(query=query, scope=scope, tags=[tag] if tag else None, limit=limit, suppressed=suppressed,
-                           superseded=None if suppressed else superseded)
+        rows = self.recall(query=query, scope=scope, tags=[tag] if tag else None, limit=limit, suppressed=suppressed,
+                           superseded=None if suppressed else superseded, allowed=self.unfiled_ids() if unfiled else None)
+        with self.store.transaction() as connection:
+            return self._with_details(connection, rows)
 
     def get(self, entry_id: str) -> dict:
+        """The full entry with its details and the topics that reference it."""
         with self.store.transaction() as connection:
-            return entry_dto(self._row(connection, _id(entry_id)))
+            entry = self._with_details(connection, [entry_dto(self._row(connection, _id(entry_id)))])[0]
+            return dict(entry, topics=self.topics_of(connection, entry["id"]))
 
     def history(self, entry_id: str) -> list[dict]:
         entry_id = _id(entry_id)
@@ -301,8 +497,7 @@ class MemoryStore:
             current = self._row(connection, entry_id)
             if current["version"] != expected_version:
                 raise conflict()
-            connection.execute(delete(memory_entries).where(memory_entries.c.id == entry_id))  # cascades to P11 tables
-            connection.exec_driver_sql("DELETE FROM memory_entities WHERE id NOT IN (SELECT entity_id FROM memory_mentions)")
+            connection.execute(delete(memory_entries).where(memory_entries.c.id == entry_id))  # cascades: history, details, topic references
 
     # ----- gateway tools -----
 
@@ -368,7 +563,7 @@ class MemoryStore:
 
     def update_tool(self, arguments, client: str | None) -> tuple[dict, bool]:
         """An agent's edit. Returns the result and whether the content changed."""
-        allowed = {"id", "version", "title", "approach", "outcome", "scope", "tags", "verified", "superseded", "reason",
+        allowed = {"id", "version", "title", "approach", "outcome", "scope", "tags", "verified", "details", "superseded", "reason",
                    "superseded_by"}
         if not isinstance(arguments, dict) or not arguments.keys() <= allowed or len(arguments.keys() - {"id", "version"}) == 0:
             raise validation_error()
@@ -378,8 +573,8 @@ class MemoryStore:
         expected = arguments.get("version")
         if expected is not None:
             _version(expected)
-        changes = validate_fields({key: arguments[key] for key in arguments.keys() & {*CONTENT, "verified"}}, partial=True) \
-            if arguments.keys() & {*CONTENT, "verified"} else {}
+        changes = validate_fields({key: arguments[key] for key in arguments.keys() & {*CONTENT, "verified", "details"}},
+                                  partial=True) if arguments.keys() & {*CONTENT, "verified", "details"} else {}
         if "superseded" in arguments:
             changes["superseded"] = _bool(arguments["superseded"])
             if changes["superseded"]:
@@ -403,7 +598,7 @@ class MemoryStore:
         return capped_hint({"status": "updated", "entry": header(row), **hint}), any(current[key] != row[key] for key in CONTENT)
 
     def read_tool(self, entry_id) -> dict:
-        """recall by id: the full entry, counted as one use."""
+        """recall by id: the full entry with its details and topics, counted as one use."""
         entry_id = _id(entry_id)
         with self.store.transaction(write=True) as connection:
             current = self._row(connection, entry_id)
@@ -411,7 +606,8 @@ class MemoryStore:
                 raise not_found()
             connection.execute(update(memory_entries).where(memory_entries.c.id == entry_id)
                                .values(use_count=memory_entries.c.use_count + 1, last_used_at=_now()))
-            return entry_dto(self._row(connection, entry_id))
+            entry = self._with_details(connection, [entry_dto(self._row(connection, entry_id))])[0]
+            return dict(entry, topics=self.topics_of(connection, entry_id))
 
 
 def scope_key(scope: str) -> str:
@@ -432,9 +628,12 @@ def capped_hint(result: dict) -> dict:
     return result
 
 
+RECALL_KEYS = {"id", "query", "scope", "tags", "limit", "include_superseded", "detail", "unfiled", "topic"}
+
+
 def recall_arguments(arguments) -> dict:
-    """Validated memory_recall arguments (search form)."""
-    if not isinstance(arguments, dict) or not arguments.keys() <= {"id", "query", "scope", "tags", "limit", "include_superseded"}:
+    """Validated memory_recall arguments (search form). `searching` is False when no condition was given: the topic index."""
+    if not isinstance(arguments, dict) or not arguments.keys() <= RECALL_KEYS:
         raise validation_error()
     query = _text(arguments["query"], MAX_SCOPE, empty=True) if arguments.get("query") is not None else None
     scope = _text(arguments["scope"], MAX_SCOPE, empty=True) if arguments.get("scope") is not None else None
@@ -442,10 +641,11 @@ def recall_arguments(arguments) -> dict:
     limit = arguments.get("limit")
     if limit is not None and (type(limit) is not int or not 1 <= limit <= RECALL_MAX):
         raise validation_error()
-    if not (query or scope or tags):
-        raise HubError("scope_required", "Give a query, a scope or tags to recall.", 422)
-    return {"query": query or None, "scope": scope or None, "tags": tags, "limit": limit,
-            "include_superseded": _bool(arguments.get("include_superseded"), False)}
+    detail = None if arguments.get("detail") is None else detail_filter(arguments["detail"])
+    unfiled = _bool(arguments.get("unfiled"), False)
+    return {"query": query or None, "scope": scope or None, "tags": tags, "limit": limit, "detail": detail, "unfiled": unfiled,
+            "include_superseded": _bool(arguments.get("include_superseded"), False),
+            "searching": bool(query or scope or tags or detail or unfiled)}
 
 
 def capped(headers: list[dict]) -> list[dict]:

@@ -98,9 +98,11 @@ async def test_recall_by_id_filters_limit_default_order_and_suppression(client, 
     bulk = [create(client, title=f'Bulk note {n}', approach=f'bulk {n} {BODY}', scope='bulk', tags=['bulk']) for n in range(7)]
     async with agent(client) as gateway:
         full = await recalled(gateway, e3)
-        for arguments in ({}, {'id': hidden['id']}, {'id': str(uuid4())}, {'id': 'not-a-uuid'}, {'scope': 'bulk', 'limit': 0}, {'scope': 'bulk', 'limit': 21}, {'limit': 5}):
+        for arguments in ({'id': hidden['id']}, {'id': str(uuid4())}, {'id': 'not-a-uuid'}, {'scope': 'bulk', 'limit': 0}, {'scope': 'bulk', 'limit': 21}):
             with subtests.test(rejected=arguments):
                 await failed(gateway, 'memory_recall', arguments, forbidden=('HIDDEN_P5', hidden['id']))
+        for arguments in ({}, {'limit': 5}):  # P18: no condition returns the topic index instead of an error
+            assert result_of(await gateway.call_tool('memory_recall', arguments)) == {'topics': [], 'unfiled': 10}
         expectations = [({'query': '部署'}, [e1, e2]), ({'query': 'FastAPI 部署'}, [e1]), ({'query': '署'}, [e1, e2]), ({'query': 'tokens'}, [e2]),
                         ({'query': 'uvicorn 服务'}, [e1]), ({'scope': 'superme'}, [e1, e3]), ({'tags': ['python']}, [e1, e3]), ({'scope': 'superme', 'tags': ['deploy']}, [e1]),
                         ({'query': 'python', 'scope': 'ops'}, []), ({'query': 'hidden'}, []), ({'query': 'note', 'scope': 'superme'}, []),
@@ -174,7 +176,7 @@ async def test_no_subprocess_or_network_during_any_operation(client, monkeypatch
     item = patch(client, create(client, **payload(9)), verified=True)
     assert listed(client, q='Fixture') == [item] and get(client, item) == item
     async with agent(client) as gateway:
-        assert len(await gateway.list_tools()) == 8  # P6: plus the three fixed library tools; P9: plus skill_list / skill_read; P11: memory_update
+        assert len(await gateway.list_tools()) == 9  # P6: plus the three fixed library tools; P9: plus skill_list / skill_read; P11: memory_update; P18: memory_topic
         assert result_of(await gateway.call_tool('memory_remember', remembered(7, allow_similar=True)))['status'] == 'created'
         assert len(await recall(gateway, scope='fixture')) == 2
         full = await recalled(gateway, item)

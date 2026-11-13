@@ -160,12 +160,11 @@ def _explain(data_dir: Path, query: str, scope: str | None, tags: list[str], inc
         return f"#{value['rank']}" + (f" {value[key]:.3f}" if key and value.get(key) is not None else "")
 
     print(f"semantic search: {'used' if result['semantic'] else 'not used'}; rerank: {'used' if result['rerank'] else 'not used'}")
-    print(f"{'final':>7}  {'fused':>7}  {'recency':>7}  {'keyword':>8}  {'semantic':>12}  {'graph':>8}  {'rerank':>7}  title")
+    print(f"{'final':>7}  {'fused':>7}  {'recency':>7}  {'keyword':>8}  {'semantic':>12}  {'rerank':>7}  title")
     for item in result["items"]:
-        graph = f"#{item['graph']['rank']} {item['graph']['hops']}h" if item["graph"] else "-"
         rerank = f"{item['rerank']:.3f}" if item["rerank"] is not None else "-"
         print(f"{item['final']:7.4f}  {item['fused']:7.4f}  {item['recency']:7.3f}  {lane(item['keyword']):>8}  "
-              f"{lane(item['semantic'], 'similarity'):>12}  {graph:>8}  {rerank:>7}  {item['title']} [{item['scope']}]")
+              f"{lane(item['semantic'], 'similarity'):>12}  {rerank:>7}  {item['title']} [{item['scope']}]")
     if not result["items"]:
         print("(no entries)")
     return 0

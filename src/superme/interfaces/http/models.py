@@ -151,6 +151,8 @@ class SkillCreate(BaseModel):
 
 MemoryText = Annotated[str, Field(min_length=1, max_length=4000)]
 MemoryTags = Annotated[list[Annotated[str, Field(min_length=1, max_length=32)]], Field(max_length=10)]
+MemoryDetails = Annotated[list[dict[str, Any]], Field(max_length=20)]  # P18: validated by kind in core/memory.py
+EntryIds = Annotated[list[Annotated[str, Field(max_length=36)]], Field(max_length=50)]
 
 
 class MemoryCreate(BaseModel):
@@ -162,6 +164,7 @@ class MemoryCreate(BaseModel):
     scope: Annotated[str, Field(min_length=1, max_length=200)]
     tags: MemoryTags = Field(default_factory=list)
     verified: bool = False
+    details: MemoryDetails = Field(default_factory=list)
 
 
 class MemoryPatch(MCPVersion):
@@ -176,6 +179,23 @@ class MemoryPatch(MCPVersion):
     superseded: bool | None = None
     superseded_reason: Annotated[str, Field(max_length=500)] | None = None
     superseded_by: Annotated[str, Field(max_length=36)] | None = None
+    details: MemoryDetails | None = None
+
+
+class TopicCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    title: Annotated[str, Field(min_length=1, max_length=80)]
+    description: Annotated[str, Field(min_length=1, max_length=200)]
+    summary: Annotated[str, Field(max_length=4000)] = ""
+
+
+class TopicPatch(MCPVersion):
+    title: Annotated[str, Field(min_length=1, max_length=80)] | None = None
+    description: Annotated[str, Field(min_length=1, max_length=200)] | None = None
+    summary: Annotated[str, Field(max_length=4000)] | None = None
+    add: EntryIds | None = None
+    remove: EntryIds | None = None
 
 
 class EndpointRef(BaseModel):
@@ -190,11 +210,6 @@ class SemanticConfig(MCPVersion):
     rerank: EndpointRef | None = None
 
 
-class GraphConfig(MCPVersion):
-    model: EndpointRef
-    query_keywords: bool = False
-
-
 Weight = Annotated[float, Field(ge=0, le=1, strict=False)]
 Threshold = Annotated[float, Field(ge=0.5, le=0.99, strict=False)]
 
@@ -202,10 +217,7 @@ Threshold = Annotated[float, Field(ge=0.5, le=0.99, strict=False)]
 class RankingConfig(MCPVersion):
     keyword_weight: Weight
     semantic_weight: Weight
-    graph_weight: Weight
     min_similarity: Annotated[float, Field(ge=0, le=0.9, strict=False)]
-    max_depth: Annotated[int, Field(ge=1, le=2)]
-    entity_threshold: Threshold
     duplicate_threshold: Threshold
     recency_weight: Weight
     half_life_days: Annotated[int, Field(ge=7, le=3650)]

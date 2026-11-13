@@ -1,23 +1,19 @@
-"""Contract §4 recall headers carry `matched` (the lanes an entry came from, keyword / semantic / graph order; empty for a filter-only
+"""Contract §4 recall headers carry `matched` (the lanes an entry came from, keyword / semantic order (P18: no graph); empty for a filter-only
 recall) and scope filters ignore case and surrounding spaces; §5 a scope no other enabled entry uses comes back with new_scope and the
 known scopes by use, and the write still happens. Protocol simulation (FakeAI) over the real /mcp route and the HTTP list."""
 from __future__ import annotations
 
-from .conftest import BODY, LANES, PARAPHRASE, Agent, both_layers, create, heads, lanes, listed, patch, settle
+from .conftest import BODY, LANES, PARAPHRASE, Agent, create, heads, lanes, listed, patch, semantic_layer, settle
 
-def test_matched_names_the_lanes_each_entry_came_from(start, fake):
-    fake.extract.update({
-        'matchone': {'entities': [{'name': 'Quillmesh', 'type': 'library'}, {'name': 'Marblestack', 'type': 'library'}],
-                     'relationships': [{'source': 'Quillmesh', 'type': 'depends_on', 'target': 'Marblestack'}]},
-        'matchtwo': {'entities': [{'name': 'Marblestack', 'type': 'library'}], 'relationships': []}})
+def test_matched_names_the_lanes_each_entry_came_from(start):
     with start() as active:
         one = create(active, title='matchone Quillmesh local mode needs close', scope='match',
                      approach=f'Call close() before reopening the qdrant directory: one process holds the lock and Marblestack waits. {BODY}')['id']
         two = create(active, title='matchtwo Marblestack release checklist', approach=f'Tag, build, sign. {BODY}', scope='match')['id']
-        both_layers(active)
-        settle(active, semantic=2, graph=2)
+        semantic_layer(active)
+        settle(active, semantic=2)
         agent = Agent(active)
-        for question, expected in (('Quillmesh qdrant lock', {one: list(LANES), two: ['graph']}),  # two: one hop from Quillmesh only
+        for question, expected in (('Quillmesh qdrant lock', {one: list(LANES)}),  # P18: two came only over the graph, now gone
                                    (PARAPHRASE, {one: ['semantic']})):
             assert heads(agent, query=question) == expected == lanes(active, question), question
         assert heads(agent, scope='match') == {one: [], two: []}

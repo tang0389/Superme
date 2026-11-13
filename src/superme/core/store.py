@@ -17,7 +17,7 @@ from .errors import HubError
 from .paths import RuntimePaths
 
 
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 metadata = MetaData()
 resources = Table(
     "resources", metadata,
@@ -146,27 +146,35 @@ memory_index_state = Table(
     Column("error", String(200), nullable=True),
 )
 
-# P11: the knowledge graph extracted by the configured LLM.
-memory_entities = Table(
-    "memory_entities", metadata,
-    Column("id", String(36), primary_key=True),
-    Column("name", String(80), nullable=False),
-    Column("type", String(16), nullable=False),
-    Column("aliases", JSON, nullable=False),
-    Column("embedded", Boolean, nullable=False, server_default="0"),
-)
-memory_mentions = Table(
-    "memory_mentions", metadata,
-    Column("entry_id", String(36), ForeignKey("memory_entries.id", ondelete="CASCADE"), primary_key=True),
-    Column("entity_id", String(36), ForeignKey("memory_entities.id", ondelete="CASCADE"), primary_key=True),
-)
-memory_relationships = Table(
-    "memory_relationships", metadata,
+# P18: typed details of an entry (version, number, identifier); `key` is the compared form, `data` the detail as returned.
+memory_details = Table(
+    "memory_details", metadata,
     Column("seq", Integer, primary_key=True, autoincrement=True),
     Column("entry_id", String(36), ForeignKey("memory_entries.id", ondelete="CASCADE"), nullable=False, index=True),
-    Column("source_id", String(36), ForeignKey("memory_entities.id", ondelete="CASCADE"), nullable=False),
-    Column("target_id", String(36), ForeignKey("memory_entities.id", ondelete="CASCADE"), nullable=False),
-    Column("type", String(32), nullable=False),
+    Column("kind", String(16), nullable=False),
+    Column("key", String(200), nullable=False),
+    Column("data", JSON, nullable=False),
+)
+
+# P18: topic pages that agents keep over the entries; the references are rows of their own, added and removed as a set.
+memory_topics = Table(
+    "memory_topics", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("title", String(80), nullable=False),
+    Column("title_key", String(80), nullable=False, unique=True),
+    Column("description", String(200), nullable=False),
+    Column("summary", Text, nullable=False),
+    Column("version", Integer, nullable=False),
+    Column("created_by", String(64), nullable=True),
+    Column("updated_by", String(64), nullable=True),
+    Column("created_at", String(32), nullable=False),
+    Column("updated_at", String(32), nullable=False),
+)
+memory_topic_entries = Table(
+    "memory_topic_entries", metadata,
+    Column("topic_id", String(36), ForeignKey("memory_topics.id", ondelete="CASCADE"), primary_key=True),
+    Column("entry_id", String(36), ForeignKey("memory_entries.id", ondelete="CASCADE"), primary_key=True, index=True),
+    Column("added_at", String(32), nullable=False),
 )
 
 clients = Table(
@@ -205,8 +213,8 @@ library_folders = Table(
 )
 
 # Fixed gateway tool names of the memory and library modules; MCP tools and API endpoints never take them.
-RESERVED_GATEWAY_NAMES = frozenset({"memory_remember", "memory_recall", "memory_update", "library_browse", "library_read", "library_search",
-                                    "skill_list", "skill_read"})
+RESERVED_GATEWAY_NAMES = frozenset({"memory_remember", "memory_recall", "memory_update", "memory_topic", "library_browse", "library_read",
+                                    "library_search", "skill_list", "skill_read"})
 
 _MEMORY_FTS = (
     "CREATE VIRTUAL TABLE memory_fts USING fts5(title_search, search, content='memory_entries', "
@@ -303,8 +311,8 @@ def _migration_12(connection: Connection) -> None:
     connection.exec_driver_sql("UPDATE memory_entries SET updated_by = source_client WHERE updated_by IS NULL")
     connection.exec_driver_sql("DROP TRIGGER memory_au")
     connection.exec_driver_sql(_MEMORY_AU)
-    for table in (memory_history, memory_retrieval, memory_index_state, memory_entities, memory_mentions, memory_relationships):
-        table.create(connection, checkfirst=False)
+    for table in (memory_history, memory_retrieval, memory_index_state):
+        table.create(connection, checkfirst=False)  # P18: the P11 graph tables are no longer made; migration 14 drops old ones
 
 
 def _migration_13(connection: Connection) -> None:
@@ -313,9 +321,25 @@ def _migration_13(connection: Connection) -> None:
         connection.exec_driver_sql("ALTER TABLE library_folders ADD COLUMN included JSON NOT NULL DEFAULT '[]'")
 
 
+def _migration_14(connection: Connection) -> None:
+    # P18: the knowledge-graph layer is gone (derived data; entries, history and entry vectors stay).
+    for name in ("memory_relationships", "memory_mentions", "memory_entities"):
+        connection.exec_driver_sql(f"DROP TABLE IF EXISTS {name}")
+    connection.exec_driver_sql("DELETE FROM memory_index_state WHERE layer = 'graph'")
+    row = connection.execute(select(memory_retrieval.c.config).where(memory_retrieval.c.id == 1)).first()
+    if row is not None and isinstance(row[0], dict):
+        config = {part: value for part, value in row[0].items() if part != "graph"}
+        if isinstance(config.get("ranking"), dict):
+            config["ranking"] = {key: value for key, value in config["ranking"].items()
+                                 if key not in ("graph_weight", "max_depth", "entity_threshold")}
+        connection.execute(memory_retrieval.update().where(memory_retrieval.c.id == 1).values(config=config))
+    for table in (memory_details, memory_topics, memory_topic_entries):
+        table.create(connection, checkfirst=False)
+
+
 MIGRATIONS = ((1, _migration_1), (2, _migration_2), (3, _migration_3), (4, _migration_4), (5, _migration_5),
               (6, _migration_6), (7, _migration_7), (8, _migration_8), (9, _migration_9), (10, _migration_10),
-              (11, _migration_11), (12, _migration_12), (13, _migration_13))
+              (11, _migration_11), (12, _migration_12), (13, _migration_13), (14, _migration_14))
 
 
 class SQLiteStore:
@@ -363,8 +387,8 @@ class SQLiteStore:
                 # Detect a version marker without its expected table/columns.
                 connection.execute(resources.select().limit(0))
                 for table in (mcp_servers, credentials, api_connections, skills, memory_entries, clients, library_folders, tools,
-                              memory_history, memory_retrieval, memory_index_state, memory_entities, memory_mentions,
-                              memory_relationships):
+                              memory_history, memory_retrieval, memory_index_state, memory_details, memory_topics,
+                              memory_topic_entries):
                     connection.execute(table.select().limit(0))
                 connection.exec_driver_sql("SELECT rowid FROM memory_fts LIMIT 0")
             return current

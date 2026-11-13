@@ -1,17 +1,21 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Brain, Check, History, LoaderCircle, PenLine, Pin, PinOff, Plus, RefreshCw, RotateCcw, Save, Search, SlidersHorizontal, Trash2 } from 'lucide-react'
-import { EmptyState, Modal, SearchField } from '../components'
-import { editorLabel, editorName, memoryAPI, memoryKeys, parseTags, placeEntry, sourceLabel, useMemories, useMemoryGraph, useMemoryHistory, useMemoryMutation, type MemoryEntry, type MemoryFilter, type MemoryInput, type MemoryPatch } from '../api/memory'
+import { Brain, Check, History, LoaderCircle, PenLine, Pin, PinOff, Plus, RefreshCw, RotateCcw, Save, Search, SlidersHorizontal, Trash2, X } from 'lucide-react'
+import { EmptyState, IconButton, Modal, SearchField } from '../components'
+import { editorLabel, editorName, memoryAPI, memoryKeys, parseTags, placeEntry, sourceLabel, useMemories, useMemoryFull, useMemoryHistory, useMemoryMutation, type Detail, type MemoryEntry, type MemoryFilter, type MemoryInput, type MemoryPatch, type TopicEntry } from '../api/memory'
 import { displayError } from '../api/mcp'
 import { RetrievalDialog } from './MemoryRetrieval'
+import { TopicsPane } from './MemoryTopics'
 
-type Chip = 'all' | 'pinned' | 'superseded' | 'disabled'
+type Chip = 'all' | 'pinned' | 'unfiled' | 'superseded' | 'disabled'
+type View = 'memories' | 'topics'
+/** P18: one line per detail; the condition follows in small text. */
+const detailText = (detail: Detail) => detail.kind === 'version' ? `${detail.subject} ${detail.version}` : detail.kind === 'number' ? `${detail.name} = ${detail.value}${detail.unit ? ` ${detail.unit}` : ''}` : detail.value
 type Form = { title: string; scope: string; approach: string; outcome: string; tags: string; verified: boolean }
 const NEW = 'new'
 const empty: Form = { title: '', scope: '', approach: '', outcome: '', tags: '', verified: false }
 // P11: "Disabled" is the P5 suppressed flag (Enabled off = Agents never get the entry); "Superseded" lists entries replaced by newer ones.
-const chips: Array<[Chip, string, MemoryFilter, string]> = [['all', 'All', {}, 'All memories'], ['pinned', 'Pinned', {}, 'Pinned memories'], ['superseded', 'Superseded', { superseded: true }, 'Superseded memories'], ['disabled', 'Disabled', { suppressed: true }, 'Disabled memories']]
+const chips: Array<[Chip, string, MemoryFilter, string]> = [['all', 'All', {}, 'All memories'], ['pinned', 'Pinned', {}, 'Pinned memories'], ['unfiled', 'Unfiled', { unfiled: true }, 'Memories in no topic'], ['superseded', 'Superseded', { superseded: true }, 'Superseded memories'], ['disabled', 'Disabled', { suppressed: true }, 'Disabled memories']]
 const toForm = (entry: MemoryEntry): Form => ({ title: entry.title, scope: entry.scope, approach: entry.approach, outcome: entry.outcome, tags: entry.tags.join(', '), verified: entry.verified })
 const toInput = (form: Form): MemoryInput => ({ title: form.title.trim(), approach: form.approach.trim(), outcome: form.outcome.trim(), scope: form.scope.trim(), tags: parseTags(form.tags), verified: form.verified })
 // PATCH carries only the fields whose normalised value differs from the saved entry.
@@ -47,6 +51,8 @@ export default function MemoryPage() {
   const [showHistory, setShowHistory] = useState(false)
   const [retrieving, setRetrieving] = useState(false)
   const [notice, setNotice] = useState('')
+  const [view, setView] = useState<View>('memories')
+  const [topicId, setTopicId] = useState<string>()
   // Typed filters are debounced into one list request; the chips apply at once and the pinned chip filters the loaded page.
   useEffect(() => {
     const timer = setTimeout(() => setTyped({ ...(search.trim() ? { q: search.trim() } : {}), ...(scope.trim() ? { scope: scope.trim() } : {}) }), 300)
@@ -61,8 +67,8 @@ export default function MemoryPage() {
   const key = selectedId === NEW ? NEW : selected?.id
   const form = key ? drafts[key] ?? (selected ? toForm(selected) : empty) : undefined
   const id = selected?.id ?? ''
-  const graph = useMemoryGraph(id)
-  const entities = graph.data?.id === id ? graph.data.entities : [], relationships = graph.data?.id === id ? graph.data.relationships : []
+  const full = useMemoryFull(id)
+  const topics = full.data?.id === id ? full.data.topics : []
   const supersededBy = selected?.superseded_by ? client.getQueriesData<MemoryEntry[]>({ queryKey: memoryKeys.lists }).flatMap(([, list]) => list ?? []).find(entry => entry.id === selected.superseded_by)?.title ?? selected.superseded_by : '—'
   const create = useMutation({ mutationKey: ['memory-add'], mutationFn: (input: MemoryInput) => memoryAPI.add(input), networkMode: 'always', retry: false,
     onSuccess: async entry => { placeEntry(client, entry.id, entry); clearDraft(NEW); setSelectedId(entry.id); setNotice('Memory saved.'); await client.invalidateQueries({ queryKey: memoryKeys.all }) } })
@@ -96,14 +102,24 @@ export default function MemoryPage() {
       setNotice('suppressed' in patch ? patch.suppressed ? 'Disabled; see the "Disabled" filter.' : 'Enabled.' : 'superseded' in patch ? 'Restored.' : entry?.pinned ? 'Pinned.' : 'Unpinned.')
     } catch { /* fixed text rendered below */ }
   }
+  async function dropDetail(index: number) {
+    if (!selected || busy) return
+    try { await update.mutateAsync({ expected_version: selected.version, details: selected.details.filter((_, at) => at !== index) }); setNotice('Detail removed.') } catch { /* fixed text rendered below */ }
+  }
+  function openEntry(entry: TopicEntry) {
+    setSearch(''); setScope(''); setChip(entry.suppressed ? 'disabled' : entry.superseded ? 'superseded' : 'all'); setView('memories'); select(entry.id)
+  }
+  function openTopic(next: string) { setTopicId(next); setView('topics') }
+  const tabs = <div className="filter-tabs memory-views" role="group" aria-label="Memory views">{(['memories', 'topics'] as View[]).map(value => <button key={value} type="button" className={view === value ? 'active' : ''} aria-pressed={view === value} onClick={() => setView(value)}>{value === 'memories' ? 'Memories' : 'Topics'}</button>)}</div>
   async function remove() {
     if (!selected) return
     try { await removal.mutateAsync(selected.version); clearDraft(selected.id); setDeleting(false); select(undefined); setNotice('Memory deleted.') } catch { /* confirmation stays open on failure */ }
   }
   return <section className="page collection-page" aria-labelledby="memory-title">
     <div className="page-heading"><div><h1 id="memory-title">Memory</h1><p>Keep what matters, and adjust it any time.</p></div><div className="heading-actions"><button type="button" className="button" onClick={() => setRetrieving(true)}><SlidersHorizontal size={15} />Retrieval</button><button type="button" className="button primary" onClick={() => select(NEW)}><Plus size={16} />New memory</button></div></div>
-    <div className="split-view memory-view">
+    {view === 'topics' ? <TopicsPane tabs={tabs} selectedId={topicId} onSelect={setTopicId} onOpenEntry={openEntry} /> : <div className="split-view memory-view">
       <aside className="collection-list" aria-label="Memory list">
+        {tabs}
         <div className="list-search"><SearchField value={search} onChange={setSearch} placeholder="Search memories…" label="Search memories" /><input className="scope-filter" list="memory-scopes" aria-label="Scope filter" placeholder="Filter by scope" value={scope} onChange={event => setScope(event.target.value)} autoComplete="off" /><datalist id="memory-scopes">{scopes.map(item => <option key={item} value={item} />)}</datalist></div>
         <div className="memory-filters filter-tabs">{chips.map(([value, label]) => <button key={value} type="button" className={chip === value ? 'active' : ''} aria-pressed={chip === value} onClick={() => setChip(value)}>{label}</button>)}</div>
         <div className="list-section-heading"><span>{chipTitle}</span><span>{query.isSuccess ? shown.length : '—'}</span></div>
@@ -138,10 +154,10 @@ export default function MemoryPage() {
           {selected.superseded && <><div><span>Superseded by</span><strong>{supersededBy}</strong></div><div><span>Reason</span><strong>{selected.superseded_reason || '—'}</strong></div></>}
           <div><span>Source client</span><strong>{sourceLabel(selected)}</strong></div><div><span>Updated</span><strong>{new Date(selected.updated_at).toLocaleString()} by {editorLabel(selected)}</strong></div><div><span>Uses</span><strong>{selected.use_count}</strong></div>
         </div>}
-        {selected && entities.length > 0 && <section className="mcp-tools" aria-labelledby="memory-entities"><div className="tools-heading"><h3 id="memory-entities">Entities</h3><span>{entities.length}</span></div><ul className="memory-graph">{entities.map(entity => <li key={entity.id}><strong>{entity.name}</strong><small>{[entity.type, ...entity.aliases].join(' · ')}</small></li>)}</ul></section>}
-        {selected && relationships.length > 0 && <section className="mcp-tools" aria-labelledby="memory-relationships"><div className="tools-heading"><h3 id="memory-relationships">Relationships</h3><span>{relationships.length}</span></div><ul className="memory-graph">{relationships.map((item, index) => <li key={index}><strong>{item.source}</strong><small>{item.type}</small><strong>{item.target}</strong></li>)}</ul></section>}
+        {selected && selected.details.length > 0 && <section className="mcp-tools" aria-labelledby="memory-details"><div className="tools-heading"><h3 id="memory-details">Details</h3><span>{selected.details.length}</span></div><ul className="memory-graph">{selected.details.map((detail, index) => <li key={index}><strong>{detailText(detail)}</strong><small>{[detail.kind, detail.condition].filter(Boolean).join(' · ')}</small><IconButton label={`Remove detail ${detailText(detail)}`} disabled={busy} onClick={() => { void dropDetail(index) }}><X size={14} /></IconButton></li>)}</ul></section>}
+        {selected && topics.length > 0 && <section className="mcp-tools" aria-labelledby="memory-topics"><div className="tools-heading"><h3 id="memory-topics">Topics</h3><span>{topics.length}</span></div><ul className="memory-graph">{topics.map(item => <li key={item.id}><button type="button" className="link-button" onClick={() => openTopic(item.id)}>{item.title}</button></li>)}</ul></section>}
       </> : <EmptyState title="Select a memory" icon={Brain} />}{notice && <p role="status" className="mcp-notice">{notice}</p>}</article>
-    </div>
+    </div>}
     <Modal open={deleting} onOpenChange={setDeleting} title="Delete this memory?" description={`"${selected?.title ?? ''}" will be deleted. This cannot be undone.`}>{removal.isError && <p role="alert" className="field-error">{displayError(removal.error)}</p>}<div className="dialog-actions"><button type="button" className="button" onClick={() => setDeleting(false)}>Cancel</button><button type="button" className="button danger" disabled={busy} onClick={() => { void remove() }}>{removal.isPending ? <LoaderCircle size={15} className="spin" /> : <Trash2 size={15} />}Confirm delete</button></div></Modal>
     <Modal open={showHistory} onOpenChange={setShowHistory} title="History" description={selected?.title ?? ''} className="mcp-dialog">{showHistory && selected && <HistoryList id={selected.id} />}</Modal>
     <RetrievalDialog open={retrieving} onOpenChange={setRetrieving} />

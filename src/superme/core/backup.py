@@ -24,7 +24,7 @@ COUNTED = (("MCP servers", "SELECT COUNT(*) FROM resources WHERE type = 'mcp'"),
            ("skills", "SELECT COUNT(*) FROM resources WHERE type = 'skill'"),
            ("tools", "SELECT COUNT(*) FROM resources WHERE type = 'tool'"),
            ("memories", "SELECT COUNT(*) FROM memory_entries"),
-           ("memory entities", "SELECT COUNT(*) FROM memory_entities"),
+           ("memory topics", "SELECT COUNT(*) FROM memory_topics"),
            ("library folders", "SELECT COUNT(*) FROM library_folders"),
            ("credential references", "SELECT COUNT(*) FROM credentials"))
 

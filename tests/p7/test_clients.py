@@ -106,7 +106,7 @@ async def test_restart_restores_clients_and_generic_resources_exclude_them(app_f
     with TestClient(app_factory(data_dir), base_url='http://localhost') as active:
         # P9: presence lives in memory, so after a restart every client is offline until it makes a request
         assert clients(active) == {name: {**item, 'online': False} for name, item in before.items()}
-        assert active.get('/ready').json()['schema_version'] == 13
+        assert active.get('/ready').json()['schema_version'] == 14
         async with agent(active, 'RESTART_SENTINEL_B') as gateway:
             assert await gateway.list_tools() == []
         async with agent(active, 'RESTART_SENTINEL_A') as gateway:
@@ -116,4 +116,4 @@ async def test_restart_restores_clients_and_generic_resources_exclude_them(app_f
         assert after['RESTART_SENTINEL_B']['enabled'] is False and after['RESTART_SENTINEL_B']['first_seen'] == before['RESTART_SENTINEL_B']['first_seen']
         assert 'RESTART_SENTINEL' not in active.get('/api/v1/resources').text
     with sqlite3.connect(data_dir / 'state/superme.sqlite') as db:
-        assert db.execute('PRAGMA user_version').fetchone() == (13,) and db.execute('PRAGMA integrity_check').fetchone() == ('ok',)
+        assert db.execute('PRAGMA user_version').fetchone() == (14,) and db.execute('PRAGMA integrity_check').fetchone() == ('ok',)

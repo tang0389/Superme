@@ -14,7 +14,7 @@ from superme.core import backup as backup_module, library as library_module, onb
 from superme.core.errors import HubError
 
 from .models import (APICreate, APIPatch, APITest, CredentialCreate, CredentialPatch, MCPCreate, MCPEnabled,
-                     ClientEnabled, LibraryFolderCreate, LibraryFolderPatch, LibraryHidden, MCPImport, MCPPatch, MCPTools, MCPVersion, MemoryCreate, MemoryPatch, ExplainRequest, GraphConfig, RankingConfig, SemanticConfig,
+                     ClientEnabled, LibraryFolderCreate, LibraryFolderPatch, LibraryHidden, MCPImport, MCPPatch, MCPTools, MCPVersion, MemoryCreate, MemoryPatch, ExplainRequest, RankingConfig, SemanticConfig, TopicCreate, TopicPatch,
                      QueryVersion, ResourceCreate, ResourcePatch, SkillCreate, ToolCreate, ToolFile)
 
 
@@ -317,9 +317,10 @@ def ready_memory(request: Request):
 async def list_memory(request: Request, q: Annotated[str | None, Query(max_length=200)] = None,
                       scope: Annotated[str | None, Query(max_length=200)] = None,
                       tag: Annotated[str | None, Query(max_length=32)] = None,
-                      suppressed: bool = False, superseded: bool = False, limit: Annotated[int, Query(ge=1, le=200)] = 50):
+                      suppressed: bool = False, superseded: bool = False, unfiled: bool = False,
+                      limit: Annotated[int, Query(ge=1, le=200)] = 50):
     items = await run_in_threadpool(ready_memory(request).list, query=q, scope=scope, tag=tag, suppressed=suppressed,
-                                    superseded=superseded, limit=limit)
+                                    superseded=superseded, unfiled=unfiled, limit=limit)
     return {"items": items}
 
 
@@ -332,9 +333,7 @@ async def create_memory(request: Request, payload: MemoryCreate):
 
 @router.get("/api/v1/memory/entries/{id}")
 async def get_memory(request: Request, id: str):
-    entry = await run_in_threadpool(ready_memory(request).get, id)
-    entry.update(await run_in_threadpool(request.app.state.retrieval.entry_graph, entry["id"]))
-    return entry
+    return await run_in_threadpool(ready_memory(request).get, id)
 
 
 @router.get("/api/v1/memory/entries/{id}/history")
@@ -357,6 +356,38 @@ async def delete_memory(request: Request, id: str, expected_version: Annotated[Q
     return Response(status_code=204)
 
 
+def ready_topics(request: Request):
+    ready_runtime(request)
+    return request.app.state.retrieval.topics
+
+
+@router.get("/api/v1/memory/topics")
+async def list_topics(request: Request):
+    return await run_in_threadpool(ready_topics(request).list)
+
+
+@router.post("/api/v1/memory/topics", status_code=201)
+async def create_topic(request: Request, payload: TopicCreate):
+    return await run_in_threadpool(ready_topics(request).create, payload.model_dump())
+
+
+@router.get("/api/v1/memory/topics/{id}")
+async def get_topic(request: Request, id: str):
+    return await run_in_threadpool(ready_topics(request).get, id)
+
+
+@router.patch("/api/v1/memory/topics/{id}")
+async def patch_topic(request: Request, id: str, payload: TopicPatch):
+    changes = payload.model_dump(exclude_unset=True, exclude={"expected_version"})
+    return await run_in_threadpool(ready_topics(request).update, id, payload.expected_version, changes)
+
+
+@router.delete("/api/v1/memory/topics/{id}", status_code=204)
+async def delete_topic(request: Request, id: str, expected_version: Annotated[QueryVersion, Query()]):
+    await run_in_threadpool(ready_topics(request).delete, id, expected_version)
+    return Response(status_code=204)
+
+
 def ready_retrieval(request: Request):
     ready_runtime(request)
     return request.app.state.retrieval
@@ -372,14 +403,15 @@ async def put_semantic(request: Request, payload: SemanticConfig):
     return await ready_retrieval(request).set_semantic(payload.model_dump())
 
 
-@router.put("/api/v1/memory/retrieval/graph")
-async def put_graph(request: Request, payload: GraphConfig):
-    return await ready_retrieval(request).set_graph(payload.model_dump())
-
-
 @router.put("/api/v1/memory/retrieval/ranking")
 async def put_ranking(request: Request, payload: RankingConfig):
     return await run_in_threadpool(ready_retrieval(request).set_ranking, payload.model_dump())
+
+
+@router.put("/api/v1/memory/retrieval/{layer}")
+async def put_unknown_layer(request: Request, layer: str):
+    """P18: the knowledge-graph layer is gone; any other layer name is not found (not 405)."""
+    raise HubError("not_found", "Resource not found.", 404)
 
 
 @router.post("/api/v1/memory/retrieval/explain")

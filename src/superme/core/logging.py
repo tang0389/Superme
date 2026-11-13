@@ -33,7 +33,8 @@ _ROUTES = {
     "/api/v1/skills", "/api/v1/skills/{id}", "/api/v1/skills/{id}/content",
     "/api/v1/skills/{id}/reimport", "/api/v1/skills/{id}/enabled",
     "/api/v1/memory/entries", "/api/v1/memory/entries/{id}", "/api/v1/memory/entries/{id}/history",
-    "/api/v1/memory/retrieval", "/api/v1/memory/retrieval/semantic", "/api/v1/memory/retrieval/graph",
+    "/api/v1/memory/topics", "/api/v1/memory/topics/{id}",
+    "/api/v1/memory/retrieval", "/api/v1/memory/retrieval/semantic",
     "/api/v1/memory/retrieval/ranking", "/api/v1/memory/retrieval/explain", "/api/v1/memory/retrieval/{layer}",
     "/api/v1/memory/retrieval/{layer}/reindex",
     "/api/v1/clients", "/api/v1/clients/{name:path}", "/api/v1/clients/{name:path}/enabled",
@@ -93,7 +94,7 @@ def _safe_fields(fields: dict) -> dict:
         if isinstance(value, str) and 0 < len(value) <= maximum and value.isprintable():
             result[key] = value
     layer = fields.get("layer")  # P11 memory_index
-    if layer in ("semantic", "graph", "entities"):
+    if layer == "semantic":
         result["layer"] = layer
     count = fields.get("count")
     if type(count) is int and count >= 0:

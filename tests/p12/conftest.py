@@ -8,10 +8,10 @@ import json
 import math
 import re
 
-from p11.conftest import (BODY, HEADER, MEMORY, OA_URL, OPENAI, PARAPHRASE, QDRANT, Agent, connect, create, data_dir, entities,  # noqa: F401
+from p11.conftest import (BODY, HEADER, MEMORY, OA_URL, OPENAI, PARAPHRASE, QDRANT, Agent, connect, create, data_dir,  # noqa: F401
                           explain, fake, get, inside, listed, ok, patch, retrieval, sandbox, settle, start, turn_on, vector)
 
-LANES = ('keyword', 'semantic', 'graph')
+LANES = ('keyword', 'semantic')  # P18: the graph lane is gone
 
 def heads(agent, **arguments):
     """memory_recall -> {id: matched}; every header is the P11 header plus `matched` (§4) and carries no body text."""
@@ -21,7 +21,7 @@ def heads(agent, **arguments):
     return {head['id']: head['matched'] for head in value['entries']}
 
 def lanes(active, question):
-    """POST .../retrieval/explain -> {id: the lanes that ranked it, in keyword / semantic / graph order}."""
+    """POST .../retrieval/explain -> {id: the lanes that ranked it, in keyword / semantic order}."""
     return {key: [lane for lane in LANES if item[lane] is not None] for key, item in explain(active, query=question)[3].items()}
 
 def candidates(result):
@@ -44,9 +44,8 @@ def cosine(one, two, size=256):
     first, second = vector(text(one), size), vector(text(two), size)
     return sum(a * b for a, b in zip(first, second)) / math.sqrt(sum(a * a for a in first) * sum(b * b for b in second))
 
-def both_layers(active):
-    """Semantic search (OpenAI embeddings) and Knowledge graph (OpenAI chat) on one tested connection; -> its resource id."""
+def semantic_layer(active):
+    """Semantic search (OpenAI embeddings) on one tested connection (P18: the Knowledge graph layer is gone); -> its resource id."""
     oa = connect(active, 'openai', OA_URL, OPENAI)
     turn_on(active, 'semantic', (oa, 'embeddings'))
-    turn_on(active, 'graph', (oa, 'chat'))
     return oa

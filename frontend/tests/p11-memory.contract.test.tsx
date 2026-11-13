@@ -10,7 +10,7 @@ import { failure, reply } from './p2a-mcp-fixture'
 const root = '/backend/api/v1/memory'
 const SENTINEL = 'server-text-7f3e'
 const stamp = '2026-11-06T09:00:00+00:00'
-const ranking = { keyword_weight: 1.0, semantic_weight: 0.6, graph_weight: 0.3, min_similarity: 0.35, max_depth: 2, entity_threshold: 0.75, duplicate_threshold: 0.85,
+const ranking = { keyword_weight: 1.0, semantic_weight: 0.6, min_similarity: 0.35, duplicate_threshold: 0.85,  // P18: no graph fields
   recency_weight: 0.3, half_life_days: 90, top_k: 5 }
 const CF = '4b1d6c0e-0000-4000-8000-0000000000c1'
 const endpoints = [
@@ -18,10 +18,9 @@ const endpoints = [
   { resource_id: CF, connection: 'Cloudflare', endpoint: 'bge', capability: 'rerank', label: 'Cloudflare · bge' },
   { resource_id: CF, connection: 'Cloudflare', endpoint: 'llama', capability: 'generate', label: 'Cloudflare · llama' }]
 type Layer = Record<string, unknown> & { enabled: boolean }
-function retrievalDto(overrides: { endpoints?: unknown[]; semantic?: Partial<Layer>; graph?: Partial<Layer>; version?: number } = {}) {
+function retrievalDto(overrides: { endpoints?: unknown[]; semantic?: Partial<Layer>; version?: number } = {}) {
   return { version: overrides.version ?? 1, endpoints: overrides.endpoints ?? [], keyword: { enabled: true },
     semantic: { enabled: false, embedding: null, rerank: null, dimension: null, indexed: 0, pending: 0, failed: 0, last_error: null, ...overrides.semantic },
-    graph: { enabled: false, model: null, query_keywords: false, indexed: 0, pending: 0, failed: 0, entities: 0, relationships: 0, last_error: null, ...overrides.graph },
     ranking: { ...ranking } }
 }
 type Entry = Record<string, unknown> & { id: string; title: string; version: number; superseded: boolean; suppressed: boolean }
@@ -53,7 +52,7 @@ function mockBackend(initial: { entries?: Entry[]; retrieval?: ReturnType<typeof
     const found = path.match(/^\/backend\/api\/v1\/memory\/entries\/([^/]+)(\/history)?$/)
     const item = state.entries.find((candidate) => candidate.id === found?.[1])
     if (method === 'GET' && item && found?.[2]) return reply({ items: (item.history as unknown[]) ?? [] })
-    if (method === 'GET' && item) return reply({ entities: [], relationships: [], ...item })
+    if (method === 'GET' && item) return reply({ topics: [], ...item })
     state.writes.push({ method, path, body: method === 'DELETE' ? query : body })
     const version = Number(method === 'DELETE' ? query.expected_version : body?.expected_version)
     if (state.refuse) { const code = state.refuse; state.refuse = null; return failure(code === 'memory_endpoint_failed' ? 502 : 422, code, `refused ${SENTINEL}`) }
@@ -63,7 +62,7 @@ function mockBackend(initial: { entries?: Entry[]; retrieval?: ReturnType<typeof
       state.entries = state.entries.map((candidate) => candidate.id === item.id ? next : candidate)
       return reply(next)
     }
-    const layer = path.match(/^\/backend\/api\/v1\/memory\/retrieval\/(semantic|graph|ranking)(\/reindex)?$/)
+    const layer = path.match(/^\/backend\/api\/v1\/memory\/retrieval\/(semantic|ranking)(\/reindex)?$/)
     if (!layer || version !== state.retrieval.version) { state.violations.push(`${method} ${path}`); return failure(409, 'version_conflict', `refused ${SENTINEL}`) }
     const next = structuredClone(state.retrieval)
     next.version += 1
@@ -71,7 +70,6 @@ function mockBackend(initial: { entries?: Entry[]; retrieval?: ReturnType<typeof
     if (layer[1] === 'ranking' && method === 'PUT') next.ranking = Object.fromEntries(Object.keys(ranking).map((key) => [key, body![key]])) as typeof ranking
     else if (layer[2] && method === 'POST') Object.assign(next[layer[1] as 'semantic'], { pending: 3, indexed: 0 })
     else if (layer[1] === 'semantic' && method === 'PUT') Object.assign(next.semantic, { enabled: true, embedding: pick(body!.embedding), rerank: pick(body!.rerank), dimension: 1024, pending: 3 })
-    else if (layer[1] === 'graph' && method === 'PUT') Object.assign(next.graph, { enabled: true, model: pick(body!.model), query_keywords: Boolean(body!.query_keywords), pending: 3 })
     else { state.violations.push(`${method} ${path}`); return failure(405, 'method_not_allowed', `refused ${SENTINEL}`) }
     state.retrieval = next
     return reply(next)
@@ -96,9 +94,9 @@ describe('P11 Retrieval window and Memory page with a strict /api/v1/memory fixt
     expect(keyword.getByText('Always on')).toBeVisible()  // always on: shown as such, with nothing to switch off
     expect(dialog.queryByRole('switch', { name: /Keyword search/ })).not.toBeInTheDocument()
     expect(dialog.getByText('Search by meaning.')).toBeVisible()
-    expect(dialog.getByText('Entities and relationships, extracted by an LLM.')).toBeVisible()
+    expect(dialog.queryByRole('switch', { name: /Knowledge graph/ })).not.toBeInTheDocument()  // P18: the graph layer is gone
     expect(await dialog.findByText('Register an API first.')).toBeVisible()
-    for (const name of [/Semantic search/, /Knowledge graph/]) {
+    for (const name of [/Semantic search/]) {
       expect(toggle(dialog, name)).toHaveAttribute('aria-checked', 'false')
       expect(toggle(dialog, name)).toBeDisabled()  // no endpoint to choose: the layer cannot turn on
     }
@@ -132,12 +130,12 @@ describe('P11 Retrieval window and Memory page with a strict /api/v1/memory fixt
     expect(state.violations).toEqual([])
   })
 
-  it('edits Ranking and sends all ten fields with the version', async () => {
+  it('edits Ranking and sends all seven fields with the version', async () => {
     const state = mockBackend()
     const actor = user()
     render(<App />)
     const dialog = await openRetrieval(actor)
-    for (const label of ['Keyword weight', 'Semantic weight', 'Graph weight', 'Max depth', 'Entity match threshold', 'Duplicate threshold', 'Min similarity', 'Recency weight', 'Half-life', 'Top K']) {
+    for (const label of ['Keyword weight', 'Semantic weight', 'Duplicate threshold', 'Min similarity', 'Recency weight', 'Half-life', 'Top K']) {
       expect(dialog.getByRole('spinbutton', { name: new RegExp(`^${label}`) })).toBeVisible()
     }
     const topK = dialog.getByRole('spinbutton', { name: /^Top K/ })
@@ -150,14 +148,14 @@ describe('P11 Retrieval window and Memory page with a strict /api/v1/memory fixt
     expect(state.violations).toEqual([])
   })
 
-  it('marks Superseded and Disabled entries with the last changer, filters by them, restores one, and shows History and Entities', async () => {
+  it('marks Superseded and Disabled entries with the last changer, filters by them, restores one, and shows History and Details', async () => {
     const kept = entry({ id: '1a', title: 'Open Qdrant from one process', verified: true, pinned: true, version: 2 })
     const old = entry({ id: '2b', title: 'Delete the Qdrant lock file', superseded: true, superseded_reason: 'Merged', superseded_by: '1a', updated_by: 'claude-code', version: 3,
       history: [{ version: 2, changed_by: 'codex', changed_at: stamp, entry: { title: 'Remove the stale lock', approach: 'rm .lock', outcome: '', scope: 'superme', tags: [],
         verified: false, pinned: false, suppressed: false, superseded: false, superseded_reason: '', superseded_by: null } }],
-      entities: [{ id: 'e1', name: 'Quillmesh', type: 'library', aliases: ['quillmesh-py'] }], relationships: [] })
+      details: [{ kind: 'identifier', value: 'Quillmesh' }] })  // P18: details replace the extracted entities
     const off = entry({ id: '3c', title: 'Old proxy settings', suppressed: true, updated_by: 'user' })
-    const state = mockBackend({ entries: [kept, old, off], retrieval: retrievalDto({ endpoints, graph: { enabled: true, model: { resource_id: CF, endpoint: 'llama', label: 'Cloudflare · llama' } } }) })
+    const state = mockBackend({ entries: [kept, old, off], retrieval: retrievalDto({ endpoints }) })
     const actor = user()
     render(<App />)
     const list = within(await screen.findByRole('complementary', { name: 'Memory list' }))

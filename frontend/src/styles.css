@@ -554,3 +554,9 @@ button.row-disclosure:hover, button.row-disclosure:focus-visible { color: var(--
 .client-activity code { overflow-wrap: anywhere; }
 .client-activity .activity-error, .client-activity .activity-refused { color: var(--danger); }
 .resource-icon-open { flex: none; padding: 0; border: 0; background: transparent; cursor: pointer; }
+
+/* P18: topic links and the Memories / Topics switch */
+.link-button { padding: 0; border: 0; background: none; color: var(--accent-text); font: inherit; text-align: left; cursor: pointer; }
+.link-button:hover { text-decoration: underline; }
+.memory-views { margin-bottom: 8px; }
+.memory-graph li .icon-button { margin-left: auto; }

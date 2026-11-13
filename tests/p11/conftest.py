@@ -28,10 +28,11 @@ BODY = 'P11_MEMORY_BODY_SENTINEL_c41d'  # only inside approach / outcome text
 UPSTREAM = 'UPSTREAM_BODY_SENTINEL_P11'
 HEADER = {'id', 'title', 'scope', 'verified', 'tags', 'pinned', 'superseded', 'updated_at', 'version', 'source_client', 'updated_by'}  # addendum: provenance
 FIELDS = {'id', 'title', 'approach', 'outcome', 'scope', 'verified', 'tags', 'source_client', 'pinned', 'suppressed', 'content_hash', 'version',
-          'created_at', 'updated_at', 'superseded', 'superseded_reason', 'superseded_by', 'updated_by', 'use_count', 'last_used_at'}
-SNAPSHOT = {'title', 'approach', 'outcome', 'scope', 'tags', 'verified', 'pinned', 'suppressed', 'superseded', 'superseded_reason', 'superseded_by'}
-RANKING = {'keyword_weight': 1.0, 'semantic_weight': 0.6, 'graph_weight': 0.3, 'min_similarity': 0.1, 'max_depth': 2, 'entity_threshold': 0.75,
-           'duplicate_threshold': 0.57, 'recency_weight': 0.3, 'half_life_days': 90, 'top_k': 5}
+          'created_at', 'updated_at', 'superseded', 'superseded_reason', 'superseded_by', 'updated_by', 'use_count', 'last_used_at', 'details'}  # P18: details
+SNAPSHOT = {'title', 'approach', 'outcome', 'scope', 'tags', 'verified', 'pinned', 'suppressed', 'superseded', 'superseded_reason', 'superseded_by',
+            'details'}  # P18: history snapshots keep the details
+RANKING = {'keyword_weight': 1.0, 'semantic_weight': 0.6, 'min_similarity': 0.1, 'duplicate_threshold': 0.57, 'recency_weight': 0.3,
+           'half_life_days': 90, 'top_k': 5}  # P18: graph_weight, max_depth and entity_threshold went with the graph layer
 
 def endpoint(name, path, capability, sample):
     return {'name': name, 'method': 'POST', 'path': path, 'description': '', 'capability': capability, 'input_schema': None, 'sample': sample, 'enabled': True}
@@ -45,7 +46,7 @@ OPENAI = [endpoint('embeddings', '/embeddings', 'embed', {'model': 'fixture-embe
           endpoint('chat', '/chat/completions', 'generate', {'model': 'fixture-chat', 'messages': [{'role': 'user', 'content': 'hi'}], 'temperature': 0})]
 ODD = [endpoint('unreadable', '/odd', 'embed', {'input': 'hello', 'messages': [{'role': 'user', 'content': 'hi'}]}),  # answers an unknown shape
        endpoint('no_text', '/odd', 'generate', {'prompt': 'hello'})]  # sample has neither text / input nor messages
-CF_PATH = {'semantic': 'qwen3-embedding-0.6b', 'graph': 'llama-3.1-8b-instruct'}
+CF_PATH = {'semantic': 'qwen3-embedding-0.6b'}
 
 # Fixed concept vocabulary: a paraphrase sharing no keyword with an entry but the same concepts lands next to it (cosine 0.99);
 # 256 / 384 dimensions keep the hashed traces of unrelated texts apart (off-topic cosine <= 0.03).
@@ -185,9 +186,8 @@ def connect(active, name, base_url, endpoints):
 
 def retrieval(active):
     value = ok(active.get(RETRIEVAL))
-    assert set(value) == {'version', 'endpoints', 'keyword', 'semantic', 'graph', 'ranking'} and value['keyword'] == {'enabled': True}, value
+    assert set(value) == {'version', 'endpoints', 'keyword', 'semantic', 'ranking'} and value['keyword'] == {'enabled': True}, value  # P18: no graph
     assert {'enabled', 'embedding', 'rerank', 'dimension', 'indexed', 'pending', 'failed', 'last_error'} <= set(value['semantic'])
-    assert {'enabled', 'model', 'query_keywords', 'indexed', 'pending', 'failed', 'entities', 'relationships', 'last_error'} <= set(value['graph'])
     assert BODY not in json.dumps(value, ensure_ascii=False)
     return value
 
@@ -196,19 +196,19 @@ def explain(active, **body):
     value = ok(active.post(f'{RETRIEVAL}/explain', json=body))
     assert set(value) == {'semantic', 'rerank', 'items'}, value
     for item in value['items']:
-        assert set(item) == {'id', 'title', 'scope', 'final', 'fused', 'recency', 'keyword', 'semantic', 'graph', 'rerank'}, item
+        assert set(item) == {'id', 'title', 'scope', 'final', 'fused', 'recency', 'keyword', 'semantic', 'rerank'}, item  # P18: no graph
     return value['semantic'], value['rerank'], [item['id'] for item in value['items']], {item['id']: item for item in value['items']}
 
-def put_layer(active, layer, model, rerank=None, query_keywords=False):
-    """Raw PUT .../retrieval/{layer}; model and rerank are (resource_id, endpoint) pairs."""
+def put_layer(active, layer, model, rerank=None):
+    """Raw PUT .../retrieval/{layer}; model and rerank are (resource_id, endpoint) pairs (P18: semantic is the only layer)."""
     pick = lambda pair: None if pair is None else {'resource_id': pair[0], 'endpoint': pair[1]}
-    body = {'embedding': pick(model), 'rerank': pick(rerank)} if layer == 'semantic' else {'model': pick(model), 'query_keywords': query_keywords}
+    body = {'embedding': pick(model), 'rerank': pick(rerank)}
     return active.put(f'{RETRIEVAL}/{layer}', json={'expected_version': retrieval(active)['version'], **body})
 
 def turn_on(active, layer, model, **extra):
     before = retrieval(active)
     value = ok(put_layer(active, layer, model, **extra))
-    chosen = value[layer]['embedding' if layer == 'semantic' else 'model']
+    chosen = value[layer]['embedding']
     assert value['version'] == before['version'] + 1 and value[layer]['enabled'] is True, value
     assert (chosen['resource_id'], chosen['endpoint']) == model, value
     return value
@@ -232,7 +232,7 @@ def settle(active, timeout=30.0, **counts):
     deadline = time.monotonic() + timeout
     while True:
         value = retrieval(active)
-        if all(value[layer]['pending'] == 0 for layer in ('semantic', 'graph') if value[layer]['enabled']) and all(
+        if all(value[layer]['pending'] == 0 for layer in ('semantic',) if value[layer]['enabled']) and all(
                 value[layer]['indexed'] + value[layer]['failed'] == count for layer, count in counts.items()):
             return value
         assert time.monotonic() < deadline, value
@@ -251,7 +251,7 @@ def create(active, **fields):
     return entry(ok(active.post(MEMORY, json={'scope': 'p11', **fields}), 201))
 
 def get(active, item):
-    return entry(ok(active.get(f'{MEMORY}/{ident(item)}')), ('entities', 'relationships'))
+    return entry(ok(active.get(f'{MEMORY}/{ident(item)}')), ('topics',))  # P18: topics instead of entities / relationships
 
 def patch(active, item, **changes):
     value = entry(ok(active.patch(f"{MEMORY}/{item['id']}", json={'expected_version': item['version'], **changes})))
@@ -266,9 +266,6 @@ def history(active, item):
     for value in items:
         assert set(value) == {'version', 'changed_by', 'changed_at', 'entry'} and set(value['entry']) == SNAPSHOT, value
     return items
-
-def entities(value):
-    return {item['name']: item for item in value['entities']}
 
 class Agent:
     """One MCP session on POST /mcp whose clientInfo.name is `name` (initialize, initialized, then requests); SSE or JSON bodies."""

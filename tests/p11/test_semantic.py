@@ -14,13 +14,13 @@ from .conftest import (APIS, BODY, CF_PATH, CF_URL, CLOUDFLARE, MEMORY, OA_URL, 
 
 DEPLOY = {'title': 'Deploy FastAPI behind nginx', 'approach': f'uvicorn behind an nginx server {BODY}', 'scope': 'superme'}
 
-@pytest.mark.parametrize('layer', ['semantic', 'graph'])
+@pytest.mark.parametrize('layer', ['semantic'])  # P18: the graph layer is gone
 def test_a_layer_turns_on_only_with_a_tested_endpoint_it_can_read(start, fake, layer):
-    model = 'qwen3' if layer == 'semantic' else 'llama'
+    model = 'qwen3'
     with start() as active:
         fresh = retrieval(active)
-        assert fresh['endpoints'] == [] and fresh['ranking'] == RANKING and not fresh['semantic']['enabled'] and not fresh['graph']['enabled']
-        assert fresh['semantic']['embedding'] is None and fresh['graph']['model'] is None
+        assert fresh['endpoints'] == [] and fresh['ranking'] == RANKING and not fresh['semantic']['enabled']
+        assert fresh['semantic']['embedding'] is None
         error(reindex(active, layer), 422, 'memory_layer_off')
         error(put_layer(active, layer, (str(uuid4()), model)), 422, 'memory_no_endpoint')  # nothing registered yet
         idle = ok(active.post(APIS, json={'name': 'untested', 'base_url': OA_URL, 'auth': {'type': 'none'}, 'endpoints': OPENAI}), 201)['id']
@@ -38,7 +38,7 @@ def test_a_layer_turns_on_only_with_a_tested_endpoint_it_can_read(start, fake, l
         assert retrieval(active) == before  # every refusal left the configuration as it was
         del fake.fail[CF_PATH[layer]]
         value = turn_on(active, layer, (cf, model))
-        assert layer == 'graph' or value['semantic']['dimension'] == 384
+        assert value['semantic']['dimension'] == 384
 
 def test_semantic_search_backfills_in_batches_and_finds_a_paraphrase(start, fake, data_dir):
     with start() as active:

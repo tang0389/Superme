@@ -6,9 +6,9 @@ import json
 from uuid import UUID
 
 BASE = '/api/v1/memory/entries'
-TOOLS = {'memory_remember', 'memory_recall', 'memory_update', 'library_browse', 'library_read', 'library_search', 'skill_list', 'skill_read'}  # P9 adds the skill tools
+TOOLS = {'memory_remember', 'memory_recall', 'memory_update', 'memory_topic', 'library_browse', 'library_read', 'library_search', 'skill_list', 'skill_read'}  # P9 adds the skill tools
 FIELDS = {'id','title','approach','outcome','scope','verified','tags','source_client','pinned','suppressed','content_hash','version','created_at','updated_at',
-          'superseded','superseded_reason','superseded_by','updated_by','use_count','last_used_at'}  # P11 adds the last six
+          'superseded','superseded_reason','superseded_by','updated_by','use_count','last_used_at','details'}  # P11 adds six; P18 details
 HEADER = {'id','title','scope','verified','tags','pinned','updated_at','superseded','version','source_client','updated_by'}  # P11 adds the last four
 BODY = 'MEMORY_BODY_SENTINEL_5a9e'  # only ever inside approach / outcome text: never in errors, headers, tool listings or logs
 CLIENT = 'codex-probe'
@@ -39,7 +39,7 @@ def content_hash(title, approach, outcome, scope):
     return hashlib.sha256('|'.join(' '.join(part.split()) for part in (title, approach, outcome, scope)).lower().encode()).hexdigest()
 
 def entry(value, version=None):
-    assert set(value) - {'entities', 'relationships'} == FIELDS and str(UUID(value['id'])) == value['id']  # P11: GET by id adds the graph
+    assert set(value) - {'topics'} == FIELDS and str(UUID(value['id'])) == value['id']  # P18: GET by id adds topics
     for key, limit in (('title',120), ('approach',4000), ('outcome',4000), ('scope',200)):
         assert isinstance(value[key], str) and len(value[key]) <= limit and value[key] == value[key].strip() and '\x00' not in value[key], key
     assert value['title'] and value['approach'] and value['scope']
@@ -74,7 +74,7 @@ def get(client, item):
     response = client.get(f"{BASE}/{item['id'] if isinstance(item, dict) else item}")
     assert response.status_code == 200, response.text
     value = entry(response.json())
-    return {key: value[key] for key in FIELDS}  # P11: GET by id also carries the entry's entities and relationships
+    return {key: value[key] for key in FIELDS}  # P18: GET by id also carries the entry's topics
 
 def patch(client, item, **changes):
     response = client.patch(f"{BASE}/{item['id']}", json={'expected_version': item['version'], **changes})
@@ -117,7 +117,7 @@ async def failed(gateway, name, arguments, forbidden=()):
     return text
 
 def unused(item):
-    """P11: an id lookup counts a use and adds the graph; compare the entry without those."""
+    """P11: an id lookup counts a use (P18: and adds topics); compare the entry without those."""
     return {key: item[key] for key in FIELDS - {'use_count', 'last_used_at'}}
 
 async def recalled(gateway, item):

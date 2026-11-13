@@ -19,7 +19,7 @@ def test_tool_list_and_instructions_say_when_to_remember_and_offer_no_delete(sta
         agent = Agent(active)
         tools = agent.tools()
         seen = json.dumps(agent.initialized, ensure_ascii=False) + json.dumps(tools, ensure_ascii=False)
-    assert {name for name in tools if name.startswith('memory_')} == {'memory_remember', 'memory_recall', 'memory_update'}  # no delete tool
+    assert {name for name in tools if name.startswith('memory_')} == {'memory_remember', 'memory_recall', 'memory_update', 'memory_topic'}  # no delete tool (P18: memory_topic)
     assert not any('explain' in name for name in tools)  # explain is for the terminal only
     update = tools['memory_update']['inputSchema']
     assert {'id', 'version', 'title', 'approach', 'outcome', 'scope', 'tags', 'verified', 'superseded', 'reason', 'superseded_by'} <= set(update['properties'])
@@ -41,7 +41,7 @@ def test_similar_then_update_keeps_versions_history_and_who_changed(start):
         made = codex.do('memory_remember', title='Pin uv python version', approach=f'uv python pin 3.12 {BODY}', outcome='stable CI', scope='superme', tags=['uv'])
         assert made['status'] == 'created' and set(made['entry']) == HEADER and made['entry']['version'] == 1 and made['entry']['superseded'] is False
         first = get(active, made['entry']['id'])
-        assert (first['use_count'], first['last_used_at'], first['entities'], first['relationships']) == (0, None, [], [])
+        assert (first['use_count'], first['last_used_at'], first['details'], first['topics']) == (0, None, [], [])  # P18: details and topics
         similar = claude.do('memory_remember', title='Pin uv python versions', approach=f'other {BODY}', scope='superme')  # P12: near-identical title
         assert similar['status'] == 'similar' and [(head['id'], head['version']) for head in similar['similar']] == [(first['id'], 1)]
         updated = claude.do('memory_update', id=first['id'], version=1, outcome=f'stable CI and local runs {BODY}', verified=True)
@@ -57,7 +57,7 @@ def test_similar_then_update_keeps_versions_history_and_who_changed(start):
         assert items[0]['entry']['title'] == 'Pin uv python version' and items[1]['entry']['verified'] is False
         assert items[0]['changed_at'] >= items[1]['changed_at']
         full = codex.do('memory_recall', id=first['id'])
-        assert full['id'] == first['id'] and full['approach'] == first['approach'] and full['entities'] == [] and full['relationships'] == []
+        assert full['id'] == first['id'] and full['approach'] == first['approach'] and full['details'] == [] and full['topics'] == []  # P18
         codex.recall(query='uv')
         used = get(active, first)
         assert used['use_count'] == 1 and used['last_used_at'] and used['version'] == third['version'] and len(history(active, first)) == 2  # only id lookups count
