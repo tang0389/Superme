@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import time
 from typing import Annotated
 
@@ -534,6 +535,64 @@ async def create_backup(request: Request):
                             duration_ms=round((time.perf_counter() - started) * 1000, 3))
     return Response(data, media_type="application/zip", headers={
         "Content-Disposition": f'attachment; filename="superme-backup-{backup_module.stamp()}.zip"', "Cache-Control": "no-store"})
+
+
+@router.get("/api/v1/backup/restore")
+async def restore_choices(request: Request):
+    runtime = ready_runtime(request)
+    return {"copies": await run_in_threadpool(backup_module.copies, runtime.paths)}
+
+
+@router.post("/api/v1/backup/restore", status_code=202)
+async def restore_backup(request: Request):
+    """P18c: check and keep the chosen backup, then restart; `python -m superme` applies it before the backend starts."""
+    runtime = ready_runtime(request)
+    if request.headers.get("content-type", "").split(";")[0].strip() == "application/json":
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict) or set(body) != {"copy"} or not isinstance(body["copy"], str):
+            raise HubError("validation_error", "Invalid resource fields.", 422)
+        await run_in_threadpool(lambda: backup_module.stage(runtime.paths, copy=body["copy"]))
+    else:  # written to disk as it arrives, never held whole in memory
+        upload, descriptor = await run_in_threadpool(backup_module.upload_path, runtime.paths)
+        try:
+            with os.fdopen(descriptor, "wb") as handle:
+                size = 0
+                async for chunk in request.stream():
+                    size += len(chunk)
+                    if size > backup_module.UPLOAD_LIMIT:
+                        raise HubError("too_large", "The file is larger than 256 MB.", 413)
+                    handle.write(chunk)
+            await run_in_threadpool(lambda: backup_module.stage(runtime.paths, upload=upload))
+        finally:
+            upload.unlink(missing_ok=True)
+    stop = getattr(request.app.state, "stop_server", None)
+    if stop is None:
+        return {"restarting": False}
+    request.app.state.restart = True
+    stop()
+    return {"restarting": True}
+
+
+@router.get("/api/v1/storage")
+async def storage(request: Request):
+    runtime = ready_runtime(request)
+    return {"items": await run_in_threadpool(backup_module.storage, runtime.paths)}
+
+
+@router.post("/api/v1/storage/clear")
+async def clear_storage(request: Request):
+    runtime = ready_runtime(request)
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict) or set(body) != {"keys"} or not isinstance(body["keys"], list) \
+            or not all(isinstance(key, str) for key in body["keys"]):
+        raise HubError("validation_error", "Invalid resource fields.", 422)
+    return {"items": await run_in_threadpool(backup_module.clear, runtime.paths, body["keys"])}
 
 
 def ready_clients(request: Request):

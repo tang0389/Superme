@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
+import asyncio
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -12,6 +13,7 @@ from fastapi.exceptions import RequestValidationError
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 
+from superme.core import backup
 from superme.core.api_gateway import APIGateway
 from superme.core.clients import ClientRegistry
 from superme.core.credentials import CredentialStore
@@ -60,11 +62,23 @@ def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | N
     # attribution and the enable switch); the SDK reaps idle sessions after 30 minutes.
     mcp_http = mcp.http_app(path="/mcp", transport="streamable-http", stateless_http=False, session_idle_timeout=1800)
 
+    async def daily_backups() -> None:
+        """P18b: checked at start and then hourly; a failed copy only logs and the next hour retries."""
+        while True:
+            try:
+                await run_in_threadpool(backup.daily, runtime.paths)
+            except Exception as exc:
+                with suppress(HubError):  # an unwritable log must not end the hourly retries
+                    await run_in_threadpool(runtime.log, "auto_backup_failed", error_type=type(exc).__name__)
+            await asyncio.sleep(3600)
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         runtime = app.state.runtime
+        backups = None
         try:
             await run_in_threadpool(runtime.start)
+            backups = asyncio.create_task(daily_backups())
             await run_in_threadpool(skills.refresh_clients)  # P16: rebuilt at every start; never fails the start
             manager.open()
             tools.open()
@@ -73,6 +87,8 @@ def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | N
             async with mcp_http.lifespan(app):
                 yield
         finally:
+            if backups is not None:
+                backups.cancel()
             await retrieval.close()
             await gateway.close()
             await manager.close()

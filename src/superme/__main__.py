@@ -176,8 +176,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=_port, default=None, help="override the port for this run")
     parser.add_argument("--ui-dir", type=Path, default=os.environ.get("SUPERME_UI_DIR") or None,
                         help="serve the built Web UI from this directory (default: SUPERME_UI_DIR)")
-    parser.add_argument("--restore", type=Path, default=None, metavar="ZIP",
-                        help="restore a backup into --data-dir while Superme is stopped, then exit")
+    parser.add_argument("--restore", type=Path, default=None, metavar="FILE",
+                        help="restore a backup ZIP or a .bak copy into --data-dir while Superme is stopped, then exit")
     parser.add_argument("--explain", default=None, metavar="QUESTION",
                         help="debugging: show how the running backend's memory recall ranks entries, then exit")
     parser.add_argument("--scope", default=None, help="with --explain: only this scope")
@@ -199,11 +199,22 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         return 0
     try:
+        applied = backup.apply_pending(Path(args.data_dir).absolute())  # P18c: a restore chosen in Settings
+        if applied:
+            print(applied)
+    except backup.RestoreError as exc:
+        print(f"Restore refused: {exc}", file=sys.stderr)
+    except Exception:  # the start goes on with the current data
+        print("Restore failed; the current data was kept.", file=sys.stderr)
+    try:
         # Keep symlink validation in the core path guard; only make a relative
         # CLI spelling absolute against the selected worktree's current cwd.
         app = create_app(Path(args.data_dir).absolute(),
                          ui_dir=Path(args.ui_dir).absolute() if args.ui_dir else None)
         asyncio.run(_serve(app, args.port))
+        if getattr(app.state, "restart", False):  # P18c: same command line and environment, same process
+            sys.stdout.flush(); sys.stderr.flush()
+            os.execv(sys.executable, sys.orig_argv)
     except KeyboardInterrupt:
         return 130
     except HubError as exc:

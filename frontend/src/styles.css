@@ -244,6 +244,27 @@ h1, h2, h3, p { margin: 0; }
 .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 23px 0; }
 .setting-row h3 { font-size: 12px; font-weight: 500; }
 .setting-row p { font-size: 11px; line-height: 1.7; color: var(--muted); margin-top: 7px; }
+.choice-list { display: grid; margin: 14px 0; }
+.settings-group { margin-top: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.group-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px; }
+.group-row + .group-row { border-top: 1px solid var(--line-soft); }
+.group-row h3 { font-size: 12px; font-weight: 500; }
+.group-row p { font-size: 11px; line-height: 1.5; color: var(--muted); margin-top: 3px; }
+.group-row .button { flex: none; }
+.dialog-label { font-size: 11px; font-weight: 550; color: var(--secondary); margin: 16px 0 8px; }
+.backup-table .backup-age { color: var(--muted); }
+.backup-table .row-action { width: 1%; text-align: right; padding: 4px 8px; }
+.file-restore { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-soft); }
+.file-restore .file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--muted); }
+.confirm-bar { display: flex; align-items: center; gap: 8px; margin-top: 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 12px; }
+.confirm-bar span { flex: 1; }
+.dialog-actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.choice-row { display: flex; align-items: center; gap: 10px; padding: 9px 12px; font-size: 12px; cursor: pointer; }
+.choice-row + .choice-row { border-top: 1px solid var(--line-soft); }
+.choice-row > span:nth-of-type(1) { flex: 1; display: grid; gap: 3px; }
+.choice-row small { font-size: 11px; color: var(--muted); }
+.choice-size { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .about-preview { margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--line-soft); display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 10px; }
 .about-brand { font-size: 12px; font-weight: 550; color: var(--secondary); letter-spacing: -.02em; }
 .statusbar { height: 35px; flex: 0 0 35px; border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; padding: 0 23px; background: var(--bg); gap: 15px; }

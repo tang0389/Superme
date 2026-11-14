@@ -58,6 +58,7 @@ def too_large() -> HubError:
 
 def skill_dto(resource: dict, skill: dict) -> dict:
     return dict(resource, status="ready" if resource["enabled"] else "stopped", icon=skill.get("icon"), collection=skill.get("collection"),
+                origin=skill.get("origin"), commit=skill.get("commit"),
                 **{key: skill[key] for key in _SKILL_COLUMNS})
 
 
@@ -238,7 +239,7 @@ class SkillManager:
             raise HubError("skill_copy_failed", "Skill files could not be copied.", 500) from None
         return name, header, len(files), total
 
-    def _download(self, owner: str, repo: str, ref: str | None, folder: str | None) -> Path:
+    def _download(self, owner: str, repo: str, ref: str | None, folder: str | None) -> tuple[Path, str | None]:
         """Fetch a GitHub repository archive into <data>/skill-sources/<owner>-<repo>, replacing an earlier download."""
         if folder and any(part in {"", ".", ".."} for part in folder.split("/")):
             raise validation_error()
@@ -256,6 +257,8 @@ class SkillManager:
                         if buffer.tell() > MAX_ARCHIVE:
                             raise too_large()
             with zipfile.ZipFile(buffer) as archive:
+                comment = archive.comment.decode("ascii", "replace").strip()  # GitHub writes the commit id there (git archive)
+                commit = comment.lower() if re.fullmatch(r"[0-9a-fA-F]{40}", comment) else None
                 members = [member for member in archive.infolist() if not member.is_dir()]
                 if len(members) > 5 * MAX_FILES or sum(member.file_size for member in members) > 4 * MAX_BYTES:
                     raise too_large()
@@ -279,7 +282,7 @@ class SkillManager:
                 os.rename(target, previous)
             os.rename(staging, target)
         shutil.rmtree(previous, ignore_errors=True)
-        return target.joinpath(*folder.split("/")) if folder else target
+        return (target.joinpath(*folder.split("/")) if folder else target), commit
 
     def _same_source(self, folder: Path) -> dict | None:
         with self.store.transaction() as connection:
@@ -294,18 +297,22 @@ class SkillManager:
         from the same place, and reports the ones it skipped. A GitHub address is downloaded first."""
         text = path.strip() if isinstance(path, str) else ""
         match = _GITHUB_SOURCE.fullmatch(text) if not text.startswith(("/", "~", ".")) else None
+        origin = commit = None
         if match:
-            path = str(self._download(*match.groups()))
+            downloaded, commit = self._download(*match.groups())
+            path = str(downloaded)
+            owner, repo, ref, folder = match.groups()
+            origin = f"{owner}/{repo}" + (f"/tree/{ref}" + (f"/{folder}" if folder else "") if ref else "")
         source = source_directory(path)
         collection = f"{match.group(1)}/{match.group(2)}" if match else source.name  # P9: one group in the list per batch
         if (source / "SKILL.md").exists():
             try:
-                return self._create_one(source)
+                return self._create_one(source, origin=origin, commit=commit)
             except HubError as exc:  # P9 review: importing the same place again updates it, as the form says
                 existing = self._same_source(source) if exc.code == "skill_exists" else None
                 if existing is None:
                     raise
-                return self._reimport(existing["id"], existing["version"])
+                return self._reimport(existing["id"], existing["version"], origin=origin, commit=commit)
         found: list[Path] = []
         for current, directories, names in os.walk(source):
             if "SKILL.md" in names:
@@ -322,17 +329,17 @@ class SkillManager:
         for folder in found[:MAX_BATCH]:
             try:
                 try:
-                    items.append(self._create_one(folder, collection))
+                    items.append(self._create_one(folder, collection, origin, commit))
                 except HubError as exc:
                     existing = self._same_source(folder) if exc.code == "skill_exists" else None
                     if existing is None:
                         raise
-                    updated.append(self._reimport(existing["id"], existing["version"], collection))  # imported from here before: refresh it
+                    updated.append(self._reimport(existing["id"], existing["version"], collection, origin, commit))  # imported from here before: refresh it
             except HubError as exc:
                 skipped.append({"path": folder.relative_to(source).as_posix(), "code": exc.code, "message": exc.message})
         return {"items": items, "updated": updated, "skipped": skipped}
 
-    def _create_one(self, source: Path, collection: str | None = None) -> dict:
+    def _create_one(self, source: Path, collection: str | None = None, origin: str | None = None, commit: str | None = None) -> dict:
         name, header, _ = read_header(source)
         with self.store.transaction() as connection:
             if self._taken(connection, name):
@@ -346,7 +353,7 @@ class SkillManager:
                     "status": "unconfigured", "created_at": now, "updated_at": now}
         icon = icons.skill_icon(source, name)
         skill = {"resource_id": resource_id, "skill_name": name, "source_path": str(source), "frontmatter": header, "icon": icon, "collection": collection,
-                 "file_count": count, "byte_count": total, "imported_at": now}
+                 "origin": origin, "commit": commit, "file_count": count, "byte_count": total, "imported_at": now}
         try:
             with self.store.transaction(write=True) as connection:
                 if self._taken(connection, name):
@@ -359,10 +366,17 @@ class SkillManager:
         return skill_dto(resource, skill)
 
     @_refreshes
-    def reimport(self, resource_id: str, expected_version: int, collection: str | None = None) -> dict:
-        return self._reimport(resource_id, expected_version, collection)
+    def reimport(self, resource_id: str, expected_version: int) -> dict:
+        """Reimport: a local folder is read again; a skill from GitHub is pulled again first (user 2026-11-14)."""
+        with self.store.transaction() as connection:
+            _, skill = self._current(connection, _id(resource_id))
+        commit = None
+        if skill.get("origin") and (match := _GITHUB_SOURCE.fullmatch(skill["origin"])):
+            _, commit = self._download(*match.groups())
+        return self._reimport(resource_id, expected_version, commit=commit)
 
-    def _reimport(self, resource_id: str, expected_version: int, collection: str | None = None) -> dict:
+    def _reimport(self, resource_id: str, expected_version: int, collection: str | None = None, origin: str | None = None,
+                  commit: str | None = None) -> dict:
         """Without the folder refresh: a batch import (create) refreshes once at its end."""
         _version(expected_version)
         resource_id = _id(resource_id)
@@ -379,7 +393,7 @@ class SkillManager:
         staging, previous = self._directory(resource_id, ".new-" + attempt), self._directory(resource_id, ".old-" + attempt)
         name, header, count, total = self._stage(source, staging)
         changes = {"frontmatter": header, "file_count": count, "byte_count": total, "imported_at": _now(), "icon": icons.skill_icon(source, name),
-                   **({"collection": collection} if collection else {})}
+                   **({"collection": collection} if collection else {}), **({"origin": origin} if origin else {}), **({"commit": commit} if commit else {})}
         try:
             with self._swap:
                 with self.store.transaction(write=True) as connection:

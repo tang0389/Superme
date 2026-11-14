@@ -82,3 +82,72 @@ def test_a_github_address_is_downloaded_into_the_data_directory_and_imported(sta
     assert skill['name'] == 'grill-me' and skill['enabled'] is False and skill['collection'] == 'mattpocock/skills'
     assert Path(skill['source_path']).is_relative_to(data_dir / 'skill-sources/mattpocock-skills')
     assert not (data_dir / 'skill-sources/escape.txt').exists() and not (data_dir / 'escape.txt').exists()
+
+
+def test_v0241_reimport_pulls_a_github_skill_again_and_reads_a_local_folder_again(start, data_dir, sandbox, monkeypatch):
+    """v0.24.1 (user 2026-11-14): Reimport of a GitHub skill downloads the latest; a local skill is read from its folder."""
+    version = {'text': 'first'}
+    def archive():
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, 'w') as bundle:
+            bundle.writestr('kit-main/grill-me/SKILL.md', f"---\nname: grill-me\ndescription: {version['text']}\n---\n# grill-me\n")
+        return buffer.getvalue()
+    seen = []
+    def github(request):
+        seen.append(str(request.url))
+        return httpx2.Response(200, content=archive())
+    real = httpx2.Client
+    monkeypatch.setattr(httpx2, 'Client', lambda **options: real(transport=httpx2.MockTransport(github), **options))
+    local = sandbox / 'local-skill'
+    local.mkdir()
+    (local / 'SKILL.md').write_text('---\nname: local-one\ndescription: first\n---\n')
+    with start() as active:
+        [remote] = active.post(SKILLS, json={'path': 'someone/kit'}).json()['items']
+        mine = active.post(SKILLS, json={'path': str(local)}).json()
+        assert remote['origin'] == 'someone/kit' and mine['origin'] is None
+        version['text'] = 'second'
+        (local / 'SKILL.md').write_text('---\nname: local-one\ndescription: second\n---\n')
+        pulled = active.post(f"{SKILLS}/{remote['id']}/reimport", json={'expected_version': remote['version']})
+        reread = active.post(f"{SKILLS}/{mine['id']}/reimport", json={'expected_version': mine['version']})
+        assert pulled.status_code == 200 and pulled.json()['description'] == 'second', pulled.text
+        assert reread.status_code == 200 and reread.json()['description'] == 'second', reread.text
+    assert seen == ['https://github.com/someone/kit/archive/HEAD.zip'] * 2  # the local Reimport never went to GitHub
+
+
+def test_v0241_upgrade_records_the_repository_of_skills_imported_from_github_in_a_batch(start, data_dir, sandbox, monkeypatch):
+    import sqlite3
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, 'w') as bundle:
+        bundle.writestr('kit-main/grill-me/SKILL.md', '---\nname: grill-me\ndescription: d\n---\n')
+    real = httpx2.Client
+    monkeypatch.setattr(httpx2, 'Client', lambda **options: real(transport=httpx2.MockTransport(lambda request: httpx2.Response(200, content=buffer.getvalue())), **options))
+    local = sandbox / 'batch'
+    (local / 'one').mkdir(parents=True)
+    (local / 'one' / 'SKILL.md').write_text('---\nname: local-one\ndescription: d\n---\n')
+    with start() as active:
+        active.post(SKILLS, json={'path': 'someone/kit'})
+        active.post(SKILLS, json={'path': str(local)})
+    database = sqlite3.connect(data_dir / 'state/superme.sqlite')  # as a schema-14 database left it: no origin column
+    database.execute('ALTER TABLE skills DROP COLUMN origin')
+    database.execute('PRAGMA user_version=14')
+    database.commit()
+    database.close()
+    with start() as active:
+        origins = {item['skill_name']: item['origin'] for item in active.get(SKILLS).json()['items']}
+    assert origins == {'grill-me': 'someone/kit', 'local-one': None}
+
+
+def test_the_backup_list_names_the_commit_a_github_skill_set_was_imported_at(start, monkeypatch):
+    """User 2026-11-14: the resource list marks a GitHub skill with the commit it was imported at (GitHub writes it as the ZIP comment)."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, 'w') as bundle:
+        bundle.comment = b'7fd1a60b01f91b314f59955a4e4d4e80d8edf11d'
+        bundle.writestr('kit-main/a/SKILL.md', '---\nname: kit-a\ndescription: d\n---\n')
+        bundle.writestr('kit-main/b/SKILL.md', '---\nname: kit-b\ndescription: d\n---\n')
+    real = httpx2.Client
+    monkeypatch.setattr(httpx2, 'Client', lambda **options: real(transport=httpx2.MockTransport(lambda request: httpx2.Response(200, content=buffer.getvalue())), **options))
+    with start() as active:
+        items = active.post(SKILLS, json={'path': 'someone/kit'}).json()['items']
+        listed = zipfile.ZipFile(io.BytesIO(active.get('/api/v1/backup').content)).read('resources.html').decode()
+    assert {item['commit'] for item in items} == {'7fd1a60b01f91b314f59955a4e4d4e80d8edf11d'}
+    assert 'href="https://github.com/someone/kit/tree/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d"' in listed and 'someone/kit</a> @ 7fd1a60 · 2 skills' in listed, listed

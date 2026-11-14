@@ -30,16 +30,16 @@ export default function SkillDetail({ id, onDeleted }: { id: string; onDeleted: 
   if (!skill) return <div className="mcp-load-error"><p role="alert">{displayError(query.error)}</p><button type="button" className="button compact" disabled={query.isFetching} onClick={() => { void query.refetch() }}><RefreshCw size={14} />Retry</button></div>
   async function reimportNow() {
     setNotice('')
-    try { await reimport.mutateAsync(skill!.version); setNotice('Reimported from the source directory; the local copy is updated.') } catch { /* safe error is rendered below */ }
+    try { await reimport.mutateAsync(skill!.version); setNotice(skill!.origin ? 'Pulled the latest from GitHub.' : 'Reimported from the source folder.') } catch { /* safe error is rendered below */ }
   }
   async function remove() {
     try { await removal.mutateAsync(skill!.version); setDeleting(false); onDeleted() } catch { /* confirmation stays open on failure */ }
   }
   return <>
     {query.isError && <p className="field-error" role="alert">Skill refresh failed; showing the last loaded data. {displayError(query.error)}</p>}
-    <div className="detail-facts"><div><span>Name</span><strong>{skill.skill_name}</strong></div><div><span>Status</span><strong>{skillStatus(skill)}</strong></div><div><span>Source path</span><strong>{skill.source_path}</strong></div><div><span>Files and size</span><strong>{skill.file_count} files · {formatBytes(skill.byte_count)}</strong></div><div><span>Imported</span><strong>{new Date(skill.imported_at).toLocaleString()}</strong></div></div>
+    <div className="detail-facts"><div><span>Name</span><strong>{skill.skill_name}</strong></div><div><span>Status</span><strong>{skillStatus(skill)}</strong></div><div><span>Source</span><strong>{skill.origin ? `github.com/${skill.origin}` : skill.source_path}</strong></div><div><span>Files and size</span><strong>{skill.file_count} files · {formatBytes(skill.byte_count)}</strong></div><div><span>Imported</span><strong>{new Date(skill.imported_at).toLocaleString()}</strong></div></div>
     <p className="detail-copy">{skill.description}</p>
-    <p className="field-help">Enabling only decides whether later client exports include this skill; no client loads it immediately. Reimporting replaces the local copy with the source directory.</p>
+    <p className="field-help">Enabling only decides whether later client exports include this skill; no client loads it immediately. Reimport reads the source folder again, or pulls the latest from GitHub.</p>
     <div className="mcp-detail-actions"><button type="button" className="button" disabled={busy || stale} onClick={() => { void reimportNow() }}>{reimport.isPending ? <LoaderCircle size={14} className="spin" /> : <RefreshCw size={14} />}{reimport.isPending ? 'Importing…' : 'Reimport'}</button><button type="button" className="button subtle-danger" disabled={busy} onClick={() => setDeleting(true)}><Trash2 size={14} />Delete</button></div>
     {reimport.isError && <p role="alert" className="field-error">{displayError(reimport.error)}</p>}
     {stale && <button type="button" className="button compact" disabled={query.isFetching} onClick={refresh}><RefreshCw size={13} className={query.isFetching ? 'spin' : ''} />Refresh skill state</button>}

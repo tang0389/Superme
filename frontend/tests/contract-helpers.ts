@@ -37,7 +37,7 @@ export function expectPageSources(name: PageName) {
     expect(main.getByRole('region', { name: 'Client exports' })).toBeVisible()
     expect(main.queryByText('Pending verification', { exact: true })).not.toBeInTheDocument()
   } else {
-    expect(main.getByRole('heading', { name: 'Backup' })).toBeVisible()
+    expect(main.getByRole('heading', { name: 'Data' })).toBeVisible()
     expect(main.queryByRole('button', { name: 'Reset sample data' })).not.toBeInTheDocument()  // P10: no sample data remains
   }
 }

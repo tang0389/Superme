@@ -58,9 +58,9 @@ describe('P9 backup and install commands in the Web UI', () => {
     const user = userEvent.setup()
     render(<App />)
     await navigate(user, 'Settings')
-    const region = within(await screen.findByRole('region', { name: 'Backup' }))
-    expect(region.getByText(/token/i)).toBeVisible()  // §4: says what is left out (the token and Keychain credentials)
-    expect(region.getByText(/--restore/)).toBeVisible()  // §4: the copyable restore command
+    const region = within(await screen.findByRole('region', { name: 'Data' }))
+    expect(region.getByText(/Memory and Library only/)).toBeVisible()  // P18d: a backup holds memory and Library; resources are listed, not restored
+    expect(region.queryByText(/--restore/)).toBeNull()  // P18c replaced the copyable restore command with a Restore button
     expect(saved).toEqual([])
     await user.click(region.getByRole('button', { name: 'Back up' }))
     await waitFor(() => expect(saved).toEqual([`${FILENAME} blob:superme/backup`]))

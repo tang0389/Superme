@@ -99,7 +99,7 @@ describe('P4 frozen skills user flow with strict HTTP/DTO fixtures', () => {
     await waitFor(() => expect(fixture.state.calls.filter((call) => call.method === 'GET' && call.path === detail).length).toBeGreaterThan(1))
     fixture.state.sources[sourcePath] = source({ description: '处理 PDF 与扫描件的技能', file_count: 4, byte_count: 4096 })
     await user.click(screen.getByRole('button', { name: 'Reimport' }))
-    expect(await screen.findByText(/Reimported from the source directory/)).toBeVisible()
+    expect(await screen.findByText(/Reimported from the source folder/)).toBeVisible()
     expect(await formScope().findByText('4 files · 4.0 KiB', { exact: true })).toBeVisible()
     expect(await copyRegion().findByText(/description: 处理 PDF 与扫描件的技能/)).toBeVisible()
     expect(fixture.mutations().map((call) => `${call.method} ${call.path} ${call.body!.expected_version}`)).toEqual([`POST ${detail}/reimport 1`, `POST ${detail}/reimport 2`])

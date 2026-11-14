@@ -33,9 +33,7 @@ def test_backup_contents_manifest_exclusions_and_filename(populated, data_dir, t
     assert abs((datetime.now(timezone.utc) - taken).total_seconds()) < 120, taken  # UTC, not local time
     archive = zipfile.ZipFile(io.BytesIO(response.content))
     names = set(archive.namelist())
-    skills = {f'skills/{p}' for p in tree(data_dir / 'skills')}
-    assert any(name.endswith('SKILL.md') for name in skills), skills
-    assert names == {'manifest.json', 'state/superme.sqlite', 'config/settings.yaml', *skills}, names
+    assert names == {'manifest.json', 'state/superme.sqlite', 'resources.html'}, names  # P18d: memory and Library, plus the list of resources
     manifest = json.loads(archive.read('manifest.json'))
     assert set(manifest) == {'format', 'format_version', 'schema_version', 'created_at', 'files'}, manifest
     assert manifest['format'] == 'superme-backup' and manifest['format_version'] == 1, manifest
@@ -45,8 +43,8 @@ def test_backup_contents_manifest_exclusions_and_filename(populated, data_dir, t
         assert set(item) == {'path', 'size', 'sha256'}, item
         data = archive.read(item['path'])
         assert item['size'] == len(data) and item['sha256'] == sha(data), item['path']
-    for name in ('config/settings.yaml', *skills):
-        assert archive.read(name) == (data_dir / name).read_bytes(), name
+    listed = archive.read('resources.html').decode()  # P18d: the imported skill is listed by name, not carried
+    assert all((item['collection'] or item['name']) in listed for item in active.get('/api/v1/skills').json()['items']), listed  # a set shows as its source
     with sqlite3.connect(data_dir / 'state/superme.sqlite') as live:
         current = live.execute('PRAGMA user_version').fetchone()[0]
     snapshot = snapshot_db(archive.read('state/superme.sqlite'), tmp_path)
@@ -64,15 +62,15 @@ def test_snapshot_under_concurrent_writes_is_complete(populated, data_dir, tmp_p
     """Another connection commits 50-row batches throughout the request; the snapshot holds only whole batches, at least those committed before."""
     active, _, _ = populated
     writer = sqlite3.connect(data_dir / 'state/superme.sqlite', timeout=30, check_same_thread=False)
-    writer.execute('CREATE TABLE p9_probe (batch INTEGER, n INTEGER)')
-    writer.commit()
+    # P18d: only memory and Library rows travel, so the probe batches are memory topics (title "<batch>-<n>")
+    probe = "INSERT INTO memory_topics (id, title, title_key, description, summary, version, created_at, updated_at) VALUES (?, ?, ?, '', '', 1, 't', 't')"
     committed, stop, errors = [0], threading.Event(), []
     first_batches = threading.Event()
     def write():
         try:
             while not stop.is_set():
                 with writer:
-                    writer.executemany('INSERT INTO p9_probe VALUES (?, ?)', [(committed[0], n) for n in range(50)])
+                    writer.executemany(probe, [(f'p9-{committed[0]}-{n}', f'{committed[0]}-{n}', f'p9-{committed[0]}-{n}') for n in range(50)])
                 committed[0] += 1
                 if committed[0] >= 5:
                     first_batches.set()
@@ -92,7 +90,8 @@ def test_snapshot_under_concurrent_writes_is_complete(populated, data_dir, tmp_p
     assert not errors, errors
     archive = zipfile.ZipFile(io.BytesIO(response.content))
     snapshot = snapshot_db(archive.read('state/superme.sqlite'), tmp_path)
-    sizes = dict(snapshot.execute('SELECT batch, COUNT(*) FROM p9_probe GROUP BY batch').fetchall())
+    sizes = dict(snapshot.execute("SELECT CAST(substr(id, 4, instr(substr(id, 4), '-') - 1) AS INTEGER), COUNT(*) FROM memory_topics "
+                                  "WHERE id LIKE 'p9-%' GROUP BY 1").fetchall())
     assert len(sizes) >= floor and set(sizes.values()) == {50} and sorted(sizes) == list(range(len(sizes))), (floor, sizes)
 
 def test_backup_requires_token_and_keeps_host_and_origin_rules(start, data_dir):

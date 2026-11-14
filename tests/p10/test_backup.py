@@ -1,4 +1,4 @@
-"""Contract §6: Tools travel in the database snapshot, their Keychain secrets do not, and the restore summary counts them."""
+"""Contract §6, as changed by P18d: Tools are listed by name in a backup, never carried or restored, and their Keychain secrets stay out."""
 from __future__ import annotations
 
 import re
@@ -9,7 +9,7 @@ from .conftest import TOOLS, add, inside, source, succeed
 SECRET = 'P10_BACKUP_SECRET_SENTINEL_77d0'
 
 
-def test_backup_carries_tools_without_their_secret_and_restore_counts_them(start, sandbox, data_dir, tmp_path, capsys):
+def test_backup_lists_tools_without_their_secret_and_restore_leaves_them(start, sandbox, data_dir, tmp_path, capsys):
     from superme.__main__ import main
     file = source(sandbox, 'kept.py', 'def kept(word: str):\n    return word.upper()\n')
     with start() as active:
@@ -22,6 +22,7 @@ def test_backup_carries_tools_without_their_secret_and_restore_counts_them(start
     archive.write_bytes(backup.content)
     with zipfile.ZipFile(archive) as bundle:
         assert all(SECRET.encode() not in bundle.read(name) for name in bundle.namelist())  # §6: Keychain values stay out
+        assert 'p10 kept' in bundle.read('resources.html').decode()  # P18d: listed for the user
     capsys.readouterr()
     try:
         code = main(['--data-dir', str(inside(data_dir)), '--restore', str(inside(archive))])
@@ -29,6 +30,6 @@ def test_backup_carries_tools_without_their_secret_and_restore_counts_them(start
         code = exit_.code
     printed = capsys.readouterr().out
     assert (code or 0) == 0, printed
-    assert re.search(r'(?i)\btools?\b\D{0,12}\b1\b|\b1\b\D{0,3}\btools?\b', printed), printed  # §6: the summary counts Tools
+    assert 'Tools were not changed' in printed, printed
     with start() as again:
-        assert again.get(TOOLS).json() == before  # the deleted Tool is back as it was backed up
+        assert again.get(TOOLS).json()['items'] == [] != before['items']  # P18d: the deleted Tool stays deleted; the backup only lists it

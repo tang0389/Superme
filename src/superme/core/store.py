@@ -17,7 +17,7 @@ from .errors import HubError
 from .paths import RuntimePaths
 
 
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 16
 metadata = MetaData()
 resources = Table(
     "resources", metadata,
@@ -86,6 +86,8 @@ skills = Table(
     Column("imported_at", String(32), nullable=False),
     Column("icon", JSON, nullable=True),  # P9: the publisher's logo, when a GitHub organization publishes the skill
     Column("collection", Text, nullable=True),  # P9: the folder or owner/repo a batch import came from; None for one skill
+    Column("origin", Text, nullable=True),  # v0.24.1: the GitHub address Reimport pulls again; None for a local folder
+    Column("commit", String(40), nullable=True),  # the GitHub commit last downloaded (the archive's comment); None if unknown
 )
 
 memory_entries = Table(
@@ -337,9 +339,23 @@ def _migration_14(connection: Connection) -> None:
         table.create(connection, checkfirst=False)
 
 
+def _migration_15(connection: Connection) -> None:
+    # v0.24.1: Reimport pulls GitHub skills again. A batch from a repository recorded owner/repo as its collection;
+    # a single skill downloaded from GitHub has no such record and is updated by importing its address again.
+    if "origin" not in {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(skills)")}:  # a new database already has it
+        connection.exec_driver_sql("ALTER TABLE skills ADD COLUMN origin TEXT")
+    connection.exec_driver_sql("UPDATE skills SET origin = collection WHERE collection LIKE '%_/_%' AND source_path LIKE '%/skill-sources/%'")
+
+
+def _migration_16(connection: Connection) -> None:
+    # The commit a GitHub skill was imported at, for the backup's resource list (user 2026-11-14); unknown until the next download.
+    if "commit" not in {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(skills)")}:
+        connection.exec_driver_sql('ALTER TABLE skills ADD COLUMN "commit" VARCHAR(40)')
+
+
 MIGRATIONS = ((1, _migration_1), (2, _migration_2), (3, _migration_3), (4, _migration_4), (5, _migration_5),
               (6, _migration_6), (7, _migration_7), (8, _migration_8), (9, _migration_9), (10, _migration_10),
-              (11, _migration_11), (12, _migration_12), (13, _migration_13), (14, _migration_14))
+              (11, _migration_11), (12, _migration_12), (13, _migration_13), (14, _migration_14), (15, _migration_15), (16, _migration_16))
 
 
 class SQLiteStore:

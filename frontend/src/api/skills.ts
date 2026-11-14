@@ -22,6 +22,8 @@ export interface Skill {
   byte_count: number
   icon?: string | null  // P9: the publisher's logo, when a GitHub organization publishes it
   collection?: string | null  // P9: the folder or owner/repo of a batch import; the list groups by it
+  origin?: string | null  // v0.24.1: the GitHub address Reimport pulls again; null for a local folder
+  commit?: string | null  // the GitHub commit last downloaded, when known
   imported_at: string
 }
 /** Same shape as MCPError so displayError treats all three resource clients alike. */
@@ -30,7 +32,7 @@ export class SkillError extends MCPError {}
 export const skillKeys = { all: ['skills'] as const, detail: (id: string) => ['skill', id] as const, content: (id: string) => ['skill', id, 'content'] as const }
 const count = (value: unknown) => Number.isInteger(value) && Number(value) >= 0
 function isSkill(value: unknown): value is Skill {
-  return isObject(value) && typeof value.id === 'string' && value.type === 'skill' && typeof value.name === 'string' && typeof value.description === 'string' && typeof value.enabled === 'boolean' && Array.isArray(value.capabilities) && value.credential_ref === null && Number.isInteger(value.version) && (value.icon === undefined || value.icon === null || typeof value.icon === 'string') && (value.collection === undefined || value.collection === null || typeof value.collection === 'string') && Number(value.version) > 0 && ['ready', 'stopped'].includes(String(value.status)) && typeof value.created_at === 'string' && typeof value.updated_at === 'string' && typeof value.skill_name === 'string' && typeof value.source_path === 'string' && isObject(value.frontmatter) && count(value.file_count) && count(value.byte_count) && typeof value.imported_at === 'string'
+  return isObject(value) && typeof value.id === 'string' && value.type === 'skill' && typeof value.name === 'string' && typeof value.description === 'string' && typeof value.enabled === 'boolean' && Array.isArray(value.capabilities) && value.credential_ref === null && Number.isInteger(value.version) && (value.icon === undefined || value.icon === null || typeof value.icon === 'string') && (value.collection === undefined || value.collection === null || typeof value.collection === 'string') && (value.origin === undefined || value.origin === null || typeof value.origin === 'string') && (value.commit === undefined || value.commit === null || typeof value.commit === 'string') && Number(value.version) > 0 && ['ready', 'stopped'].includes(String(value.status)) && typeof value.created_at === 'string' && typeof value.updated_at === 'string' && typeof value.skill_name === 'string' && typeof value.source_path === 'string' && isObject(value.frontmatter) && count(value.file_count) && count(value.byte_count) && typeof value.imported_at === 'string'
 }
 const one = (value: unknown): Skill => { if (!isSkill(value)) throw new Error('invalid_response'); return value }
 export type FolderImport = { items: Skill[]; updated: Skill[]; skipped: Array<{ path: string; code: string; message: string }> }

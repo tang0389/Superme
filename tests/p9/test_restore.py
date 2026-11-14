@@ -23,16 +23,15 @@ def test_restore_round_trip_keeps_pre_restore_and_token(populated, start, data_d
     capsys.readouterr()
     assert restore(data_dir, archive) == 0
     printed = capsys.readouterr().out
-    assert 'keychain' in printed.lower(), printed  # §3: credential values stay in the Keychain
+    assert 'MCP, API, Skills and Tools were not changed' in printed, printed  # P18d: only memory and Library come back
     assert (data_dir / 'config/token').read_bytes() == token
-    with zipfile.ZipFile(archive) as backup:
-        assert settings.read_bytes() == backup.read('config/settings.yaml')
-        assert sha((data_dir / 'state/superme.sqlite').read_bytes()) == sha(backup.read('state/superme.sqlite'))
+    assert settings.read_bytes().endswith(b'# changed after backup\n')  # P18d: settings are not part of a backup
     kept = sorted((data_dir / 'backups').glob('pre-restore-*'))
     assert len(kept) == 1, kept
-    assert (kept[0] / 'config/settings.yaml').read_bytes().endswith(b'# changed after backup\n')
-    assert (kept[0] / 'state/superme.sqlite').read_bytes() == changed_db
-    assert any((kept[0] / 'skills').rglob('SKILL.md'))
+    import sqlite3
+    with sqlite3.connect(kept[0] / 'state/superme.sqlite') as previous:  # the whole replaced database, as it was
+        assert ('Added after backup',) in previous.execute('SELECT title FROM memory_entries').fetchall()
+    assert changed_db
     with start() as again:  # first start after the restore: the backed-up data is what the user sees
         assert listings(again) == backed_up
 
@@ -43,7 +42,7 @@ def test_restore_refused_while_backend_runs(populated, data_dir, tmp_path):
     before = tree(data_dir)
     assert restore(data_dir, archive) == 2
     assert tree(data_dir) == before
-    assert not (data_dir / 'backups').exists()
+    assert not list((data_dir / 'backups').glob('pre-restore-*'))  # P18d: backups/ also holds the daily backups
 
 def test_invalid_archives_are_refused_without_change(populated, data_dir, tmp_path, subtests):
     active, _, stop = populated
@@ -54,7 +53,7 @@ def test_invalid_archives_are_refused_without_change(populated, data_dir, tmp_pa
     def entry(name, data):
         return lambda m, f: (f.__setitem__(name, data), m['files'].append({'path': name, 'size': len(data), 'sha256': sha(data)}))
     def missing(m, f):
-        f.pop('config/settings.yaml')
+        f.pop('resources.html')  # P18d: a listed file is missing
     def wrong_hash(m, f):
         next(i for i in m['files'] if i['path'] == 'state/superme.sqlite')['sha256'] = '0' * 64
     cases = {
@@ -76,20 +75,20 @@ def test_invalid_archives_are_refused_without_change(populated, data_dir, tmp_pa
             archive.write_bytes(b'PK not really a zip' if edit is None else rebuild(original, edit))
             assert restore(data_dir, archive) == 1
             assert tree(data_dir) == before
-            assert not (data_dir / 'backups').exists()
+            assert not list((data_dir / 'backups').glob('pre-restore-*'))
 
 def test_failed_restore_puts_every_original_file_back(populated, data_dir, tmp_path):
-    """§3: a failure part-way (here the skills folder cannot be moved aside) puts the original files back, exit 1, nothing lost."""
+    """§3 (P18d): a failure part-way (here the database cannot be written) keeps the current data, exit 1, nothing lost."""
     active, _, stop = populated
     archive = tmp_path / 'backup.zip'
     archive.write_bytes(take_backup(active).content)
     stop()
-    before = tree(data_dir)
-    skills = data_dir / 'skills'
-    skills.chmod(0o500)  # the move of skills/ fails after the database and settings were already moved aside
+    before = tree(data_dir)  # P18d: includes the daily backup taken at start
+    database = data_dir / 'state/superme.sqlite'
+    database.chmod(0o400)  # the replacement of memory and Library fails after the current database was kept aside
     try:
         code = restore(data_dir, archive)
     finally:
-        skills.chmod(0o700)
+        database.chmod(0o600)
     assert code == 1
-    assert tree(data_dir, skip=('logs/', 'backups/')) == before
+    assert tree(data_dir, skip=('logs/', 'backups/')) == {k: v for k, v in before.items() if not k.startswith(('logs/', 'backups/'))}

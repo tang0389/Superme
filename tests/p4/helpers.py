@@ -9,7 +9,7 @@ from .fixtures import BODY
 
 BASE = '/api/v1/skills'
 FIELDS = {'id','type','name','description','enabled','capabilities','credential_ref','version','status','created_at','updated_at',
-          'skill_name','source_path','frontmatter','file_count','byte_count','imported_at','icon','collection'}
+          'skill_name','source_path','frontmatter','file_count','byte_count','imported_at','icon','collection','origin','commit'}  # v0.24.1: origin; commit
 
 def request_id(response):
     value = response.headers['X-Request-ID']
