@@ -147,4 +147,4 @@ async def test_a_schema_12_folder_keeps_hiding_its_excluded_paths_after_migratio
             assert {e['name']: e['hidden'] for e in active.get(f'{base}/entries').json()['entries']}['outputs'] is True
             assert active.get(f'{base}/read', params={'path': FILES[0]}).json()['hidden'] is True
     with closing(sqlite3.connect(database)) as db:
-        assert db.execute('PRAGMA user_version').fetchone() == (16,) and db.execute('PRAGMA integrity_check').fetchone() == ('ok',)
+        assert db.execute('PRAGMA user_version').fetchone() == (17,) and db.execute('PRAGMA integrity_check').fetchone() == ('ok',)

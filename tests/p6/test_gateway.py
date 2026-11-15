@@ -6,7 +6,7 @@ import base64
 
 from .conftest import ALPHA, BODY, HIDDEN, OUTSIDE, PNG, ROOT, agent, call, failed, snapshot
 
-TOOLS = {'library_browse', 'library_read', 'library_search'}
+TOOLS = {'library_browse', 'library_read', 'library_search', 'library_graph_read', 'library_graph_write'}  # P19 adds the graph tools
 NOT_FOUND = 'Path not found in this folder.'
 
 async def browse(gateway, path='', offset=None):
@@ -201,6 +201,6 @@ async def test_logs_record_tool_events_but_no_paths_queries_or_text(client, fold
         await search(gateway, 'kickoff meeting')
         await failed(gateway, 'library_read', folder='Docs', path='MISSING_PATH_SENTINEL_P6.md')
     logs = b''.join(path.read_bytes() for path in (data_dir / 'logs').rglob('*') if path.is_file())
-    assert b'library_tool' in logs and all(name.encode() in logs for name in TOOLS)
+    assert b'library_tool' in logs and all(name.encode() in logs for name in ('library_browse', 'library_read', 'library_search'))  # the ones called here
     for marker in (BODY, 'QUERY_SENTINEL_P6', 'MISSING_PATH_SENTINEL_P6', 'inner.txt', 'kickoff', 'PDFPAGE', str(lib)):
         assert marker.encode() not in logs, marker

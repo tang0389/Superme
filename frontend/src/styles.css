@@ -581,3 +581,36 @@ button.row-disclosure:hover, button.row-disclosure:focus-visible { color: var(--
 .link-button:hover { text-decoration: underline; }
 .memory-views { margin-bottom: 8px; }
 .memory-graph li .icon-button { margin-left: auto; }
+
+/* P19: the Library Graph view (direction tree, node and paper pages, relations table, derived card, edit log) */
+.graph-filters { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.list-search .graph-filters .scope-filter { flex: 1; width: auto; min-width: 0; margin-top: 0; }
+.graph-filters button:disabled { opacity: .5; }
+.graph-branch { display: flex; align-items: center; gap: 2px; }
+.graph-branch .collection-item { flex: 1; padding: 8px; margin-bottom: 2px; }
+.graph-bottom .button { margin-left: auto; }
+.graph-badge { display: inline-flex; align-items: center; align-self: center; flex-shrink: 0; padding: 0 6px; border: 1px solid var(--line); border-radius: 4px; color: var(--muted); font-size: 10px; line-height: 1.6; white-space: nowrap; }
+.client-activity .graph-badge { margin-left: 6px; }
+.client-activity td > .graph-badge:first-child { margin-left: 0; }
+.graph-section { margin-top: 22px; }
+.graph-section .memory-graph { padding: 0; margin-bottom: 0; }
+.graph-section .activity-frame { margin-top: 10px; }
+.graph-evidence { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-top: 10px; font-size: 12px; }
+.graph-quote { flex-basis: 100%; color: var(--muted); font-size: 11px; line-height: 1.7; }
+.graph-missing { color: var(--muted); }
+.graph-relations td { white-space: normal; vertical-align: top; }
+.graph-relations small { display: block; color: var(--muted); }
+.graph-relations .graph-arrow { width: 1%; color: var(--muted); }
+.graph-relations .row-action { width: 1%; padding: 2px 6px; }
+.graph-relations .confirm-bar { margin: 0; }
+.graph-group { margin-top: 22px; }
+.graph-group .group-row { justify-content: flex-start; align-items: baseline; }
+.graph-group .group-row h3 { flex: 0 0 150px; color: var(--muted); }
+.graph-links { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; font-size: 12px; }
+.graph-links small { margin-left: 4px; color: var(--muted); font-size: 10.5px; }
+.graph-log td:nth-child(4), .graph-log td[colspan] { white-space: normal; }
+.graph-log .row-disclosure { width: 20px; height: 20px; margin-right: 4px; vertical-align: middle; }
+.graph-change { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+.graph-change small { color: var(--muted); }
+.graph-change pre { max-height: 240px; overflow: auto; margin-top: 4px; }
+.graph-more { margin-top: 10px; }

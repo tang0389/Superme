@@ -6,8 +6,8 @@ from contextlib import contextmanager
 from typing import Iterator
 
 from sqlalchemy import (
-    JSON, Boolean, CheckConstraint, Column, ForeignKey, Integer, MetaData, String, Table,
-    Text, create_engine, event, select,
+    JSON, Boolean, CheckConstraint, Column, ForeignKey, Integer, MetaData, PrimaryKeyConstraint, String, Table,
+    Text, UniqueConstraint, create_engine, event, select,
 )
 from sqlalchemy.engine import Connection, URL
 from sqlalchemy.exc import SQLAlchemyError
@@ -17,7 +17,7 @@ from .errors import HubError
 from .paths import RuntimePaths
 
 
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 metadata = MetaData()
 resources = Table(
     "resources", metadata,
@@ -214,9 +214,80 @@ library_folders = Table(
     Column("updated_at", String(32), nullable=False),
 )
 
+# P19: the Library knowledge graph. Concepts are nodes, papers attach to nodes, every write leaves a log row.
+_STAMPS = ("created_by", "updated_by", "created_at", "updated_at")
+graph_nodes = Table(
+    "graph_nodes", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("type", String(16), nullable=False),
+    Column("name", String(120), nullable=False),
+    Column("name_key", String(120), nullable=False),
+    Column("aliases", JSON, nullable=False),
+    Column("description", Text, nullable=False),
+    Column("kind", String(16), nullable=True),
+    Column("stage", String(16), nullable=True),
+    Column("condition", Text, nullable=True),
+    Column("pages", JSON, nullable=False),
+    Column("evidence", JSON, nullable=True),
+    *(Column(name, String(64 if name.endswith("_by") else 32), nullable=name.endswith("_by")) for name in _STAMPS),
+)
+graph_papers = Table(
+    "graph_papers", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("title", String(300), nullable=False),
+    Column("title_key", String(300), nullable=False),
+    Column("authors", JSON, nullable=False),
+    Column("year", Integer, nullable=True),
+    Column("venue", String(300), nullable=True),
+    Column("locations", JSON, nullable=False),
+    *(Column(name, String(64 if name.endswith("_by") else 32), nullable=name.endswith("_by")) for name in _STAMPS),
+)
+graph_identifiers = Table(
+    "graph_identifiers", metadata,
+    Column("scheme", String(8), nullable=False),
+    Column("value", String(300), nullable=False),
+    Column("paper_id", String(36), ForeignKey("graph_papers.id", ondelete="CASCADE"), nullable=False),
+    PrimaryKeyConstraint("scheme", "value"),
+)
+graph_relations = Table(
+    "graph_relations", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("source", String(36), ForeignKey("graph_nodes.id", ondelete="CASCADE"), nullable=False),
+    Column("type", String(16), nullable=False),
+    Column("target", String(36), ForeignKey("graph_nodes.id", ondelete="CASCADE"), nullable=False),
+    Column("problem", String(36), ForeignKey("graph_nodes.id", ondelete="CASCADE"), nullable=True),
+    Column("problem_key", String(36), nullable=False),
+    Column("condition", Text, nullable=True),
+    Column("evidence", JSON, nullable=True),
+    *(Column(name, String(64 if name.endswith("_by") else 32), nullable=name.endswith("_by")) for name in _STAMPS),
+    UniqueConstraint("source", "type", "target", "problem_key"),
+)
+graph_attachments = Table(
+    "graph_attachments", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("paper_id", String(36), ForeignKey("graph_papers.id", ondelete="CASCADE"), nullable=False),
+    Column("node_id", String(36), ForeignKey("graph_nodes.id", ondelete="CASCADE"), nullable=False),
+    Column("role", String(16), nullable=False),
+    *(Column(name, String(64 if name.endswith("_by") else 32), nullable=name.endswith("_by")) for name in _STAMPS),
+    UniqueConstraint("paper_id", "node_id", "role"),
+)
+graph_log = Table(
+    "graph_log", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("time", String(32), nullable=False),
+    Column("client", String(64), nullable=False),
+    Column("op", String(8), nullable=False),
+    Column("kind", String(12), nullable=False),
+    Column("item", String(36), nullable=False),
+    Column("before", JSON, nullable=True),
+    Column("after", JSON, nullable=True),
+    Column("cascade", JSON, nullable=True),
+)
+GRAPH_TABLES = (graph_nodes, graph_papers, graph_identifiers, graph_relations, graph_attachments, graph_log)
+
 # Fixed gateway tool names of the memory and library modules; MCP tools and API endpoints never take them.
 RESERVED_GATEWAY_NAMES = frozenset({"memory_remember", "memory_recall", "memory_update", "memory_topic", "library_browse", "library_read",
-                                    "library_search", "skill_list", "skill_read"})
+                                    "library_search", "library_graph_read", "library_graph_write", "skill_list", "skill_read"})
 
 _MEMORY_FTS = (
     "CREATE VIRTUAL TABLE memory_fts USING fts5(title_search, search, content='memory_entries', "
@@ -353,9 +424,15 @@ def _migration_16(connection: Connection) -> None:
         connection.exec_driver_sql('ALTER TABLE skills ADD COLUMN "commit" VARCHAR(40)')
 
 
+def _migration_17(connection: Connection) -> None:
+    # P19: the Library knowledge graph.
+    for table in GRAPH_TABLES:
+        table.create(connection, checkfirst=False)
+
+
 MIGRATIONS = ((1, _migration_1), (2, _migration_2), (3, _migration_3), (4, _migration_4), (5, _migration_5),
               (6, _migration_6), (7, _migration_7), (8, _migration_8), (9, _migration_9), (10, _migration_10),
-              (11, _migration_11), (12, _migration_12), (13, _migration_13), (14, _migration_14), (15, _migration_15), (16, _migration_16))
+              (11, _migration_11), (12, _migration_12), (13, _migration_13), (14, _migration_14), (15, _migration_15), (16, _migration_16), (17, _migration_17))
 
 
 class SQLiteStore:
@@ -404,7 +481,7 @@ class SQLiteStore:
                 connection.execute(resources.select().limit(0))
                 for table in (mcp_servers, credentials, api_connections, skills, memory_entries, clients, library_folders, tools,
                               memory_history, memory_retrieval, memory_index_state, memory_details, memory_topics,
-                              memory_topic_entries):
+                              memory_topic_entries, *GRAPH_TABLES):
                     connection.execute(table.select().limit(0))
                 connection.exec_driver_sql("SELECT rowid FROM memory_fts LIMIT 0")
             return current

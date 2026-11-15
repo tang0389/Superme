@@ -27,7 +27,8 @@ def test_tool_list_offers_memory_topic_and_no_graph_wording(start):
     assert {'id', 'title', 'description', 'summary', 'add', 'remove', 'version'} <= props['memory_topic']
     assert not any(re.search('(?i)delete|forget|drop', key) for key in props['memory_topic'])  # agents cannot delete topics
     assert instructions[:250] == OPENING and 'memory_topic' in instructions and 'details' in instructions
-    for text in [instructions, *(json.dumps(tool, ensure_ascii=False) for tool in memory.values())]:
+    library_graph_read = re.compile(r'library_graph_read(_write)?|a concept graph')  # P19: the Library's own graph, not memory's
+    for text in [library_graph_read.sub('', instructions), *(json.dumps(tool, ensure_ascii=False) for tool in memory.values())]:
         assert not GRAPH.search(text), GRAPH.search(text)
         assert not re.search(r'[　-鿿]', text)  # English only
 

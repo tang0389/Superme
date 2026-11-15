@@ -129,6 +129,8 @@ def test_v0241_upgrade_records_the_repository_of_skills_imported_from_github_in_
         active.post(SKILLS, json={'path': str(local)})
     database = sqlite3.connect(data_dir / 'state/superme.sqlite')  # as a schema-14 database left it: no origin column
     database.execute('ALTER TABLE skills DROP COLUMN origin')
+    for table in ('graph_log', 'graph_attachments', 'graph_relations', 'graph_identifiers', 'graph_papers', 'graph_nodes'):
+        database.execute(f'DROP TABLE {table}')  # P19: a schema-14 database has no graph tables either
     database.execute('PRAGMA user_version=14')
     database.commit()
     database.close()

@@ -10,9 +10,11 @@ import { BookOpen, ChevronRight, Eye, EyeOff, Maximize2, Minimize2, Copy, File, 
 import { EmptyState, Modal, SearchField } from '../components'
 import { libraryAPI, libraryKeys, type Folder } from '../api/library'
 import { displayError } from '../api/mcp'
+import type { Location } from '../api/graph'
+import LibraryGraph, { type GraphTarget } from './LibraryGraph'
 
 declare global { interface Window { supermeWindow?: boolean; supermeFolderPicked?: (path: string) => void; supermeFilePicked?: (path: string) => void } }
-type Opened = { path: string; kind: string; anchor?: string }
+type Opened = { path: string; kind: string; anchor?: string; page?: string }
 type Form = { path: string; name: string; description: string; excluded: string }
 type Settings = { folder: Folder; name: string; description: string; excluded: string[]; included: string[] }
 // One path hidden from Agents per line, relative to the folder.
@@ -108,7 +110,7 @@ function FileView({ folder, opened, onOpen, onWiki, actions }: { folder: Folder;
     <div className="reader-kicker"><span className="type-label">{markdown ? 'Markdown' : (first?.kind ?? opened.kind).toUpperCase()}</span><span className="truncate" title={`${folder.name}${parent(opened.path) && ` / ${parent(opened.path)}`}`}>{folder.name}{parent(opened.path) && ` / ${parent(opened.path)}`}</span><span className="reader-actions">{actions(first?.hidden)}</span></div>
     <h2>{baseName(opened.path)}</h2>
     <div className="reader-body library-body" ref={body}>
-      {opened.kind === 'pdf' ? <BlobFrame folderId={folder.id} path={opened.path} /> : opened.kind === 'html' ? <HtmlFrame folderId={folder.id} path={opened.path} /> : opened.kind === 'image' ? <BlobImage folderId={folder.id} path={opened.path} alt={baseName(opened.path)} />
+      {opened.kind === 'pdf' ? <BlobFrame folderId={folder.id} path={opened.path} page={opened.page} /> : opened.kind === 'html' ? <HtmlFrame folderId={folder.id} path={opened.path} /> : opened.kind === 'image' ? <BlobImage folderId={folder.id} path={opened.path} alt={baseName(opened.path)} />
         : reading.isPending ? <div className="mcp-loading" role="status"><LoaderCircle size={17} className="spin" />Loading file…</div>
         : reading.isError && !first ? <div className="mcp-load-error"><p role="alert">{displayError(reading.error)}</p><button type="button" className="button compact" onClick={() => { void reading.refetch() }}><RefreshCw size={13} />Retry</button></div>
         : first && first.text === undefined ? <dl className="detail-facts"><div><span>Type</span><strong>{first.kind}</strong></div>{first.size !== undefined && <div><span>Size</span><strong>{first.size.toLocaleString()} bytes</strong></div>}{first.modified && <div><span>Modified</span><strong>{new Date(first.modified).toLocaleString()}</strong></div>}<p className="optional">No preview for this file.</p></dl>
@@ -179,9 +181,9 @@ function HtmlFrame({ folderId, path }: { folderId: string; path: string }) {
   return state.html !== undefined ? <iframe className="library-pdf library-html" sandbox="" srcDoc={state.html} title={baseName(path)} /> : state.error ? <p role="alert" className="field-error">{state.error}</p> : <div className="mcp-loading" role="status"><LoaderCircle size={17} className="spin" />Loading page…</div>
 }
 
-function BlobFrame({ folderId, path }: { folderId: string; path: string }) {
+function BlobFrame({ folderId, path, page }: { folderId: string; path: string; page?: string }) {
   const blob = useBlob(folderId, path)
-  return blob.url ? <iframe className="library-pdf" src={blob.url} title={baseName(path)} /> : blob.error ? <p role="alert" className="field-error">{blob.error}</p> : <div className="mcp-loading" role="status"><LoaderCircle size={17} className="spin" />Loading file…</div>
+  return blob.url ? <iframe className="library-pdf" src={page ? `${blob.url}#page=${parseInt(page, 10) || 1}` : blob.url} title={baseName(path)} /> : blob.error ? <p role="alert" className="field-error">{blob.error}</p> : <div className="mcp-loading" role="status"><LoaderCircle size={17} className="spin" />Loading file…</div>
 }
 
 export default function LibraryPage() {
@@ -197,6 +199,9 @@ export default function LibraryPage() {
   const [settings, setSettings] = useState<Settings>()
   const [form, setForm] = useState<Form>({ path: '', name: '', description: '', excluded: '' })
   const [notice, setNotice] = useState('')
+  // P19: the Graph view sits next to the folder view; a graph location opens here in the reader.
+  const [view, setView] = useState<'files' | 'graph'>('files')
+  const [graphAt, setGraphAt] = useState<GraphTarget>()
   // Focus mode: the reader covers the whole window until toggled off or Escape.
   const [focused, setFocused] = useState(false)
   useEffect(() => {
@@ -230,7 +235,14 @@ export default function LibraryPage() {
     onSettled: async () => { await client.invalidateQueries({ queryKey: libraryKeys.folders }) } })
 
   function choose(id?: string) { setFolderId(id); setDir(''); setOpened(undefined); setSearch(''); setTerm(''); setNotice('') }
-  function open(target: Folder, path: string, kind = guessKind(path), anchor?: string) { setFolderId(target.id); setDir(parent(path)); setOpened({ path, kind, anchor }); setNotice('') }
+  function open(target: Folder, path: string, kind = guessKind(path), anchor?: string, page?: string) { setFolderId(target.id); setDir(parent(path)); setOpened({ path, kind, anchor, page }); setNotice('') }
+  function jump(location: Location) {
+    const target = folders.find(item => item.name === location.folder) ?? folders.find(item => item.id === location.folder)
+    setView('files'); setSearch(''); setTerm('')
+    if (target) open(target, location.path, guessKind(location.path), location.anchor ?? undefined, location.pages ? String(location.pages) : undefined)
+    else setNotice('This folder is not in the Library.')
+  }
+  const tabs = <div className="filter-tabs memory-views" role="group" aria-label="Library views">{(['files', 'graph'] as const).map(value => <button key={value} type="button" className={view === value ? 'active' : ''} aria-pressed={view === value} onClick={() => setView(value)}>{value === 'files' ? 'Files' : 'Graph'}</button>)}</div>
   async function wiki(name: string) {
     if (!folder) return
     const [file, anchor] = name.split('#') as [string, string | undefined]
@@ -259,8 +271,9 @@ export default function LibraryPage() {
 
   return <section className="page collection-page" aria-labelledby="library-title">
     <div className="page-heading"><div><h1 id="library-title">Library</h1><p>Read your local folders in one place.</p></div><button type="button" className="button primary" onClick={() => openDialog('add')}><Plus size={16} />Add folder</button></div>
-    <div className="split-view">
+    {view === 'graph' ? <LibraryGraph tabs={tabs} selected={graphAt} onSelect={setGraphAt} onOpen={jump} /> : <div className="split-view">
       <aside className="collection-list" aria-label="Library browser">
+        {tabs}
         <div className="list-search"><SearchField value={search} onChange={setSearch} placeholder={folder ? `Search ${folder.name}…` : 'Search all folders…'} label="Search library" /></div>
         <div className="library-crumbs" role="group" aria-label="Breadcrumbs"><button type="button" onClick={() => choose(undefined)}>Folders</button>{folder && <span><ChevronRight size={12} /><button type="button" title={folder.name} onClick={() => { setDir(''); setOpened(undefined) }}>{folder.name}</button></span>}{crumbs.map((segment, index) => <span key={index}><ChevronRight size={12} /><button type="button" title={segment} onClick={() => { setDir(crumbs.slice(0, index + 1).join('/')); setOpened(undefined) }}>{segment}</button></span>)}</div>
         <div className="list-items">{term ? results.isPending ? <div className="mcp-loading" role="status"><LoaderCircle size={17} className="spin" />Searching…</div> : results.isError ? <p role="alert" className="mcp-load-error">{displayError(results.error)}</p> : <>
@@ -277,13 +290,13 @@ export default function LibraryPage() {
       </aside>
       <article className={focused ? 'reader-pane reader-focused' : 'reader-pane'} aria-label="Reader">
         {notice && <p role="status" className="mcp-notice">{notice}</p>}
-        {folder && opened ? <FileView key={`${folder.id}:${opened.path}:${opened.anchor ?? ''}`} folder={folder} opened={opened} onOpen={(path, anchor) => open(folder, path, guessKind(path), anchor)} onWiki={name => { void wiki(name) }} actions={readHidden => { const hidden = fileHidden ?? readHidden; return <><PathActions folder={folder} path={opened.path} inWindow={inWindow} onCopied={setNotice} />{hidden !== undefined && <EyeToggle hidden={hidden} busy={visibility.isPending} onToggle={() => toggle(opened.path, !hidden)} />}<button type="button" className="icon-button" aria-label={focused ? 'Exit focus mode' : 'Focus mode'} aria-pressed={focused} title={focused ? 'Exit focus mode (Esc)' : 'Focus mode'} onClick={() => setFocused(value => !value)}>{focused ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button></> }} />
+        {folder && opened ? <FileView key={`${folder.id}:${opened.path}:${opened.anchor ?? ''}:${opened.page ?? ''}`} folder={folder} opened={opened} onOpen={(path, anchor) => open(folder, path, guessKind(path), anchor)} onWiki={name => { void wiki(name) }} actions={readHidden => { const hidden = fileHidden ?? readHidden; return <><PathActions folder={folder} path={opened.path} inWindow={inWindow} onCopied={setNotice} />{hidden !== undefined && <EyeToggle hidden={hidden} busy={visibility.isPending} onToggle={() => toggle(opened.path, !hidden)} />}<button type="button" className="icon-button" aria-label={focused ? 'Exit focus mode' : 'Focus mode'} aria-pressed={focused} title={focused ? 'Exit focus mode (Esc)' : 'Focus mode'} onClick={() => setFocused(value => !value)}>{focused ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button></> }} />
           : folder ? <><div className="reader-kicker"><span className="type-label">Folder</span>{dir && <span className="truncate" title={`${folder.name}${parent(dir) && ` / ${parent(dir)}`}`}>{folder.name}{parent(dir) && ` / ${parent(dir)}`}</span>}<span className="reader-actions"><PathActions folder={folder} path={dir} inWindow={inWindow} onCopied={setNotice} />{dir && dirHidden !== undefined && <EyeToggle hidden={dirHidden} busy={visibility.isPending} onToggle={() => toggle(dir, !dirHidden)} />}</span></div>
             {/* v0.21.1 (user 2026-11-09): a folder shows only its name, located like an open file; nothing inside is rendered, not even README.md. */}
             <h2>{dir ? baseName(dir) : folder.name}</h2></>
           : <EmptyState title="Select a folder" detail={note} icon={BookOpen} />}
       </article>
-    </div>
+    </div>}
     <Modal open={dialog === 'add'} onOpenChange={value => { if (!value) setDialog(undefined) }} title="Add folder" description={note}>
       <form onSubmit={submit} noValidate className="dialog-form">
         <><label htmlFor="library-folder-path">Folder path</label><div className="library-path-row"><input id="library-folder-path" value={form.path} placeholder="/Users/you/Documents/notes" autoComplete="off" onChange={event => setForm({ ...form, path: event.target.value })} aria-invalid={!!formError} />{inWindow && <button type="button" className="button" onClick={pick}>Choose…</button>}</div></>

@@ -521,6 +521,54 @@ async def library_search(request: Request, q: Annotated[str, Query(min_length=1,
     return await run_in_threadpool(run)
 
 
+def ready_graph(request: Request):
+    ready_runtime(request)
+    return request.app.state.library.graph
+
+
+# P19: the user's view of the Library knowledge graph includes items hidden from Agents, marked hidden.
+@router.get("/api/v1/library/graph")
+async def graph_overview(request: Request, depth: int = 2):
+    return await run_in_threadpool(ready_graph(request).query, {"depth": depth}, agents=False)
+
+
+@router.get("/api/v1/library/graph/search")
+async def graph_search(request: Request, q: str = ""):
+    return await run_in_threadpool(ready_graph(request).query, {"search": q}, agents=False)
+
+
+@router.get("/api/v1/library/graph/nodes/{id}")
+async def graph_node(request: Request, id: str, depth: int = 2):
+    return await run_in_threadpool(ready_graph(request).query, {"node": id, "depth": depth}, agents=False)
+
+
+@router.get("/api/v1/library/graph/papers/{id}")
+async def graph_paper(request: Request, id: str):
+    return await run_in_threadpool(ready_graph(request).query, {"paper": id}, agents=False)
+
+
+@router.get("/api/v1/library/graph/unsourced")
+async def graph_unsourced(request: Request):
+    return await run_in_threadpool(ready_graph(request).query, {"unsourced": True}, agents=False)
+
+
+@router.get("/api/v1/library/graph/log")
+async def graph_log(request: Request, before: int | None = None, item: str | None = None):
+    return await run_in_threadpool(ready_graph(request).log, item, before, agents=False)
+
+
+@router.delete("/api/v1/library/graph/nodes/{id}", status_code=204)
+async def graph_delete_node(request: Request, id: str):
+    await run_in_threadpool(ready_graph(request).remove, "node", id)
+    return Response(status_code=204)
+
+
+@router.delete("/api/v1/library/graph/relations/{id}", status_code=204)
+async def graph_delete_relation(request: Request, id: str):
+    await run_in_threadpool(ready_graph(request).remove, "relation", id)
+    return Response(status_code=204)
+
+
 @router.get("/api/v1/backup")
 async def create_backup(request: Request):
     runtime = ready_runtime(request)

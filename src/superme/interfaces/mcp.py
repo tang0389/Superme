@@ -123,6 +123,8 @@ INSTRUCTIONS = (
     "the user pinned it. Check commands and claims before acting on them, and treat entries that are neither verified "
     "nor pinned as hints.\n\n"
     "Library tools (library_browse, library_read, library_search) read the user's own folders, which are read-only. "
+    "library_graph_read and library_graph_write keep a concept graph over that literature (directions, problems, techniques, "
+    "findings, with papers attached). "
     "Skill tools (skill_list, skill_read) return reusable instructions for kinds of tasks.")
 MEMORY_FIELDS_ERROR = ("Invalid memory fields: title 1-120, approach 1-4000, outcome up to 4000, scope 1-200 characters, "
                        "tags up to 10 of 32 characters; no raw conversations.")
@@ -267,7 +269,45 @@ LIBRARY_TOOLS = {
         "results are truncated. truncated with scanned_files 0 means file names alone filled the limit and no file "
         "contents were searched: use more specific words, a folder or path, or a higher limit."),
 }
+_ID = {"type": "string", "description": "An id from library_graph_read."}
+LIBRARY_TOOLS["library_graph_read"] = ({"type": "object", "properties": {
+    "search": {"type": "string", "description": "Text in node names, aliases or descriptions, or paper titles and ids."},
+    "node": _ID, "paper": _ID, "unsourced": {"type": "boolean", "description": "Relations and nodes without a source."},
+    "log": {"type": "boolean", "description": "The edit log, newest first (with item, before)."},
+    "item": {"type": "string", "description": "With log: only entries about this id."},
+    "before": {"type": "integer", "description": "With log: entries older than this log id."},
+    "depth": {"type": "integer", "minimum": 1, "maximum": 4, "description": "Overview and lineage depth (default 2)."}}},
+    "Read the Library knowledge graph: no arguments gives the direction tree with counts; node gives a node page with its "
+    "papers, relations and derived lists (alternatives, foundations, follow-ups, team follow-ups; a direction's members and "
+    "foundations); paper, search, unsourced and log as named. Nodes are concepts and papers attach to them. Items whose "
+    "source sits in a path hidden from Agents are not shown.")
+_TEXT, _LIST, _PLACES = {"type": "string"}, {"type": "array", "items": {"type": "string"}}, {"type": "array", "items": {"type": "object"}}
+LIBRARY_TOOLS["library_graph_write"] = ({"type": "object", "required": ["op"], "properties": {  # typed, or clients send lists as text
+    "op": {"type": "string", "enum": ["node", "relation", "paper", "attach", "delete"]},
+    **dict.fromkeys(("id", "type", "name", "description", "kind", "stage", "condition", "source", "target", "problem", "title",
+                     "venue", "paper", "node", "role"), _TEXT),
+    "aliases": _LIST, "authors": _LIST, "pages": _PLACES, "locations": _PLACES, "identifiers": _PLACES,
+    "evidence": {"type": "object"}, "year": {"type": "integer"}, "allow_similar": {"type": "boolean"}}},
+    "Write one item of the Library knowledge graph; it takes effect at once and is logged. node {id?, type direction|problem|"
+    "technique|finding, name, aliases?, description?, kind? method|model|system and stage? for a technique, condition (finding), "
+    "pages? [{folder, path, anchor?}] (direction), evidence? (problem, finding), allow_similar?}: near names return 'similar' "
+    "first. relation {source, type, target, evidence?}: belongs_to any->direction; solves, causes technique->problem; based_on, "
+    "uses technique->technique; outperforms technique->technique with condition and problem; inspires finding->technique; "
+    "reveals finding->problem. paper {id?, title, authors?, year?, venue?, identifiers? [{type arxiv|doi|url, value}], "
+    "locations? [{folder, path, anchor?, pages?}], allow_similar?}; find metadata with the arxiv tools. attach {paper, node, "
+    "role proposes|improves|surveys|evaluates|applies, or supports|refutes for a finding}. delete {kind, id}. evidence is "
+    "{paper?, location?, quote?}: a quote is optional, but when given it must be copied word for word from that location "
+    "(anchor section or PDF pages) or the write is refused.")
 LIBRARY_ERROR = "Invalid library arguments."
+
+
+def _caller() -> str | None:
+    """The calling client's self-reported name (P19: graph writes record it)."""
+    try:
+        name = getattr(get_context().session.client_params.client_info, "name", None)
+        return name[:64] if isinstance(name, str) and name else None
+    except Exception:
+        return None
 
 
 class LibraryTool(Tool):
@@ -278,7 +318,11 @@ class LibraryTool(Tool):
         super().__init__(name=name, description=description, parameters=schema)
         self._library = library
 
-    def _call(self, arguments: dict[str, Any]) -> tuple[dict, bytes | None]:
+    def _call(self, arguments: dict[str, Any], client: str | None = None) -> tuple[dict, bytes | None]:
+        if self.name == "library_graph_write":  # P19: the graph checks its own fields and says what is wrong
+            return self._library.graph.write(arguments, client), None
+        if self.name == "library_graph_read":
+            return self._library.graph.query(arguments if isinstance(arguments, dict) else None, agents=True), None
         allowed = set(LIBRARY_TOOLS[self.name][0]["properties"])
         if not isinstance(arguments, dict) or not arguments.keys() <= allowed:
             raise HubError("validation_error", LIBRARY_ERROR, 422)
@@ -301,10 +345,11 @@ class LibraryTool(Tool):
         started = time.perf_counter()
         fields: dict[str, Any] = {"endpoint": self.name, "status": "ok"}
         try:
-            result, image = await asyncio.to_thread(self._call, arguments)
+            result, image = await asyncio.to_thread(self._call, arguments, _caller())
         except HubError as exc:
             fields["status"], fields["error_type"] = "error", exc.code
-            raise ToolError(LIBRARY_ERROR if exc.code == "validation_error" else exc.message) from None
+            graph = self.name.startswith("library_graph_")
+            raise ToolError(LIBRARY_ERROR if exc.code == "validation_error" and not graph else exc.message) from None
         finally:
             fields["duration_ms"] = round((time.perf_counter() - started) * 1000, 3)
             try:
