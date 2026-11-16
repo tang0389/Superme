@@ -39,8 +39,8 @@ def test_the_whole_map_starts_from_the_top_level_directions_and_ends_with_nodes_
     n['alpha'], n['beta'] = (g.node('technique', name, allow_similar=True) for name in ('Alpha island', 'Beta island'))
     g.relate(n['alpha'], 'based_on', n['beta'])
     keys, relations, more = seen(client, n)
-    assert keys[:-2] == ['agents', 'root', 'po', 'clip', 'clipcov', 'dapo', 'entropy', 'grpo', 'length', 'ppo', 'finding', 'asym', 'r1', 'drgrpo', 'reinforce', 'upper'], keys
-    assert set(keys[-2:]) == {'alpha', 'beta'} and more == 0 and relations == {*EDGES, ('alpha', 'based_on', 'beta')}
+    assert keys[:-3] == ['agents', 'root', 'po', 'clip', 'clipcov', 'dapo', 'entropy', 'grpo', 'length', 'ppo', 'finding', 'asym', 'r1', 'drgrpo', 'reinforce', 'upper'], keys
+    assert set(keys[-3:]) == {'alpha', 'beta', g.holder} and more == 0 and relations == {*EDGES, ('alpha', 'based_on', 'beta')}  # P20c: the holder too
 
 def test_the_map_keeps_100_nodes_nearest_layers_first_and_counts_the_rest(client):  # user 2026-11-15: 300 -> 100
     g = Graph(client)

@@ -81,6 +81,11 @@ def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | N
         try:
             await run_in_threadpool(runtime.start)
             backups = asyncio.create_task(daily_backups())
+            try:  # P20c: papers left unused before P20c; never fails the start
+                await run_in_threadpool(library.graph.tidy)
+            except Exception as exc:
+                with suppress(HubError):
+                    await run_in_threadpool(runtime.log, "graph_tidy_failed", error_type=type(exc).__name__)
             await run_in_threadpool(skills.refresh_clients)  # P16: rebuilt at every start; never fails the start
             manager.open()
             tools.open()

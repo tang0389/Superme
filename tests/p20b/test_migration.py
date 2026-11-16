@@ -23,7 +23,7 @@ def listed(active, **params):
 
 def seen(active):
     """Memory and graph as the user sees them: entries in both lists with history, topics, the graph overview, lists, pages and log."""
-    graph = {path: ok(active.get(f'{GRAPH}{path}')) for path in ('', '/nodes', '/log', f'/papers/{PAPER}')}
+    graph = {path: ok(active.get(f'{GRAPH}{path}')) for path in ('', '/nodes', '/log')}  # P20c: no paper page; PAPER is in its node's details
     nodes = [node['id'] for group in graph['/nodes'].values() for node in group['items']]
     return {'entries': {i: (ok(active.get(f'{MEMORY}/{i}')), ok(active.get(f'{MEMORY}/{i}/history'))) for i in listed(active) + listed(active, suppressed='true')},
             'topics': ok(active.get(TOPICS)), 'graph': graph, 'nodes': {n: ok(active.get(f'{GRAPH}/nodes/{n}')) for n in nodes}}

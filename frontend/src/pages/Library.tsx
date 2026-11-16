@@ -11,7 +11,8 @@ import { EmptyState, Modal, SearchField } from '../components'
 import { libraryAPI, libraryKeys, type Folder } from '../api/library'
 import { displayError } from '../api/mcp'
 import type { Location } from '../api/graph'
-import LibraryGraph, { type GraphTarget } from './LibraryGraph'
+import LibraryGraph, { ShowInGraph } from './LibraryGraph'
+import { useNav, usePlace } from '../nav'
 
 declare global { interface Window { supermeWindow?: boolean; supermeFolderPicked?: (path: string) => void; supermeFilePicked?: (path: string) => void } }
 type Opened = { path: string; kind: string; anchor?: string; page?: string }
@@ -189,9 +190,11 @@ function BlobFrame({ folderId, path, page }: { folderId: string; path: string; p
 export default function LibraryPage() {
   const client = useQueryClient()
   const inWindow = useInWindow()
-  const [folderId, setFolderId] = useState<string>()
-  const [dir, setDir] = useState('')
-  const [opened, setOpened] = useState<Opened>()
+  // P20c §4: the folder, directory, open file, Files / Graph and the graph's selected node are places for Back / Forward.
+  const [place, go] = usePlace<{ view: 'files' | 'graph'; folder?: string; dir: string; opened?: Opened; node?: string }>('library', { view: 'files', dir: '' })
+  const { view, folder: folderId, dir, opened, node: graphNode } = place
+  const { moves } = useNav()
+  useEffect(() => { if (moves) { setSearch(''); setTerm(''); setNotice('') } }, [moves])  // Back / Forward show the place, not a search left over
   const [search, setSearch] = useState('')
   const [term, setTerm] = useState('')
   const [dialog, setDialog] = useState<'add' | 'delete' | 'settings'>()
@@ -199,10 +202,6 @@ export default function LibraryPage() {
   const [settings, setSettings] = useState<Settings>()
   const [form, setForm] = useState<Form>({ path: '', name: '', description: '', excluded: '' })
   const [notice, setNotice] = useState('')
-  // P19: the Graph view sits next to the folder view; a graph location opens here in the reader.
-  const [view, setView] = useState<'files' | 'graph'>('files')
-  const [graphAt, setGraphAt] = useState<GraphTarget>()
-  const [graphMapped, setGraphMapped] = useState(true)  // P20: the Graph view's Page or Map, kept while the reader is open
   // Focus mode: the reader covers the whole window until toggled off or Escape.
   const [focused, setFocused] = useState(false)
   useEffect(() => {
@@ -221,7 +220,7 @@ export default function LibraryPage() {
   const results = useQuery({ queryKey: ['library', 'search', folder?.name, term], enabled: !!term, networkMode: 'always', retry: false, queryFn: () => libraryAPI.search(term, { folder: folder?.name, limit: 100 }) })
   const save = useMutation({ networkMode: 'always', retry: false,
     mutationFn: async (input: Form) => libraryAPI.add({ path: input.path.trim(), ...(input.name.trim() ? { name: input.name.trim() } : {}), ...(input.description.trim() ? { description: input.description.trim() } : {}), ...(excludedList(input.excluded).length ? { excluded: excludedList(input.excluded) } : {}) }),
-    onSuccess: item => { setFolderId(item.id); setDir(''); setOpened(undefined); setDialog(undefined); setNotice('Folder added.') },
+    onSuccess: item => { go(previous => ({ ...previous, view: 'files', folder: item.id, dir: '', opened: undefined }), true); setDialog(undefined); setNotice('Folder added.') },
     onSettled: async () => { await client.invalidateQueries({ queryKey: libraryKeys.folders }) } })
   const edit = useMutation({ networkMode: 'always', retry: false,
     mutationFn: (input: Settings) => libraryAPI.update(input.folder.id, input.folder.version, { name: input.name.trim(), description: input.description.trim(), excluded: input.excluded, included: input.included }),
@@ -232,18 +231,18 @@ export default function LibraryPage() {
     onSuccess: () => setNotice(''), onError: error => setNotice(displayError(error)),
     onSettled: async () => { await client.invalidateQueries({ queryKey: libraryKeys.all }) } })
   const removal = useMutation({ networkMode: 'always', retry: false, mutationFn: (item: Folder) => libraryAPI.remove(item.id, item.version),
-    onSuccess: () => { choose(undefined); setDialog(undefined); setNotice('Folder removed from the Library. Its files were not touched.') },
+    onSuccess: () => { choose(undefined, true); setDialog(undefined); setNotice('Folder removed from the Library. Its files were not touched.') },
     onSettled: async () => { await client.invalidateQueries({ queryKey: libraryKeys.folders }) } })
 
-  function choose(id?: string) { setFolderId(id); setDir(''); setOpened(undefined); setSearch(''); setTerm(''); setNotice('') }
-  function open(target: Folder, path: string, kind = guessKind(path), anchor?: string, page?: string) { setFolderId(target.id); setDir(parent(path)); setOpened({ path, kind, anchor, page }); setNotice('') }
+  function choose(id?: string, replace = false) { go(previous => ({ ...previous, folder: id, dir: '', opened: undefined }), replace); setSearch(''); setTerm(''); setNotice('') }
+  function open(target: Folder, path: string, kind = guessKind(path), anchor?: string, page?: string) { go(previous => ({ ...previous, view: 'files', folder: target.id, dir: parent(path), opened: { path, kind, anchor, page } })); setNotice('') }
   function jump(location: Location) {
     const target = folders.find(item => item.name === location.folder) ?? folders.find(item => item.id === location.folder)
-    setView('files'); setSearch(''); setTerm('')
+    setSearch(''); setTerm('')
     if (target) open(target, location.path, guessKind(location.path), location.anchor ?? undefined, location.pages ? String(location.pages) : undefined)
-    else setNotice('This folder is not in the Library.')
+    else { go(previous => ({ ...previous, view: 'files' })); setNotice('This folder is not in the Library.') }
   }
-  const tabs = <div className="filter-tabs memory-views" role="group" aria-label="Library views">{(['files', 'graph'] as const).map(value => <button key={value} type="button" className={view === value ? 'active' : ''} aria-pressed={view === value} onClick={() => setView(value)}>{value === 'files' ? 'Files' : 'Graph'}</button>)}</div>
+  const tabs = <div className="filter-tabs memory-views" role="group" aria-label="Library views">{(['files', 'graph'] as const).map(value => <button key={value} type="button" className={view === value ? 'active' : ''} aria-pressed={view === value} onClick={() => go(previous => ({ ...previous, view: value }))}>{value === 'files' ? 'Files' : 'Graph'}</button>)}</div>
   async function wiki(name: string) {
     if (!folder) return
     const [file, anchor] = name.split('#') as [string, string | undefined]
@@ -272,11 +271,11 @@ export default function LibraryPage() {
 
   return <section className="page collection-page" aria-labelledby="library-title">
     <div className="page-heading"><div><h1 id="library-title">Library</h1><p>Read your local folders in one place.</p></div><button type="button" className="button primary" onClick={() => openDialog('add')}><Plus size={16} />Add folder</button></div>
-    {view === 'graph' ? <LibraryGraph tabs={tabs} selected={graphAt} onSelect={setGraphAt} onOpen={jump} mapped={graphMapped} onMapped={setGraphMapped} /> : <div className="split-view">
+    {view === 'graph' ? <LibraryGraph tabs={tabs} selected={graphNode} onSelect={(node, replace) => go(previous => ({ ...previous, node }), replace)} onOpen={jump} /> : <div className="split-view">
       <aside className="collection-list" aria-label="Library browser">
         {tabs}
         <div className="list-search"><SearchField value={search} onChange={setSearch} placeholder={folder ? `Search ${folder.name}…` : 'Search all folders…'} label="Search library" /></div>
-        <div className="library-crumbs" role="group" aria-label="Breadcrumbs"><button type="button" onClick={() => choose(undefined)}>Folders</button>{folder && <span><ChevronRight size={12} /><button type="button" title={folder.name} onClick={() => { setDir(''); setOpened(undefined) }}>{folder.name}</button></span>}{crumbs.map((segment, index) => <span key={index}><ChevronRight size={12} /><button type="button" title={segment} onClick={() => { setDir(crumbs.slice(0, index + 1).join('/')); setOpened(undefined) }}>{segment}</button></span>)}</div>
+        <div className="library-crumbs" role="group" aria-label="Breadcrumbs"><button type="button" onClick={() => choose(undefined)}>Folders</button>{folder && <span><ChevronRight size={12} /><button type="button" title={folder.name} onClick={() => go(previous => ({ ...previous, dir: '', opened: undefined }))}>{folder.name}</button></span>}{crumbs.map((segment, index) => <span key={index}><ChevronRight size={12} /><button type="button" title={segment} onClick={() => go(previous => ({ ...previous, dir: crumbs.slice(0, index + 1).join('/'), opened: undefined }))}>{segment}</button></span>)}</div>
         <div className="list-items">{term ? results.isPending ? <div className="mcp-loading" role="status"><LoaderCircle size={17} className="spin" />Searching…</div> : results.isError ? <p role="alert" className="mcp-load-error">{displayError(results.error)}</p> : <>
           {results.data.hits.map((hit, index) => { const target = folders.find(item => item.name === hit.folder); return target && <button key={index} type="button" className={`collection-item ${hit.hidden ? 'agent-hidden' : ''}`} onClick={() => open(target, hit.path)}><FileText size={18} strokeWidth={1.7} /><span><strong>{baseName(hit.path)}</strong><small>{hit.kind === 'line' ? `Line ${hit.line ?? ''} · ${hit.text ?? ''}` : folder ? hit.path : `${hit.folder} / ${hit.path}`}</small></span><HiddenMark hidden={hit.hidden} /></button> })}
           {!results.data.hits.length && <EmptyState title="No matches" icon={Search} />}{results.data.truncated && <p className="optional">More matches exist; refine the search.</p>}</>
@@ -284,14 +283,14 @@ export default function LibraryPage() {
           : folders.length ? folders.map(item => <div key={item.id} className="library-folder-row"><button type="button" className="collection-item" onClick={() => choose(item.id)}><FolderIcon size={18} strokeWidth={1.7} /><span><strong>{item.name}</strong><small>{item.description || item.path}</small></span></button><button type="button" className="icon-button row-action" aria-label={`Settings for ${item.name}`} title="Folder settings" onClick={() => openSettings(item)}><Settings2 size={15} /></button></div>) : <EmptyState title="No folders yet" detail="Add a local folder to read it here." icon={FolderOpen} />
         : entries.isPending ? <div className="mcp-loading" role="status"><LoaderCircle size={17} className="spin" />Loading…</div> : entries.isError && !shown.length ? <div className="mcp-load-error"><p role="alert">{displayError(entries.error)}</p><button type="button" className="button compact" onClick={() => { void entries.refetch() }}><RefreshCw size={13} />Retry</button></div> : <>
           {shown.map(entry => { const path = dir ? `${dir}/${entry.name}` : entry.name; const Icon = entry.type === 'dir' ? FolderIcon : entry.kind === 'image' ? ImageIcon : entry.kind === 'binary' ? File : FileText
-            return <button key={path} type="button" className={`collection-item ${opened?.path === path ? 'selected' : ''} ${entry.hidden ? 'agent-hidden' : ''}`} aria-pressed={opened?.path === path} onClick={() => entry.type === 'dir' ? (setDir(path), setOpened(undefined)) : open(folder, path, entry.kind ?? guessKind(path))}><Icon size={18} strokeWidth={1.7} /><span><strong>{entry.name}</strong>{entry.type === 'file' && entry.size !== undefined && <small>{entry.kind} · {entry.size.toLocaleString()} bytes</small>}</span><HiddenMark hidden={entry.hidden} />{entry.type === 'dir' && <ChevronRight size={14} className="item-chevron" />}</button> })}
+            return <button key={path} type="button" className={`collection-item ${opened?.path === path ? 'selected' : ''} ${entry.hidden ? 'agent-hidden' : ''}`} aria-pressed={opened?.path === path} onClick={() => entry.type === 'dir' ? go(previous => ({ ...previous, dir: path, opened: undefined })) : open(folder, path, entry.kind ?? guessKind(path))}><Icon size={18} strokeWidth={1.7} /><span><strong>{entry.name}</strong>{entry.type === 'file' && entry.size !== undefined && <small>{entry.kind} · {entry.size.toLocaleString()} bytes</small>}</span><HiddenMark hidden={entry.hidden} />{entry.type === 'dir' && <ChevronRight size={14} className="item-chevron" />}</button> })}
           {!shown.length && <EmptyState title="This folder is empty" icon={FolderOpen} />}
           {entries.hasNextPage && <button type="button" className="button compact" disabled={entries.isFetchingNextPage} onClick={() => { void entries.fetchNextPage() }}>{entries.isFetchingNextPage && <LoaderCircle size={13} className="spin" />}Load more</button>}</>}</div>
         <div className="list-bottom"><BookOpen size={14} />Read-only: files are never changed</div>
       </aside>
       <article className={focused ? 'reader-pane reader-focused' : 'reader-pane'} aria-label="Reader">
         {notice && <p role="status" className="mcp-notice">{notice}</p>}
-        {folder && opened ? <FileView key={`${folder.id}:${opened.path}:${opened.anchor ?? ''}:${opened.page ?? ''}`} folder={folder} opened={opened} onOpen={(path, anchor) => open(folder, path, guessKind(path), anchor)} onWiki={name => { void wiki(name) }} actions={readHidden => { const hidden = fileHidden ?? readHidden; return <><PathActions folder={folder} path={opened.path} inWindow={inWindow} onCopied={setNotice} />{hidden !== undefined && <EyeToggle hidden={hidden} busy={visibility.isPending} onToggle={() => toggle(opened.path, !hidden)} />}<button type="button" className="icon-button" aria-label={focused ? 'Exit focus mode' : 'Focus mode'} aria-pressed={focused} title={focused ? 'Exit focus mode (Esc)' : 'Focus mode'} onClick={() => setFocused(value => !value)}>{focused ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button></> }} />
+        {folder && opened ? <FileView key={`${folder.id}:${opened.path}:${opened.anchor ?? ''}:${opened.page ?? ''}`} folder={folder} opened={opened} onOpen={(path, anchor) => open(folder, path, guessKind(path), anchor)} onWiki={name => { void wiki(name) }} actions={readHidden => { const hidden = fileHidden ?? readHidden; return <><PathActions folder={folder} path={opened.path} inWindow={inWindow} onCopied={setNotice} /><ShowInGraph folder={folder.id} path={opened.path} onOpen={jump} onPick={(node, locate) => go(previous => ({ ...previous, node, ...(locate ? { view: 'graph' as const } : {}) }), !locate)} />{hidden !== undefined && <EyeToggle hidden={hidden} busy={visibility.isPending} onToggle={() => toggle(opened.path, !hidden)} />}<button type="button" className="icon-button" aria-label={focused ? 'Exit focus mode' : 'Focus mode'} aria-pressed={focused} title={focused ? 'Exit focus mode (Esc)' : 'Focus mode'} onClick={() => setFocused(value => !value)}>{focused ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button></> }} />
           : folder ? <><div className="reader-kicker"><span className="type-label">Folder</span>{dir && <span className="truncate" title={`${folder.name}${parent(dir) && ` / ${parent(dir)}`}`}>{folder.name}{parent(dir) && ` / ${parent(dir)}`}</span>}<span className="reader-actions"><PathActions folder={folder} path={dir} inWindow={inWindow} onCopied={setNotice} />{dir && dirHidden !== undefined && <EyeToggle hidden={dirHidden} busy={visibility.isPending} onToggle={() => toggle(dir, !dirHidden)} />}</span></div>
             {/* v0.21.1 (user 2026-11-09): a folder shows only its name, located like an open file; nothing inside is rendered, not even README.md. */}
             <h2>{dir ? baseName(dir) : folder.name}</h2></>

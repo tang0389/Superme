@@ -481,15 +481,28 @@ class Graph:
         self._settle(view)
         return result
 
-    def paper_list(self) -> dict:
-        """P20b (user 2026-11-16): every paper record by title, hidden ones marked; unlinked when no node has it attached and no evidence cites it."""
+    def papers_at(self, folder_id, path) -> dict:
+        """P20c (user 2026-11-16): the papers whose locations resolve to this file, each with the nodes whose details show it
+        (attached with a role, or cited as the source of the node or of one of its relations). The user's view, hidden marked."""
+        if not isinstance(folder_id, str) or not folder_id or not isinstance(path, str) or not path.strip():
+            raise invalid("folder and path are required.")
+        target = os.path.normpath(path.strip().lstrip("/"))
         with self.store.transaction() as connection:
             view = self._view(connection, False)
-        linked = {a["paper_id"] for a in view.attachments.values()} | {(item["evidence"] or {}).get("paper") for item in [*view.nodes.values(), *view.relations.values()]}
-        keys = sorted(view.papers, key=lambda key: (view.papers[key]["title"].lower(), key))
-        items = [dict(view.paper_head(key), **({} if key in linked else {"unlinked": True})) for key in keys]
+        items = []
+        for key, paper in sorted(view.papers.items(), key=lambda item: (item[1]["title"].lower(), item[0])):
+            found = [view.resolve(place) for place in paper["locations"]]
+            if not any(place and (find_folder(view.folders, place) or {}).get("id") == folder_id
+                       and os.path.normpath(place["path"].strip().lstrip("/")) == target for place in found):
+                continue
+            uses = [{"node": view.head(a["node_id"]), "role": a["role"]} for a in view.attachments.values() if a["paper_id"] == key]
+            uses += [{"node": view.head(n), "role": None} for n, node in view.nodes.items() if (node["evidence"] or {}).get("paper") == key]
+            for r in view.relations.values():
+                if (r["evidence"] or {}).get("paper") == key:
+                    uses += [{"node": view.head(r[end]), "role": None, "relation": view.relation(r["id"])} for end in ("source", "target", "problem") if r[end]]
+            items.append({"paper": view.paper_head(key), "uses": uses})
         self._settle(view)
-        return {"items": items, "more": 0}
+        return {"items": items}
 
     def map(self, node_id: str | None, depth: int) -> dict:
         """P20: the user's map, hidden items marked. Nodes within depth of node_id, or the whole graph layered out from the
@@ -551,9 +564,10 @@ class Graph:
         if not isinstance(node_id, str) or node_id not in view.nodes or view.head(node_id) is None:
             raise missing("Node")
         def placed(paper_id: str) -> dict | None:  # §5: an attached paper shows its role, identifiers and locations
-            head = view.paper_head(paper_id)
-            places = [place for place in map(view.place, view.papers[paper_id]["locations"]) if not (view.agents and place.get("hidden"))]
-            return None if head is None else dict(head, locations=places)
+            head, paper = view.paper_head(paper_id), view.papers[paper_id]
+            places = [place for place in map(view.place, paper["locations"]) if not (view.agents and place.get("hidden"))]
+            more = {} if view.agents else {name: paper[name] for name in ("authors", "venue", "updated_by", "updated_at")}  # P20c: no paper page
+            return None if head is None else dict(head, locations=places, **more)
 
         papers = [{"attachment": a["id"], "role": a["role"], "paper": placed(a["paper_id"])}
                   for a in view.attachments.values() if a["node_id"] == node_id]
@@ -561,10 +575,15 @@ class Graph:
         for name, keys in view.derived(node_id, depth).items():
             paper_list = name in ("supported_by", "refuted_by")
             derived[name] = capped([view.paper_head(key) if paper_list else view.head(key) for key in dict.fromkeys(keys)])
-        return {"node": view.node(node_id), "papers": capped([p for p in papers if p["paper"] is not None]),
+        page = {"node": view.node(node_id), "papers": capped([p for p in papers if p["paper"] is not None]),
                 "outgoing": capped([view.relation(key) for key, r in view.relations.items() if r["source"] == node_id]),
                 "incoming": capped([view.relation(key) for key, r in view.relations.items() if node_id in (r["target"], r["problem"])]),
                 "derived": derived}
+        if not view.agents:  # P20c (user 2026-11-16): a paper lives in node details, so the user's details also list the cited ones
+            cites = [(view.nodes[node_id]["evidence"] or {}).get("paper"), *((r["evidence"] or {}).get("paper") for r in view.relations.values()
+                                                                             if node_id in (r["source"], r["target"], r["problem"]))]
+            page["cited"] = [{"paper": placed(key)} for key in dict.fromkeys(cites) if key in view.papers]
+        return page
 
     def _paper_page(self, view: View, paper_id) -> dict:
         if not isinstance(paper_id, str) or paper_id not in view.papers or view.paper_head(paper_id) is None:
@@ -642,9 +661,20 @@ class Graph:
             if agents:
                 self._reachable(fields, arguments["op"], view)
             result, entry = handler(fields, connection, view)
-            if entry is not None:
-                connection.execute(insert(L).values(time=_now(), client=client or "unknown", **entry))
+            for item in entry if isinstance(entry, list) else [] if entry is None else [entry]:
+                connection.execute(insert(L).values(time=_now(), client=client or "unknown", **item))
         return _unhidden(result)
+
+    def tidy(self) -> int:
+        """P20c (user 2026-11-16): papers from before P20c that no node or relation uses are deleted at start, each logged as a delete
+        by superme (the write rules keep new ones from appearing, so later starts find none). Library files are never touched."""
+        with self.store.transaction(write=True) as connection:
+            view = self._view(connection, False)
+            gone = self._drop_unused(connection, view, set(view.papers))
+            for item in gone:
+                before = {key: value for key, value in item.items() if key != "kind"}
+                connection.execute(insert(L).values(time=_now(), client="superme", op="delete", kind="paper", item=item["id"], before=before))
+        return len(gone)
 
     def remove(self, kind: str, item_id: str) -> None:
         """The user's delete in the Graph view (contract §6), logged like any write; the user also reaches hidden items."""
@@ -658,7 +688,7 @@ class Graph:
                   "relation": lambda key: key in view.relations and view.relation_hidden(view.relations[key]),
                   "attachment": lambda key: key in view.attachments and (view.paper_hidden(view.papers[view.attachments[key]["paper_id"]])
                                                                        or view.node_hidden(view.nodes[view.attachments[key]["node_id"]]))}
-        targets = {"node": [("node", fields.get("id"))], "paper": [("paper", fields.get("id"))],
+        targets = {"node": [("node", fields.get("id"))], "paper": [("paper", fields.get("id")), ("node", fields.get("node"))],
                    "relation": [("node", fields.get(end)) for end in ("source", "target", "problem")],
                    "attach": [("node", fields.get("node")), ("paper", fields.get("paper"))],
                    "delete": [(fields.get("kind"), fields.get("id"))]}[op]
@@ -784,8 +814,9 @@ class Graph:
             row = self._stamped(view.client, row, False)
             connection.execute(update(N).where(N.c.id == current["id"]).values(**row))
             after = dict(current, **row)
+            dropped = self._drop_unused(connection, view, {(current["evidence"] or {}).get("paper")}) if "evidence" in fields else []
             return {"status": "updated", "node": self._fresh_head(after)}, {"op": "update", "kind": "node", "item": current["id"],
-                                                                           "before": current, "after": after}
+                                                                           "before": current, "after": after, "cascade": dropped or None}
         row = dict(self._stamped(view.client, row, True), id=str(uuid4()))
         connection.execute(insert(N).values(**row))
         result = {"status": "created", "node": self._fresh_head(row)}
@@ -835,14 +866,17 @@ class Graph:
                                                                             "before": None, "after": row}
 
     def _paper(self, fields: dict, connection, view: View):
-        allowed = {"id", "title", "authors", "year", "venue", "identifiers", "locations", "allow_similar"}
+        allowed = {"id", "title", "authors", "year", "venue", "identifiers", "locations", "allow_similar", "node", "role"}
         if not fields.keys() <= allowed:
-            raise invalid("paper takes id, title, authors, year, venue, identifiers, locations, allow_similar.")
+            raise invalid("paper takes id, title, authors, year, venue, identifiers, locations, allow_similar, node, role.")
         current = view.papers.get(fields["id"]) if fields.get("id") is not None else None
         if fields.get("id") is not None and current is None:
             raise missing("Paper")
+        attach = {key: fields[key] for key in ("node", "role") if fields.get(key) is not None}
+        if (attach or not current) and len(attach) != 2:  # P20c (user 2026-11-16): a paper exists only as material of a node
+            raise invalid("a paper needs a node: give node and role.")
         merged = dict(current or {"authors": [], "year": None, "venue": None, "identifiers": [], "locations": []},
-                      **{k: v for k, v in fields.items() if k in allowed - {"id", "allow_similar"}})
+                      **{k: v for k, v in fields.items() if k in allowed - {"id", "allow_similar", "node", "role"}})
         title = _text(merged.get("title"), 1, 300, "title")
         authors, year, places = merged["authors"], merged["year"], merged["locations"]
         if not isinstance(authors, list) or len(authors) > 50 or (year is not None and (type(year) is not int or not 1000 <= year <= 2999)):
@@ -859,7 +893,11 @@ class Graph:
         taken = {(i["type"], i["value"]): key for key, paper in view.papers.items() for i in paper["identifiers"]}
         for scheme_value in ids:
             if taken.get(scheme_value) not in (None, current and current["id"]):
-                return {"status": "exists", "paper": view.paper_head(taken[scheme_value])}, None
+                found = {"status": "exists", "paper": view.paper_head(taken[scheme_value])}
+                if not attach or current or (getattr(view, "by_agent", False) and view.paper_hidden(view.papers[taken[scheme_value]])):
+                    return found, None  # only a new paper's write attaches the one it turns out to be, and never one hidden from the Agent
+                attached, entry = self._attach({"paper": taken[scheme_value], **attach}, connection, view)  # the node still gets the paper
+                return dict(found, attachment=attached["attachment"]), entry
         if not current and not ids and fields.get("allow_similar") is not True:
             people = {_person(person) for person in authors}
             similar = [view.paper_head(key) for key, paper in view.papers.items() if paper["title_key"] == row["title_key"]
@@ -877,8 +915,14 @@ class Graph:
             connection.execute(insert(I).values(scheme=scheme, value=value, paper_id=paper_id))
         after = dict(row, id=paper_id, identifiers=[{"type": s, "value": v} for s, v in ids])
         head = {"id": paper_id, "title": title, "year": year, "identifiers": after["identifiers"]}
-        return ({"status": "updated" if current else "created", "paper": head},
-                {"op": "update" if current else "create", "kind": "paper", "item": paper_id, "before": current, "after": after})
+        result = {"status": "updated" if current else "created", "paper": head}
+        entries = [{"op": "update" if current else "create", "kind": "paper", "item": paper_id, "before": current, "after": after}]
+        if attach:
+            view.papers.setdefault(paper_id, after)
+            attached, entry = self._attach({"paper": paper_id, **attach}, connection, view)
+            result["attachment"] = attached["attachment"]
+            entries += [entry] if entry else []
+        return result, entries
 
     def _attach(self, fields: dict, connection, view: View):
         if fields.keys() != {"paper", "node", "role"}:
@@ -906,8 +950,14 @@ class Graph:
         table, rows = tables[kind]
         if item_id not in rows:
             raise missing(kind.capitalize())
-        cascade = []
+        cascade, used = [], set()  # used: papers the deleted rows cited or held; any left unused afterwards go too (P20c)
+        if kind == "relation":
+            used.add((rows[item_id]["evidence"] or {}).get("paper"))
+        if kind == "attachment":
+            used.add(rows[item_id]["paper_id"])
         if kind == "node":
+            used |= {(r["evidence"] or {}).get("paper") for r in view.relations.values() if item_id in (r["source"], r["target"], r["problem"])}
+            used |= {a["paper_id"] for a in view.attachments.values() if a["node_id"] == item_id} | {(rows[item_id]["evidence"] or {}).get("paper")}
             cascade += [dict(r, kind="relation") for r in view.relations.values() if item_id in (r["source"], r["target"], r["problem"])]
             cascade += [dict(a, kind="attachment") for a in view.attachments.values() if a["node_id"] == item_id]
             connection.execute(delete(R).where((R.c.source == item_id) | (R.c.target == item_id) | (R.c.problem == item_id)))
@@ -935,9 +985,30 @@ class Graph:
             cascade += [dict(view.nodes[key], kind="node") for key in nodes]
             cascade += [dict(r, kind="relation") for key, r in view.relations.items() if key in gone]
             cascade += [dict(a, kind="attachment") for a in view.attachments.values() if a["node_id"] in nodes and a["paper_id"] != item_id]
+            used |= {(r["evidence"] or {}).get("paper") for key, r in view.relations.items() if key in gone}
+            used |= {a["paper_id"] for a in view.attachments.values() if a["node_id"] in nodes}
             connection.execute(delete(R).where(R.c.id.in_(gone)))
             connection.execute(delete(A).where(A.c.node_id.in_(nodes)))
             connection.execute(delete(N).where(N.c.id.in_(nodes)))
         connection.execute(delete(table).where(table.c.id == item_id))
+        cascade += self._drop_unused(connection, view, used - {item_id} if kind == "paper" else used)
         return {"status": "deleted", kind: item_id}, {"op": "delete", "kind": kind, "item": item_id, "before": rows[item_id],
                                                        "after": None, "cascade": cascade or None}
+
+    @staticmethod
+    def _drop_unused(connection, view: View, candidates: set) -> list[dict]:
+        """P20c (user 2026-11-16): a paper exists only as material of nodes. One that a write left unattached and uncited goes
+        with it, its Library file untouched. An Agent's write that would take a paper hidden from it is refused whole (user's choice B):
+        an Agent never removes what it cannot see, and no record is left that nobody sees; the user's delete takes it."""
+        candidates = {key for key in candidates if key in view.papers}
+        if not candidates:
+            return []
+        used = set(connection.execute(select(A.c.paper_id).where(A.c.paper_id.in_(candidates))).scalars())
+        for table in (N, R):
+            used |= {(evidence or {}).get("paper") for evidence in connection.execute(select(table.c.evidence)).scalars()}
+        gone = sorted(candidates - used)
+        if getattr(view, "by_agent", False) and any(view.paper_hidden(view.papers[key]) for key in gone):
+            raise invalid("Only the user can delete this.")
+        connection.execute(delete(I).where(I.c.paper_id.in_(gone)))
+        connection.execute(delete(P).where(P.c.id.in_(gone)))
+        return [dict(view.papers[key], kind="paper") for key in gone]

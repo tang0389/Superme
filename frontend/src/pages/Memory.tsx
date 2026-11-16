@@ -6,6 +6,7 @@ import { editorLabel, editorName, memoryAPI, memoryKeys, parseTags, placeEntry, 
 import { displayError } from '../api/mcp'
 import { RetrievalDialog } from './MemoryRetrieval'
 import { TopicsPane } from './MemoryTopics'
+import { useNav, usePlace } from '../nav'
 
 type Chip = 'all' | 'pinned' | 'unfiled' | 'disabled'
 type View = 'memories' | 'topics'
@@ -41,17 +42,21 @@ export default function MemoryPage() {
   const client = useQueryClient()
   const [search, setSearch] = useState('')
   const [scope, setScope] = useState('')
-  const [chip, setChip] = useState<Chip>('all')
+  // P20c §4: the open entry or topic and the view are places for Back / Forward; an entry keeps the chip it was listed under, so a
+  // disabled one comes back where it can be seen (filters themselves are not steps).
+  const [place, go] = usePlace<{ view: View; entry?: string; topic?: string; chip?: Chip }>('memory', { view: 'memories' })
+  const { view, entry: selectedId, topic: topicId } = place
+  const { moves } = useNav()
+  const [chip, setChip] = useState<Chip>(() => place.chip ?? 'all')
   const [typed, setTyped] = useState<MemoryFilter>({})
-  const [selectedId, setSelectedId] = useState<string>()
+  const setSelectedId = (entry?: string, replace = false) => go(previous => ({ ...previous, entry, chip }), replace)
   const [drafts, setDrafts] = useState<Record<string, Form>>({})
   const [validation, setValidation] = useState('')
   const [deleting, setDeleting] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
   const [retrieving, setRetrieving] = useState(false)
   const [notice, setNotice] = useState('')
-  const [view, setView] = useState<View>('memories')
-  const [topicId, setTopicId] = useState<string>()
+  const setTopicId = (topic?: string, replace = false) => go(previous => ({ ...previous, topic }), replace)
   // Typed filters are debounced into one list request; the chips apply at once and the pinned chip filters the loaded page.
   useEffect(() => {
     const timer = setTimeout(() => setTyped({ ...(search.trim() ? { q: search.trim() } : {}), ...(scope.trim() ? { scope: scope.trim() } : {}) }), 300)
@@ -69,14 +74,15 @@ export default function MemoryPage() {
   const full = useMemoryFull(id)
   const topics = full.data?.id === id ? full.data.topics : []
   const create = useMutation({ mutationKey: ['memory-add'], mutationFn: (input: MemoryInput) => memoryAPI.add(input), networkMode: 'always', retry: false,
-    onSuccess: async entry => { placeEntry(client, entry.id, entry); clearDraft(NEW); setSelectedId(entry.id); setNotice('Memory saved.'); await client.invalidateQueries({ queryKey: memoryKeys.all }) } })
+    onSuccess: async entry => { placeEntry(client, entry.id, entry); clearDraft(NEW); setSelectedId(entry.id, true); setNotice('Memory saved.'); await client.invalidateQueries({ queryKey: memoryKeys.all }) } })
   const update = useMemoryMutation(id, (patch: MemoryPatch) => memoryAPI.edit(id, patch))
   const removal = useMemoryMutation(id, (version: number) => memoryAPI.remove(id, version), 'delete')
   const busy = create.isPending || update.isPending || removal.isPending
   const error = validation || (create.isError ? displayError(create.error) : update.isError ? displayError(update.error) : '')
   const dirty = !!form && (selected ? Object.keys(changes(selected, form)).length > 0 : JSON.stringify(form) !== JSON.stringify(empty))
   const filtering = !!(search.trim() || scope.trim())
-  function select(next?: string) { setSelectedId(next); setValidation(''); setNotice(''); create.reset(); update.reset(); removal.reset() }
+  useEffect(() => { if (moves) { setSearch(''); setScope(''); setTyped({}); setChip(place.chip ?? 'all'); setValidation(''); setNotice(''); create.reset(); update.reset(); removal.reset() } }, [moves])  // eslint-disable-line react-hooks/exhaustive-deps
+  function select(next?: string, replace = false) { setSelectedId(next, replace); setValidation(''); setNotice(''); create.reset(); update.reset(); removal.reset() }
   function clearDraft(target: string) { setDrafts(previous => { const rest = { ...previous }; delete rest[target]; return rest }) }
   function edit(patch: Partial<Form>) {
     if (!key) return
@@ -105,13 +111,13 @@ export default function MemoryPage() {
     try { await update.mutateAsync({ expected_version: selected.version, details: selected.details.filter((_, at) => at !== index) }); setNotice('Detail removed.') } catch { /* fixed text rendered below */ }
   }
   function openEntry(entry: TopicEntry) {
-    setSearch(''); setScope(''); setChip(entry.suppressed ? 'disabled' : 'all'); setView('memories'); select(entry.id)
+    setSearch(''); setScope(''); setChip(entry.suppressed ? 'disabled' : 'all'); go(previous => ({ ...previous, view: 'memories', entry: entry.id, chip: entry.suppressed ? 'disabled' : 'all' })); setValidation(''); setNotice(''); create.reset(); update.reset(); removal.reset()
   }
-  function openTopic(next: string) { setTopicId(next); setView('topics') }
-  const tabs = <div className="filter-tabs memory-views" role="group" aria-label="Memory views">{(['memories', 'topics'] as View[]).map(value => <button key={value} type="button" className={view === value ? 'active' : ''} aria-pressed={view === value} onClick={() => setView(value)}>{value === 'memories' ? 'Memories' : 'Topics'}</button>)}</div>
+  function openTopic(next: string) { go(previous => ({ ...previous, view: 'topics', topic: next })) }
+  const tabs = <div className="filter-tabs memory-views" role="group" aria-label="Memory views">{(['memories', 'topics'] as View[]).map(value => <button key={value} type="button" className={view === value ? 'active' : ''} aria-pressed={view === value} onClick={() => go(previous => ({ ...previous, view: value }))}>{value === 'memories' ? 'Memories' : 'Topics'}</button>)}</div>
   async function remove() {
     if (!selected) return
-    try { await removal.mutateAsync(selected.version); clearDraft(selected.id); setDeleting(false); select(undefined); setNotice('Memory deleted.') } catch { /* confirmation stays open on failure */ }
+    try { await removal.mutateAsync(selected.version); clearDraft(selected.id); setDeleting(false); select(undefined, true); setNotice('Memory deleted.') } catch { /* confirmation stays open on failure */ }
   }
   return <section className="page collection-page" aria-labelledby="memory-title">
     <div className="page-heading"><div><h1 id="memory-title">Memory</h1><p>Keep what matters, and adjust it any time.</p></div><div className="heading-actions"><button type="button" className="button" onClick={() => setRetrieving(true)}><SlidersHorizontal size={15} />Retrieval</button><button type="button" className="button primary" onClick={() => select(NEW)}><Plus size={16} />New memory</button></div></div>

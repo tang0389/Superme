@@ -649,3 +649,20 @@ button.row-disclosure:hover, button.row-disclosure:focus-visible { color: var(--
 .graph-change small { color: var(--muted); }
 .graph-change pre { max-height: 240px; overflow: auto; margin-top: 4px; }
 .graph-more { margin-top: 10px; }
+/* P20c: Back / Forward in the top bar; node details in a dialog; Files' Show in graph sections, one per node, collapsible. */
+.history-buttons { display: flex; gap: 2px; }
+.history-buttons .icon-button:disabled { opacity: .35; cursor: default; }
+.graph-map-bar .button + .button { margin-left: 0; }
+.details-dialog { width: min(760px, calc(100vw - 40px)); }
+.details-dialog h2 { margin: 6px 0 4px; font-size: 18px; }
+.graph-use { margin-top: 14px; border: 1px solid var(--line); border-radius: 6px; }
+.graph-use-heading { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 12.5px; }
+.graph-use-heading small { color: var(--muted); font-size: 11px; }
+.graph-use-heading .icon-button { margin-left: auto; }
+.graph-use-body { padding: 0 12px 12px; border-top: 1px solid var(--line-soft); }
+.graph-paper .row-disclosure { width: 18px; height: 18px; }
+.graph-paper-detail { position: relative; flex-basis: 100%; width: 100%; padding: 0 36px 0 22px; }
+.graph-paper-detail > .icon-button { position: absolute; top: 4px; right: 0; }
+.graph-paper-detail .detail-facts { margin: 0; }
+.graph-paper-detail .detail-facts > div > span { flex: none; }
+.graph-paper-detail .detail-facts strong { display: block; flex: 1; text-align: right; overflow-wrap: break-word; }

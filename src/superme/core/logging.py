@@ -19,7 +19,7 @@ MAX_BYTES = 1024 * 1024
 BACKUP_COUNT = 3
 _EVENTS = {"runtime_started", "runtime_stopped", "startup_failed", "http_request", "http_error", "api_call", "memory_tool", "library_tool", "skill_tool", "tool_call", "backup_created",
            "shutdown_requested", "memory_index", "client_call", "tool_map_failed",
-           "clients_refresh_failed", "auto_backup_failed"}
+           "clients_refresh_failed", "auto_backup_failed", "graph_tidy_failed"}
 _METHODS = {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "CONNECT"}
 _ROUTES = {
     "/health", "/ready", "/api/v1/settings", "/api/v1/resources",
@@ -45,7 +45,7 @@ _ROUTES = {
     "/api/v1/library/folders/{id}/read", "/api/v1/library/folders/{id}/file", "/api/v1/library/search",
     "/api/v1/tools", "/api/v1/tools/functions", "/api/v1/tools/{id}", "/api/v1/tools/{id}/test", "/api/v1/tools/{id}/enabled",
     "/api/v1/library/graph", "/api/v1/library/graph/map", "/api/v1/library/graph/nodes", "/api/v1/library/graph/search", "/api/v1/library/graph/nodes/{id}", "/api/v1/library/graph/papers",
-    "/api/v1/library/graph/papers/{id}",
+    "/api/v1/library/graph/attachments/{id}",
     "/api/v1/library/graph/log", "/api/v1/library/graph/relations/{id}",
     "/api/v1/backup", "/api/v1/backup/restore", "/api/v1/storage", "/api/v1/storage/clear", "/api/v1/shutdown", "/{path:path}",
 }

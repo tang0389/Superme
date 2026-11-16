@@ -18,10 +18,11 @@ def test_node_fields_are_checked_updates_change_only_given_fields_and_refusals_w
     p = g.node('problem', 'Entropy collapse')
     overview = g.read()
     assert set(overview) == {'directions', 'counts'} and overview['counts'] == {**dict.fromkeys(COUNTS, 0), 'direction': 1, 'problem': 1,
-                                                                             'technique': 1, 'finding': 1, 'paper': 1}, overview  # P20b: no unsourced; the fixture source
+                                                                             'technique': 2, 'finding': 1, 'paper': 1}, overview  # P20b: no unsourced; the fixture source; P20c: holder
     before = state(g)
+    [held] = [a['attachment'] for a in items(g.read(paper=g.cited)['attachments'])]  # P20c: the source is attached to the fixture holder
     assert [(r['op'], r['kind'], r['item'], r['client']) for r in before[1]] == [('create', kind, i, 'codex') for kind, i in (
-        ('node', p), ('node', f), ('paper', g.cited), ('node', t), ('node', d))]  # P20b: the fixture source comes before the first finding
+        ('node', p), ('node', f), ('attachment', held), ('paper', g.cited), ('node', g.holder), ('node', t), ('node', d))]  # P20b: the fixture source comes before the first finding
     bad = [{'type': 'technique', 'name': 'x' * 121}, {'type': 'problem', 'name': ''}, {'type': 'problem', 'name': 'Many', 'aliases': [f'a{n}' for n in range(11)]},
            {'type': 'problem', 'name': 'Long alias', 'aliases': ['y' * 121]}, {'type': 'problem', 'name': 'Long text', 'description': 'z' * 1001},
            {'type': 'finding', 'name': 'No condition'}, {'type': 'finding', 'name': 'Long condition', 'condition': 'c' * 301},
@@ -114,7 +115,7 @@ def test_near_names_return_up_to_five_candidates_and_allow_similar_creates(clien
         assert all({'id', 'type', 'name', 'aliases', 'reason'} <= set(s) <= {'id', 'type', 'name', 'aliases', 'reason', 'source'} and s['reason']
                    for s in value['similar']), value  # adapted: a problem's candidate is its NodeHead, so it carries `source`
         assert expected in [s['id'] for s in value['similar']], (fields, value)
-    assert len(g.everything()) == count and g.read()['counts']['technique'] == 1
+    assert len(g.everything()) == count and g.read()['counts']['technique'] == 2  # P20c: and the fixture holder
     unlike = [g.node('problem', '熵坍塌'), g.node('technique', 'Dynamic Sampling'), g.node('technique', 'Clip-Higher')]  # non-ASCII names: exact only
     forced = g.write('node', type='technique', name='Decoupled Clip and Dynamic Sampling Policy Optimizations', allow_similar=True)
     assert forced['status'] == 'created' and t in [s['id'] for s in forced['similar']], forced

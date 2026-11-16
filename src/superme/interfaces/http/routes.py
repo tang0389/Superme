@@ -553,13 +553,8 @@ async def graph_node(request: Request, id: str, depth: int = 2):
 
 
 @router.get("/api/v1/library/graph/papers")
-async def graph_papers(request: Request):
-    return await run_in_threadpool(ready_graph(request).paper_list)
-
-
-@router.get("/api/v1/library/graph/papers/{id}")
-async def graph_paper(request: Request, id: str):
-    return await run_in_threadpool(ready_graph(request).query, {"paper": id}, agents=False)
+async def graph_papers(request: Request, folder: str | None = None, path: str | None = None):
+    return await run_in_threadpool(ready_graph(request).papers_at, folder, path)  # P20c: Show in graph for one file
 
 
 @router.get("/api/v1/library/graph/log")
@@ -579,9 +574,10 @@ async def graph_delete_relation(request: Request, id: str):
     return Response(status_code=204)
 
 
-@router.delete("/api/v1/library/graph/papers/{id}", status_code=204)
-async def graph_delete_paper(request: Request, id: str):
-    await run_in_threadpool(ready_graph(request).remove, "paper", id)  # P20b: the record only; Library files are never touched
+@router.delete("/api/v1/library/graph/attachments/{id}", status_code=204)
+async def graph_delete_attachment(request: Request, id: str):
+    # P20c (user 2026-11-16): the user takes a paper off a node; a paper nothing uses any more goes with it, its file stays.
+    await run_in_threadpool(ready_graph(request).remove, "attachment", id)
     return Response(status_code=204)
 
 

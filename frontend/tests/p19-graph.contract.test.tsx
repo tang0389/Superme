@@ -7,8 +7,10 @@ import { failure, reply } from './p2a-mcp-fixture'
 import { folderDto, libraryRoot } from './p6-library-fixture'
 
 // P19 contract §6 (docs/P19_STATUS.md Design shapes): the Graph view of the Library page over a strict fetch fixture: the direction tree,
-// node and paper pages with Hidden marks, search with the type filter, deleting a node or a relation after confirmation, the Log
+// node pages with Hidden marks, search with the type filter, deleting a node or a relation after confirmation, the Log
 // (newest first, Load more with `before`, a node's own log with `item`) and a location opening the Library reader. Any other request is a violation.
+// P20c (user 2026-11-16): a node page is the Details dialog opened from the map; there is no paper page, and a paper (with its locations)
+// shows in the Papers section of its nodes' details.
 const graph = `${libraryRoot}/graph`
 const wiki = folderDto({ name: 'Wiki', path: '/fixture/Wiki' })
 const at = '2026-11-14T09:00:00.000Z'
@@ -21,6 +23,7 @@ const N = { root: head('n-root', 'direction', 'Reinforcement learning for LLMs')
   secret: head('n-secret', 'problem', 'Entropy drops early', { source: 'quote', hidden: true }) }
 const dapoPaper = { id: 'p-dapo', title: 'DAPO: An Open-Source LLM RL System at Scale', year: 2025, identifiers: [{ type: 'arxiv', value: '2503.14476' }] }
 const entropyPaper = { id: 'p-entropy', title: 'The Entropy Mechanism of RL for Reasoning LMs', year: 2025, identifiers: [] }
+const dapoInfo = { ...dapoPaper, authors: ['Qiying Yu'], venue: 'arXiv', locations: [{ folder: 'Wiki', path: 'papers/dapo.pdf', pages: '2' }], updated_by: 'codex', updated_at: at }  // P20c: the node page carries what the paper page showed
 const list = <T,>(items: T[]) => ({ items, more: 0 })
 const relation = (id: string, type: string, source: object, target: object, evidence: object | null, status: string, extra = {}) =>
   ({ id, type, source, target, problem: null, condition: null, evidence, source_status: status, ...stamps, ...extra })
@@ -34,7 +37,7 @@ const pages: Record<string, () => object> = {
     outgoing: list([relation('r-po', 'belongs_to', N.po, N.root, null, 'none')]), incoming: list([]),
     derived: { children: list([]), problems: list([N.entropy, N.length]), techniques: list([N.dapo, N.grpo, N.ppo]), findings: list([]), foundations: list([N.ppo]) } }),
   'n-dapo': () => ({ node: node(N.dapo, { description: 'Raises the upper clip range.', kind: 'method', stage: 'post_training' }),
-    papers: list([{ attachment: 'a-1', role: 'proposes', paper: dapoPaper }]), outgoing: list(relations.filter(r => !state.deleted.has(r.id))), incoming: list([]),
+    papers: list([{ attachment: 'a-1', role: 'proposes', paper: dapoInfo }]), cited: [], outgoing: list(relations.filter(r => !state.deleted.has(r.id))), incoming: list([]),
     derived: { alternatives: list([N.clipcov]), foundations: list([N.grpo, N.ppo]), followups: list([]), team_followups: list([]) } }),
 }
 const log = Array.from({ length: 53 }, (_, n) => ({ id: 53 - n, time: new Date(Date.parse(at) + (53 - n) * 60000).toISOString(), client: n % 2 ? 'codex' : 'user',
@@ -72,6 +75,7 @@ function mockGraph() {
     if (method === 'GET' && path === `${graph}/nodes`) return reply(Object.fromEntries((query.type ? [query.type] : ['direction', 'problem', 'technique', 'finding']).map(kind => [kind, list(Object.values(N).filter(n => n.type === kind && !state.deleted.has(n.id)).sort((a, b) => a.name.localeCompare(b.name))
       .map(n => ({ ...n, parents: n.id === N.po.id ? [N.root.id] : n.id === N.dapo.id ? [N.grpo.id] : [] })))])))  // P20: lists by type with same-type parents
     if (method === 'GET' && path === `${graph}/map`) return reply({ nodes: Object.values(N).filter(n => !state.deleted.has(n.id)), relations: [], more: 0 })  // P20: the map shows when nothing is selected
+    if (method === 'GET' && path === `${graph}/papers` && query.folder && query.path) return reply({ items: [] })  // P20c: Files' Show in graph for the open file
     if (method === 'GET' && path === `${graph}/log`) {
       if (query.item) return reply({ items: nodeLog.filter(row => row.item === query.item), next: null })
       const older = log.filter(row => !query.before || row.id < Number(query.before)), page = older.slice(0, 50)
@@ -79,8 +83,6 @@ function mockGraph() {
     }
     const [, kind, id] = path.match(/^\/backend\/api\/v1\/library\/graph\/(nodes|papers|relations)\/([^/]+)$/) ?? []
     if (method === 'GET' && kind === 'nodes' && pages[id]) return state.deleted.has(id) ? failure(404, 'not_found', 'Node was not found.') : reply(pages[id]())
-    if (method === 'GET' && kind === 'papers' && id === dapoPaper.id) return reply({ paper: { ...dapoPaper, authors: ['Qiying Yu'], venue: 'arXiv', locations: [{ folder: 'Wiki', path: 'papers/dapo.pdf', pages: '2' }], ...stamps },
-      attachments: list([{ attachment: 'a-1', role: 'proposes', node: N.dapo }]) })
     if (method === 'DELETE' && (kind === 'nodes' || kind === 'relations') && !state.deleted.has(id)) {
       state.deleted.add(id)
       return reply(null, 204)
@@ -94,13 +96,14 @@ beforeEach(() => { window.history.replaceState({}, '', '/library'); mockGraph() 
 afterEach(() => expect(state.violations, 'The UI must only send P19 contract requests').toEqual([]))
 const side = () => within(screen.getByRole('complementary', { name: 'Graph browser' }))
 const page = () => within(screen.getByRole('article', { name: 'Graph page' }))
-const section = (name: string) => within(page().getByRole('region', { name }))
+const details = () => within(screen.getByRole('dialog', { name: 'Details' }))  // P20c: the node page; while open, the rest of the window is inert
+const section = (name: string) => within(details().getByRole('region', { name }))
 const names = (scope: ReturnType<typeof within>) => scope.getAllByRole('button').map((button: HTMLElement) => button.textContent)
 const writes = () => state.calls.filter(call => call.method !== 'GET').map(call => `${call.method} ${call.path}`)
 const graphReads = () => [...new Set(state.calls.filter(call => call.method === 'GET' && call.path.startsWith(graph)).map(call => call.path.slice(graph.length) + new URLSearchParams(call.query).toString().replace(/^./, s => `?${s}`)))]
-// P20 (user 2026-11-15): the sidebar starts with closed type groups and the right side shows the Map until Details is chosen.
+// P20 (user 2026-11-15): the sidebar starts with closed type groups. P20c: the right side is the map; its Details button opens the dialog.
 const directionsGroup = async (user: ReturnType<typeof userEvent.setup>) => user.click(await side().findByRole('button', { name: /^Directions/ }))
-const toDetails = async (user: ReturnType<typeof userEvent.setup>) => user.click(await page().findByRole('button', { name: 'Details' }))
+const toDetails = async (user: ReturnType<typeof userEvent.setup>) => { await user.click(await page().findByRole('button', { name: 'Details' })); await screen.findByRole('dialog', { name: 'Details' }) }
 async function openDapo(user: ReturnType<typeof userEvent.setup>) {
   render(<App />)
   await user.click(await screen.findByRole('button', { name: 'Graph' }))
@@ -108,9 +111,9 @@ async function openDapo(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await side().findByRole('button', { name: 'Expand Reinforcement learning for LLMs' }))
   await user.click(await side().findByRole('button', { name: /^Policy optimization/ }))
   await toDetails(user)
-  expect(await page().findByRole('heading', { name: 'Policy optimization' })).toBeVisible()
+  expect(await details().findByRole('heading', { name: 'Policy optimization' })).toBeVisible()
   await user.click(section('Techniques').getByRole('button', { name: 'DAPO' }))
-  expect(await page().findByRole('heading', { name: 'DAPO' })).toBeVisible()
+  expect(await details().findByRole('heading', { name: 'DAPO' })).toBeVisible()
 }
 
 describe('P19 Library Graph view (contract §6)', () => {
@@ -121,25 +124,26 @@ describe('P19 Library Graph view (contract §6)', () => {
     await directionsGroup(user)
     expect(await side().findByRole('button', { name: /^Reinforcement learning for LLMs/ })).toBeVisible()
     expect(side().queryByRole('button', { name: /^Policy optimization/ })).toBeNull()
-    expect(side().getByText('10 nodes · 2 papers')).toBeVisible()
+    expect(side().getByText('10 nodes')).toBeVisible()  // P20c: papers are not counted; they are no sidebar item
     await user.click(side().getByRole('button', { name: 'Expand Reinforcement learning for LLMs' }))
     await user.click(await side().findByRole('button', { name: /^Policy optimization/ }))
     await toDetails(user)
-    expect(await page().findByRole('heading', { name: 'Policy optimization' })).toBeVisible()
-    expect(within(page().getByRole('table', { name: 'Relations' })).queryByText('Unsourced')).toBeNull()  // P20 (user 2026-11-15): its belongs_to has no source and no badge
+    expect(await details().findByRole('heading', { name: 'Policy optimization' })).toBeVisible()
+    expect(within(details().getByRole('table', { name: 'Relations' })).queryByText('Unsourced')).toBeNull()  // P20 (user 2026-11-15): its belongs_to has no source and no badge
     expect([names(section('Techniques')), names(section('Problems')), names(section('Foundations'))]).toEqual([['DAPO', 'GRPO', 'PPO'], ['Entropy collapse', 'Length bias'], ['PPO']])
-    await user.click(section('Techniques').getByRole('button', { name: 'DAPO' }))
-    expect(await page().findByRole('heading', { name: 'DAPO' })).toBeVisible()
-    expect(page().getByText('Raises the upper clip range.')).toBeVisible()
-    const [solves, based, hidden] = within(page().getByRole('table', { name: 'Relations' })).getAllByRole('row').slice(1)  // supervisor: relations became one framed table (UI review)
+    await user.click(section('Techniques').getByRole('button', { name: 'DAPO' }))  // P20c: the dialog shows the node picked inside it
+    expect(await details().findByRole('heading', { name: 'DAPO' })).toBeVisible()
+    expect(details().getByText('Raises the upper clip range.')).toBeVisible()
+    const [solves, based, hidden] = within(details().getByRole('table', { name: 'Relations' })).getAllByRole('row').slice(1)  // supervisor: relations became one framed table (UI review)
     expect(within(solves).getByText('Quote')).toBeVisible()
     expect(solves.querySelector('[title="the policy does not collapse into low entropy"]')).not.toBeNull()  // the quote is the location's tooltip
     expect(within(based).queryByText('Unsourced')).toBeNull()  // P20b (user 2026-11-16): no Unsourced badge
     expect(within(hidden).getAllByText('Hidden').length).toBeGreaterThan(0)
     expect(within(solves).queryByText('Hidden')).toBeNull()
-    expect(section('Papers').getByRole('listitem')).toHaveTextContent(/DAPO: An Open-Source LLM RL System at Scale.*Proposes.*arxiv:2503\.14476/)
+    await user.click(section('Papers').getByRole('button', { name: `Details of ${dapoPaper.title}` }))  // P20c: a paper row opens to its details
+    expect(section('Papers').getByRole('listitem')).toHaveTextContent(/DAPO: An Open-Source LLM RL System at Scale.*Proposes.*Qiying Yu.*arxiv:2503\.14476/)
     expect([names(section('Alternatives')), names(section('Foundations'))]).toEqual([['Clip-Cov'], ['GRPO', 'PPO']])
-    expect(page().queryByRole('region', { name: 'Follow-ups' })).toBeNull()
+    expect(details().queryByRole('region', { name: 'Follow-ups' })).toBeNull()
     expect(writes()).toEqual([])
     expect(graphReads().filter(read => !read.startsWith('/map') && read !== '/nodes')).toEqual(['?depth=4', '/nodes/n-po', '/nodes/n-dapo'])  // adapted: the overview asks for the default depth explicitly; P20: the map before a selection and the lists by type
   })
@@ -149,13 +153,12 @@ describe('P19 Library Graph view (contract §6)', () => {
     render(<App />)
     await user.click(await screen.findByRole('button', { name: 'Graph' }))
     await user.type(await side().findByRole('searchbox', { name: 'Search graph' }), 'entropy')
-    expect(await side().findByRole('button', { name: /^The Entropy Mechanism/ })).toBeVisible()  // P20: wait for the search; the lists by type already show the problems
+    expect(await side().findByText('Results')).toBeVisible()  // P20c: results list only nodes, so wait for the Results heading, not a paper row
     expect(side().getByRole('button', { name: /^Entropy collapse/ })).toBeVisible()
     const hiddenRow = side().getByRole('button', { name: /^Entropy drops early/ })
     expect(within(hiddenRow).getByText('Hidden')).toBeVisible()
     expect(state.calls.filter(call => call.path === `${graph}/search`).at(-1)?.query).toEqual({ q: 'entropy' })
     await user.selectOptions(side().getByRole('combobox', { name: 'Node type' }), 'problem')
-    expect(side().queryByRole('button', { name: /^The Entropy Mechanism/ })).toBeNull()
     expect(side().getByRole('button', { name: /^Entropy collapse/ })).toBeVisible()
     await user.selectOptions(side().getByRole('combobox', { name: 'Node type' }), 'technique')
     expect(side().getByText('No matches')).toBeVisible()
@@ -167,26 +170,27 @@ describe('P19 Library Graph view (contract §6)', () => {
   it('deletes a relation and then the node only after confirming, and Cancel sends nothing', async () => {
     const user = userEvent.setup()
     await openDapo(user)
-    await user.click(page().getByRole('button', { name: 'Delete relation Based on GRPO' }))
+    await user.click(details().getByRole('button', { name: 'Delete relation Based on GRPO' }))
     expect(screen.getByRole('dialog', { name: 'Delete this relation?' })).toHaveTextContent('"DAPO based on GRPO" will be deleted.')  // adjusted (user 2026-11-16): a dialog as on the Memory page
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
-    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByRole('dialog', { name: 'Delete this relation?' })).toBeNull()  // P20c: the Details dialog stays open
     expect(writes()).toEqual([])
-    await user.click(page().getByRole('button', { name: 'Delete relation Based on GRPO' }))
+    await user.click(details().getByRole('button', { name: 'Delete relation Based on GRPO' }))
     await user.click(screen.getByRole('button', { name: 'Confirm delete' }))
     await waitFor(() => expect(section('Relations').queryByRole('button', { name: 'GRPO' })).toBeNull())
-    expect(within(page().getByRole('table', { name: 'Relations' })).getAllByRole('row').slice(1)).toHaveLength(2)
-    await user.click(page().getByRole('button', { name: 'Delete DAPO' }))
+    expect(within(details().getByRole('table', { name: 'Relations' })).getAllByRole('row').slice(1)).toHaveLength(2)
+    await user.click(details().getByRole('button', { name: 'Delete DAPO' }))
     expect(screen.getByRole('dialog', { name: 'Delete this node?' })).toHaveTextContent('with its relations and attachments')
     await user.click(screen.getByRole('button', { name: 'Confirm delete' }))
-    expect(await page().findByRole('group', { name: 'Graph map' })).toBeVisible()  // P20: the whole map replaces "Select a node"
+    expect(await page().findByRole('group', { name: 'Graph map' })).toBeVisible()  // P20: the whole map replaces "Select a node"; P20c: the dialog closed
     expect(writes()).toEqual([`DELETE ${graph}/relations/r-based`, `DELETE ${graph}/nodes/n-dapo`])
   })
 
   it('lists the Log newest first, expands a row to before and after, loads more with before, and shows one node’s log', async () => {
     const user = userEvent.setup()
     await openDapo(user)
-    await user.click(side().getByRole('button', { name: 'Log' }))
+    await user.keyboard('{Escape}')  // P20c: close the Details dialog to reach the sidebar
+    await user.click(await side().findByRole('button', { name: 'Log' }))
     const dialog = within(await screen.findByRole('dialog', { name: 'Log' }))
     const rows = () => dialog.getAllByRole('row').slice(1).filter(row => row.querySelectorAll('td').length === 4)
     await waitFor(() => expect(rows()).toHaveLength(50))
@@ -202,7 +206,8 @@ describe('P19 Library Graph view (contract §6)', () => {
     await waitFor(() => expect(rows()).toHaveLength(53))
     expect(dialog.queryByRole('button', { name: 'Load more' })).toBeNull()
     await user.keyboard('{Escape}')
-    await user.click(page().getByRole('button', { name: 'Log of DAPO' }))
+    await toDetails(user)
+    await user.click(await details().findByRole('button', { name: 'Log of DAPO' }))
     const own = within(await screen.findByRole('dialog', { name: 'Log' }))
     await waitFor(() => expect(own.getAllByRole('row').slice(1).map(row => row.querySelectorAll('td')[2]?.textContent)).toEqual(['Update', 'Create']))
     expect(state.calls.filter(call => call.path === `${graph}/log`).map(call => call.query)).toEqual([{}, { before: '4' }, { item: 'n-dapo' }])
@@ -221,10 +226,9 @@ describe('P19 Library Graph view (contract §6)', () => {
     await waitFor(() => expect(scrolled).toContain('Clip-Higher'))
     expect(state.calls.some(call => call.path.endsWith('/read') && call.query.path === 'rl/dapo.md')).toBe(true)
     await user.click(screen.getByRole('button', { name: 'Graph' }))
-    expect(await page().findByRole('heading', { name: 'DAPO' })).toBeVisible()
-    await user.click(section('Papers').getByRole('button', { name: dapoPaper.title }))
-    expect(await page().findByRole('heading', { name: dapoPaper.title })).toBeVisible()
-    await user.click(section('Locations').getByRole('button', { name: 'Wiki / papers/dapo.pdf p. 2' }))
+    await toDetails(user)
+    expect(await details().findByRole('heading', { name: 'DAPO' })).toBeVisible()
+    await user.click(section('Papers').getByRole('button', { name: 'Wiki / papers/dapo.pdf p. 2' }))  // P20c: no paper page; its row holds the location
     expect(await screen.findByTitle('dapo.pdf')).toHaveAttribute('src', 'blob:superme/p19#page=2')
     expect(state.calls.some(call => call.path.endsWith('/file') && call.query.path === 'papers/dapo.pdf')).toBe(true)
     await user.click(screen.getByRole('button', { name: 'Graph' }))

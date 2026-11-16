@@ -1,17 +1,17 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { ChevronRight, History, LoaderCircle, Network, RefreshCw, Search, Trash2 } from 'lucide-react'
+import { ChevronRight, FileText, History, LoaderCircle, LocateFixed, Network, RefreshCw, RotateCcw, Search, Trash2 } from 'lucide-react'
 import { EmptyState, IconButton, Modal, SearchField } from '../components'
 import { isObject } from '../api/api'
 import { displayError } from '../api/mcp'
 import { editorName } from '../api/memory'
-import { GraphError, graphAPI, graphKeys, nodeTypes, type Evidence, type List, type Location, type ListedPaper, type LogItem, type MapRelation, type NodeHead, type NodeType, type PaperHead, type Relation, type SourceStatus } from '../api/graph'
+import { GraphError, graphAPI, graphKeys, nodeTypes, type Evidence, type List, type Location, type LogItem, type MapRelation, type NodeHead, type NodeType, type PaperHead, type PaperInfo, type Relation, type SourceStatus } from '../api/graph'
 
-// P19 §6, P20 §3: the Graph view of the Library. Read-only apart from deleting a node, a relation or (P20b) a paper record; hidden items
-// carry a Hidden badge.
-export type GraphTarget = { kind: 'node' | 'paper'; id: string }
-type Select = (target?: GraphTarget) => void
+// P19 §6, P20 §3, P20c: the Graph view of the Library: the map, and one kind of page, a node's details, in a dialog (user 2026-11-16).
+// Read-only apart from deleting a node, a relation or a paper record; hidden items carry a Hidden badge.
+type Select = (node?: string, replace?: boolean) => void
 type Open = (location: Location) => void
+type Pick = (node: NodeHead) => void
 type LogTarget = { item?: string; name: string }
 type Removal = { kind: 'node' | 'relation'; id: string; name: string }
 
@@ -29,25 +29,23 @@ function Failed({ error, retry }: { error: unknown; retry: () => void }) {
   return <div className="mcp-load-error"><p role="alert">{displayError(error)}</p><button type="button" className="button compact" onClick={retry}><RefreshCw size={13} />Retry</button></div>
 }
 // A page deleted elsewhere (404) clears the selection and refreshes the graph instead of offering a Retry that cannot work.
-function useGone(error: unknown, onSelect: Select) {
+function useGone(error: unknown, gone: () => void) {
   const client = useQueryClient()
-  useEffect(() => { if (error instanceof GraphError && error.status === 404) { onSelect(undefined); void client.invalidateQueries({ queryKey: graphKeys.all }) } }, [error, client, onSelect])
+  useEffect(() => { if (error instanceof GraphError && error.status === 404) { gone(); void client.invalidateQueries({ queryKey: graphKeys.all }) } }, [error, client])  // eslint-disable-line react-hooks/exhaustive-deps
 }
 const Hidden = ({ hidden }: { hidden?: boolean }) => hidden ? <span className="graph-badge" title="Hidden from Agents">Hidden</span> : null
-function NodeLink({ node, onSelect }: { node: NodeHead; onSelect: Select }) {
-  return <><button type="button" className="link-button" onClick={() => onSelect({ kind: 'node', id: node.id })}>{node.name}</button><Hidden hidden={node.hidden} /></>
+function NodeLink({ node, onNode }: { node: NodeHead; onNode: Pick }) {
+  return <><button type="button" className="link-button" onClick={() => onNode(node)}>{node.name}</button><Hidden hidden={node.hidden} /></>
 }
-function PaperLink({ paper, onSelect }: { paper: PaperHead; onSelect: Select }) {
-  return <><button type="button" className="link-button" onClick={() => onSelect({ kind: 'paper', id: paper.id })}>{paper.title}</button>{paper.year !== null && <small>{paper.year}</small>}<Hidden hidden={paper.hidden} /></>
-}
+const PaperName = ({ paper }: { paper: PaperHead }) => <><span className="graph-paper-title">{paper.title}</span>{paper.year !== null && <small>{paper.year}</small>}<Hidden hidden={paper.hidden} /></>
 // A Library location opens the reader at its file and anchor or page; a location in an unregistered folder cannot open.
 function Place({ location, onOpen }: { location: Location; onOpen: Open }) {
   const text = `${location.folder} / ${location.path}${location.anchor ? ` #${location.anchor}` : ''}${location.pages ? ` p. ${location.pages}` : ''}`
   return <>{location.missing ? <><span className="graph-missing">{text}</span><span className="graph-badge">Unavailable</span></> : <button type="button" className="link-button" onClick={() => onOpen(location)}>{text}</button>}<Hidden hidden={location.hidden} /></>
 }
-function Source({ evidence, onSelect, onOpen }: { evidence: Evidence | null; onSelect: Select; onOpen: Open }) {
+function Source({ evidence, onOpen }: { evidence: Evidence | null; onOpen: Open }) {
   if (!evidence || (!evidence.paper && !evidence.location)) return null
-  return <span className="graph-evidence">{evidence.paper && <PaperLink paper={evidence.paper} onSelect={onSelect} />}{evidence.location && <Place location={evidence.location} onOpen={onOpen} />}{evidence.quote && <q className="graph-quote">{evidence.quote}</q>}</span>
+  return <span className="graph-evidence">{evidence.paper && <PaperName paper={evidence.paper} />}{evidence.location && <Place location={evidence.location} onOpen={onOpen} />}{evidence.quote && <q className="graph-quote">{evidence.quote}</q>}</span>
 }
 function Section({ title, list, counted = true, children }: { title: string; list: List<unknown>; counted?: boolean; children: ReactNode }) {
   if (!list.items.length && !list.more) return null
@@ -57,18 +55,14 @@ function Facts({ rows }: { rows: [string, ReactNode][] }) {
   return <dl className="detail-facts">{rows.filter(([, value]) => value !== null && value !== undefined && value !== '').map(([name, value]) => <div key={name}><span>{name}</span><strong>{value}</strong></div>)}</dl>
 }
 // Delete confirmations follow the Memory page (user 2026-11-16): a dialog naming the item, then Cancel or Confirm delete.
-function DeleteDialog({ title, text, pending, error, onCancel, onConfirm }: { title?: string; text: string; pending: boolean; error: unknown; onCancel: () => void; onConfirm: () => void }) {
+function DeleteDialog({ title, text, pending, error, onCancel, onConfirm, action = 'Confirm delete' }: { title?: string; text: string; pending: boolean; error: unknown; onCancel: () => void; onConfirm: () => void; action?: string }) {
   return <Modal open={!!title} onOpenChange={value => { if (!value) onCancel() }} title={title ?? ''} description={`${text} This cannot be undone.`}>
     {error ? <p role="alert" className="field-error">{displayError(error)}</p> : null}
     <div className="dialog-actions"><button type="button" className="button" onClick={onCancel}>Cancel</button>
-      <button type="button" className="button danger" disabled={pending} onClick={onConfirm}>{pending ? <LoaderCircle size={15} className="spin" /> : <Trash2 size={15} />}Confirm delete</button></div></Modal>
-}
-function PaperRow({ paper, selected, onSelect }: { paper: ListedPaper; selected: boolean; onSelect: Select }) {
-  return <button type="button" className={`collection-item ${selected ? 'selected' : ''} ${paper.hidden ? 'agent-hidden' : ''}`} aria-pressed={selected} onClick={() => onSelect({ kind: 'paper', id: paper.id })}>
-    <span><strong>{paper.title}</strong><small>{['Paper', paper.year, ids(paper)].filter(Boolean).join(' · ')}</small></span>{paper.unlinked && <span className="graph-badge">Unlinked</span>}<Hidden hidden={paper.hidden} /></button>
+      <button type="button" className="button danger" disabled={pending} onClick={onConfirm}>{pending ? <LoaderCircle size={15} className="spin" /> : <Trash2 size={15} />}{action}</button></div></Modal>
 }
 function Row({ node, selected, onSelect }: { node: NodeHead; selected: boolean; onSelect: Select }) {
-  return <button type="button" className={`collection-item ${selected ? 'selected' : ''} ${node.hidden ? 'agent-hidden' : ''}`} aria-pressed={selected} onClick={() => onSelect({ kind: 'node', id: node.id })}><span><strong>{node.name}</strong><small>{label(node.type)}</small></span><Hidden hidden={node.hidden} /></button>
+  return <button type="button" className={`collection-item ${selected ? 'selected' : ''} ${node.hidden ? 'agent-hidden' : ''}`} aria-pressed={selected} onClick={() => onSelect(node.id)}><span><strong>{node.name}</strong><small>{label(node.type)}</small></span><Hidden hidden={node.hidden} /></button>
 }
 // P20: a type's nodes nest under the same-type nodes they sit under (kids), opened level by level; a node with several such parents
 // shows under each.
@@ -83,18 +77,39 @@ function Tree({ items, depth, kids, open, toggle, selected, onSelect }: { items:
     </Fragment> })}</>
 }
 
-function NodeView({ id, onSelect, onOpen, onLog }: { id: string; onSelect: Select; onOpen: Open; onLog: (target: LogTarget) => void }) {
+// P20c (user 2026-11-16): a paper is material of nodes, so it shows only here: its row opens to its details, and one attached here can be
+// taken off this node (a paper nothing uses any more then goes, its file stays). A paper cited as a Source goes with its relation.
+function PaperItem({ paper, role, attachment, node, onOpen }: { paper: PaperInfo; role: string; attachment?: string; node: string; onOpen: Open }) {
+  const client = useQueryClient()
+  const [open, setOpen] = useState(false), [asking, setAsking] = useState(false)
+  const removal = useMutation({ ...options, mutationFn: (id: string) => graphAPI.removeAttachment(id), onSuccess: () => setAsking(false),
+    onSettled: async () => { await client.invalidateQueries({ queryKey: graphKeys.all }) } })
+  return <li className="graph-paper">
+    <button type="button" className="row-disclosure" aria-label={`Details of ${paper.title}`} aria-expanded={open} onClick={() => setOpen(!open)}><ChevronRight size={13} className={`collection-chevron ${open ? 'open' : ''}`} /></button>
+    <PaperName paper={paper} /><small>{role}</small>{paper.locations?.map((location, index) => <span key={index}><Place location={location} onOpen={onOpen} /></span>)}
+    {open && <div className="graph-paper-detail"><Facts rows={[['Authors', paper.authors?.join(', ')], ['Venue', paper.venue], ['Identifiers', ids(paper)], ['Updated', paper.updated_at ? stamp(paper.updated_at, paper.updated_by ?? null) : null]]} />
+      {attachment && <IconButton label={`Remove ${paper.title} from ${node}`} className="delete-action" onClick={() => { removal.reset(); setAsking(true) }}><Trash2 size={15} /></IconButton>}</div>}
+    <DeleteDialog title={asking ? 'Remove this paper from the node?' : undefined} action="Remove" pending={removal.isPending} error={removal.isError ? removal.error : null} onCancel={() => setAsking(false)} onConfirm={() => { if (attachment) removal.mutate(attachment) }}
+      text={`"${paper.title}" will no longer be attached to ${node}. If nothing else uses it, its record goes; the file stays in the Library.`} />
+  </li>
+}
+
+// A node's details (P19 §6): the page the map's Details button and Files' Show in graph open in a dialog.
+function NodeView({ id, onNode, onGone, onOpen, onLog }: { id: string; onNode: Pick; onGone: () => void; onOpen: Open; onLog?: (target: LogTarget) => void }) {
   const client = useQueryClient()
   const page = useQuery({ queryKey: [...graphKeys.all, 'node', id], queryFn: () => graphAPI.node(id), ...options })
   const [asking, setAsking] = useState<Removal>()
   const removal = useMutation({ ...options, mutationFn: (target: Removal) => target.kind === 'node' ? graphAPI.removeNode(target.id) : graphAPI.removeRelation(target.id),
-    onSuccess: (_, target) => { setAsking(undefined); if (target.kind === 'node') onSelect(undefined) },
+    onSuccess: (_, target) => { setAsking(undefined); if (target.kind === 'node') onGone() },
     onSettled: async () => { await client.invalidateQueries({ queryKey: graphKeys.all }) } })
-  useGone(page.error, onSelect)
+  useGone(page.error, onGone)
   if (page.isPending) return loading
   if (page.isError) return <Failed error={page.error} retry={() => { void page.refetch() }} />
-  const { node, papers, outgoing, incoming, derived } = page.data
+  const { node, papers, cited = [], outgoing, incoming, derived } = page.data
   const ask = (target: Removal) => { removal.reset(); setAsking(target) }
+  const attached = new Set(papers.items.map(item => item.paper.id))
+  const material: { key: string; role: string; paper: PaperInfo; attachment?: string }[] = [...papers.items.map(({ attachment, role, paper }) => ({ key: attachment, role: label(role), paper, attachment })),
+    ...cited.filter(item => !attached.has(item.paper.id)).map(({ paper }) => ({ key: `cited-${paper.id}`, role: 'Source', paper }))]
   // A direction's members are listed by type below, so its incoming belongs_to relations are not repeated.
   const relations = [...outgoing.items.map(item => ({ item, out: true })), ...incoming.items.filter(item => node.type !== 'direction' || item.type !== 'belongs_to').map(item => ({ item, out: false }))]
   const groups = Object.entries(derived).filter(([, list]) => list.items.length || list.more)
@@ -102,53 +117,62 @@ function NodeView({ id, onSelect, onOpen, onLog }: { id: string; onSelect: Selec
     const other = out ? item.target : item.source, about = item.problem?.id === node.id && item.source.id !== node.id && item.target.id !== node.id
     return <Fragment key={item.id}><tr>
       <td className="graph-arrow" title={about ? undefined : out ? 'Outgoing' : 'Incoming'}>{about ? '' : out ? '→' : '←'}</td>
-      {about ? <td colSpan={2}><NodeLink node={item.source} onSelect={onSelect} /> {item.type.replace(/_/g, ' ')} <NodeLink node={item.target} onSelect={onSelect} />{item.condition && <small>{item.condition}</small>}</td>
-        : <><td>{label(item.type)}{item.problem && <> on <NodeLink node={item.problem} onSelect={onSelect} /></>}{item.condition && <small>{item.condition}</small>}</td><td><NodeLink node={other} onSelect={onSelect} /></td></>}
+      {about ? <td colSpan={2}><NodeLink node={item.source} onNode={onNode} /> {item.type.replace(/_/g, ' ')} <NodeLink node={item.target} onNode={onNode} />{item.condition && <small>{item.condition}</small>}</td>
+        : <><td>{label(item.type)}{item.problem && <> on <NodeLink node={item.problem} onNode={onNode} /></>}{item.condition && <small>{item.condition}</small>}</td><td><NodeLink node={other} onNode={onNode} /></td></>}
       <td>{(item.type !== 'belongs_to' || item.source_status !== 'none') && <span className="graph-badge">{sourceText[item.source_status]}</span>}<Hidden hidden={item.hidden} /></td>
-      <td title={item.evidence?.quote ?? undefined}>{item.evidence?.location ? <Place location={item.evidence.location} onOpen={onOpen} /> : item.evidence?.paper && <PaperLink paper={item.evidence.paper} onSelect={onSelect} />}</td>
+      <td title={item.evidence?.quote ?? undefined}>{item.evidence?.location ? <Place location={item.evidence.location} onOpen={onOpen} /> : item.evidence?.paper && <PaperName paper={item.evidence.paper} />}</td>
       <td className="row-action"><IconButton label={`Delete relation ${label(item.type)} ${other.name}`} className="delete-action" onClick={() => ask({ kind: 'relation', id: item.id, name: `${item.source.name} ${item.type.replace(/_/g, ' ')} ${item.target.name}` })}><Trash2 size={14} /></IconButton></td>
     </tr></Fragment>
   }
   return <>
     <div className="reader-kicker"><span className="type-label">{label(node.type)}</span>{node.aliases.length > 0 && <span className="truncate" title={node.aliases.join(', ')}>{node.aliases.join(' · ')}</span>}
-      <span className="reader-actions"><Hidden hidden={node.hidden} /><button type="button" className="button compact" aria-label={`Log of ${node.name}`} onClick={() => onLog({ item: node.id, name: node.name })}><History size={13} />Log</button>
+      <span className="reader-actions"><Hidden hidden={node.hidden} />{onLog && <button type="button" className="button compact" aria-label={`Log of ${node.name}`} onClick={() => onLog({ item: node.id, name: node.name })}><History size={13} />Log</button>}
         <IconButton label={`Delete ${node.name}`} className="delete-action" onClick={() => ask({ kind: 'node', id: node.id, name: node.name })}><Trash2 size={16} /></IconButton></span></div>
     <h2>{node.name}</h2>
     <DeleteDialog title={asking && (asking.kind === 'node' ? 'Delete this node?' : 'Delete this relation?')} pending={removal.isPending} error={removal.isError ? removal.error : null}
       text={asking ? `"${asking.name}" will be deleted${asking.kind === 'node' ? ' with its relations and attachments' : ''}.` : ''} onCancel={() => setAsking(undefined)} onConfirm={() => { if (asking) removal.mutate(asking) }} />
     {node.description && <p className="detail-copy">{node.description}</p>}
     <Facts rows={[['Kind', node.kind && label(node.kind)], ['Stage', node.stage && label(node.stage)], ['Condition', node.condition], ['Source', node.source && sourceText[node.source]], ['Updated', stamp(node.updated_at, node.updated_by)]]} />
-    <Section title="Evidence" counted={false} list={{ items: node.evidence?.location || node.evidence?.paper ? [node.evidence] : [], more: 0 }}><Source evidence={node.evidence} onSelect={onSelect} onOpen={onOpen} /></Section>
+    <Section title="Evidence" counted={false} list={{ items: node.evidence?.location || node.evidence?.paper ? [node.evidence] : [], more: 0 }}><Source evidence={node.evidence} onOpen={onOpen} /></Section>
     <Section title="Pages" list={{ items: node.pages ?? [], more: 0 }}><ul className="memory-graph">{node.pages?.map((location, index) => <li key={index}><Place location={location} onOpen={onOpen} /></li>)}</ul></Section>
-    <Section title="Papers" list={papers}><ul className="memory-graph">{papers.items.map(({ attachment, role, paper }) => <li key={attachment}><PaperLink paper={paper} onSelect={onSelect} /><small>{label(role)}</small>{paper.identifiers.length > 0 && <small>{ids(paper)}</small>}
-      {paper.locations?.map((location, index) => <span key={index}><Place location={location} onOpen={onOpen} /></span>)}</li>)}</ul></Section>
+    <Section title="Papers" list={{ items: material, more: papers.more }}><ul className="memory-graph">{material.map(item => <PaperItem key={item.key} paper={item.paper} role={item.role} attachment={item.attachment} node={node.name} onOpen={onOpen} />)}</ul></Section>
     <Section title="Relations" list={{ items: relations, more: outgoing.more + incoming.more }}><div className="activity-frame"><table className="client-activity graph-relations" aria-label="Relations">
       <thead><tr><th scope="col"><span className="sr-only">Direction</span></th><th scope="col">Type</th><th scope="col">Node</th><th scope="col">Source</th><th scope="col">Location</th><th scope="col"><span className="sr-only">Action</span></th></tr></thead>
       <tbody>{relations.map(relation)}</tbody></table></div></Section>
     {groups.length > 0 && <div className="settings-group graph-group">{groups.map(([key, list]) => <section key={key} className="group-row" aria-label={derivedText[key] ?? label(key)}><h3>{derivedText[key] ?? label(key)}</h3>
-      <span className="graph-links">{list.items.map(item => <span key={item.id}>{isPaper(item) ? <PaperLink paper={item} onSelect={onSelect} /> : <NodeLink node={item} onSelect={onSelect} />}</span>)}{list.more > 0 && <small>+{list.more} more</small>}</span></section>)}</div>}
+      <span className="graph-links">{list.items.map(item => <span key={item.id}>{isPaper(item) ? <PaperName paper={item} /> : <NodeLink node={item} onNode={onNode} />}</span>)}{list.more > 0 && <small>+{list.more} more</small>}</span></section>)}</div>}
   </>
 }
 
-function PaperView({ id, onSelect, onOpen }: { id: string; onSelect: Select; onOpen: Open }) {
-  const client = useQueryClient()
-  const page = useQuery({ queryKey: [...graphKeys.all, 'paper', id], queryFn: () => graphAPI.paper(id), ...options })
-  const [asking, setAsking] = useState(false)
-  const removal = useMutation({ ...options, mutationFn: () => graphAPI.removePaper(id), onSuccess: () => { setAsking(false); onSelect(undefined) },
-    onSettled: async () => { await client.invalidateQueries({ queryKey: graphKeys.all }) } })
-  useGone(page.error, onSelect)
-  if (page.isPending) return loading
-  if (page.isError) return <Failed error={page.error} retry={() => { void page.refetch() }} />
-  const { paper, attachments } = page.data
+// P20c §2 (user 2026-11-16): Files' Show in graph. Every node whose details show a paper of this file, one collapsible section each (as a
+// provider's endpoints), only the first open; a section's locate button shows that node on the map. Grey when no paper points here.
+export function ShowInGraph({ folder, path, onOpen, onPick }: { folder: string; path: string; onOpen: Open; onPick: (node: string, locate: boolean) => void }) {
+  const found = useQuery({ queryKey: [...graphKeys.all, 'file', folder, path], queryFn: () => graphAPI.file(folder, path), ...options })
+  const [open, setOpen] = useState(false), [shut, setShut] = useState<Set<string>>(new Set()), [focus, setFocus] = useState<NodeHead>(), [log, setLog] = useState<LogTarget>()
+  const uses = new Map<string, { node: NodeHead; via: string[] }>()
+  for (const { uses: list } of found.data?.items ?? []) for (const use of list) {
+    const via = use.role ? label(use.role) : use.relation ? `Source of ${use.relation.source.name} ${use.relation.type.replace(/_/g, ' ')} ${use.relation.target.name}` : 'Source'
+    const at = uses.get(use.node.id) ?? { node: use.node, via: [] }
+    if (!at.via.includes(via)) at.via.push(via)
+    uses.set(use.node.id, at)
+  }
+  const sections = focus ? [{ node: focus, via: [] as string[] }] : [...uses.values()]
+  const titles = (found.data?.items ?? []).map(item => item.paper.title).join(' · ')
+  const show = () => { setFocus(undefined); setShut(new Set([...uses.keys()].slice(1))); setOpen(true) }
+  const flip = (id: string) => setShut(previous => { const next = new Set(previous); if (!next.delete(id)) next.add(id); return next })
+  const other = (node: NodeHead) => { setFocus(node); setShut(new Set()); onPick(node.id, false) }  // another node: the dialog shows it, the Graph selects it
   return <>
-    <div className="reader-kicker"><span className="type-label">Paper</span><span className="reader-actions"><Hidden hidden={paper.hidden} />
-      <IconButton label={`Delete ${paper.title}`} className="delete-action" onClick={() => { removal.reset(); setAsking(true) }}><Trash2 size={16} /></IconButton></span></div>
-    <h2>{paper.title}</h2>
-    <DeleteDialog title={asking ? 'Delete this paper record?' : undefined} pending={removal.isPending} error={removal.isError ? removal.error : null} onCancel={() => setAsking(false)} onConfirm={() => removal.mutate()}
-      text={`"${paper.title}" will be deleted, with the items only it sources that nothing else links. The file stays in the Library.`} />
-    <Facts rows={[['Authors', paper.authors.join(', ')], ['Year', paper.year], ['Venue', paper.venue], ['Identifiers', ids(paper)], ['Updated', stamp(paper.updated_at, paper.updated_by)]]} />
-    <Section title="Locations" list={{ items: paper.locations, more: 0 }}><ul className="memory-graph">{paper.locations.map((location, index) => <li key={index}><Place location={location} onOpen={onOpen} /></li>)}</ul></Section>
-    <Section title="Nodes" list={attachments}><ul className="memory-graph">{attachments.items.map(({ attachment, role, node }) => <li key={attachment}><NodeLink node={node} onSelect={onSelect} /><small>{label(node.type)} · {label(role)}</small></li>)}</ul></Section>
+    <button type="button" className="button compact" disabled={!uses.size && !found.isError} title={found.isError ? `${displayError(found.error)} Click to retry.` : uses.size ? undefined : 'Not in the graph'}
+      onClick={() => { if (found.isError) void found.refetch(); else show() }}><Network size={14} />Show in graph</button>
+    <Modal open={open} onOpenChange={setOpen} title="In the graph" description={titles} className="details-dialog">
+      {sections.map(({ node, via }) => <section key={node.id} className="graph-use" aria-label={node.name}>
+        <div className="graph-use-heading"><button type="button" className="row-disclosure" aria-label={`${shut.has(node.id) ? 'Expand' : 'Collapse'} ${node.name}`} aria-expanded={!shut.has(node.id)} onClick={() => flip(node.id)}><ChevronRight size={14} className={`collection-chevron ${shut.has(node.id) ? '' : 'open'}`} /></button>
+          <span className="type-label">{label(node.type)}</span><strong>{node.name}</strong>{via.length > 0 && <small>{via.join(' · ')}</small>}<Hidden hidden={node.hidden} />
+          <IconButton label={`Show ${node.name} on the map`} onClick={() => { setOpen(false); onPick(node.id, true) }}><LocateFixed size={15} /></IconButton></div>
+        {!shut.has(node.id) && <div className="graph-use-body"><NodeView id={node.id} onNode={other} onGone={() => { setFocus(undefined); void found.refetch() }} onOpen={location => { setOpen(false); onOpen(location) }} onLog={setLog} /></div>}
+      </section>)}
+      <Modal open={!!log} onOpenChange={value => { if (!value) setLog(undefined) }} title="Log" description={log?.name ?? ''} className="activity-dialog">{log && <LogTable item={log.item} />}</Modal>
+    </Modal>
   </>
 }
 
@@ -235,9 +259,9 @@ function bounds(points: Point[]): Box {
 const radius = (node: NodeHead, center?: string) => node.id === center ? 9 : node.type === 'direction' ? 7 : 5
 type Pair = { a: number; b: number; forward: string[]; backward: string[]; member: boolean; hidden: boolean }
 
-function GraphMap({ center, onPick, onSelect }: { center?: string; onPick: (node: NodeHead) => void; onSelect: Select }) {
+function GraphMap({ center, onPick, onGone, onDetails }: { center?: string; onPick: Pick; onGone: () => void; onDetails?: () => void }) {
   const map = useQuery({ queryKey: [...graphKeys.all, 'map', center ?? ''], queryFn: () => graphAPI.map(center), ...options, refetchOnMount: 'always' })
-  useGone(center ? map.error : null, onSelect)  // only a deleted centre is gone; a whole map that fails offers Retry instead of refetching
+  useGone(center ? map.error : null, onGone)  // only a deleted centre is gone; a whole map that fails offers Retry instead of refetching
   const points = useMemo(() => map.data ? layout(map.data.nodes, map.data.relations) : [], [map.data])
   const fit = useMemo(() => bounds(points), [points])
   const [box, setBox] = useState<Box>()
@@ -289,7 +313,7 @@ function GraphMap({ center, onPick, onSelect }: { center?: string; onPick: (node
   const up = () => { drag.current = undefined }
   const middle = center ? nodes.find(node => node.id === center)?.name : undefined
   return <div className="graph-map">
-    <div className="graph-map-bar">{more > 0 && <span>+{more} more</span>}<button type="button" className="button compact" onClick={() => setBox(undefined)}>Reset</button></div>
+    <div className="graph-map-bar">{more > 0 && <span>+{more} more</span>}<button type="button" className="button compact" disabled={!onDetails} onClick={onDetails}><FileText size={13} />Details</button><button type="button" className="button compact" onClick={() => setBox(undefined)}><RotateCcw size={13} />Reset</button></div>
     <svg ref={attach} viewBox={view.join(' ')} role="group" aria-label={middle ? `Map around ${middle}` : 'Graph map'} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
       <defs>{['line', 'member'].map(kind => <marker key={kind} id={`map-arrow-${kind}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" className={`map-arrow ${kind}`} /></marker>)}</defs>
       {[...pairs.values()].map(pair => { const arrow = `url(#map-arrow-${pair.member ? 'member' : 'line'})`
@@ -303,15 +327,16 @@ function GraphMap({ center, onPick, onSelect }: { center?: string; onPick: (node
   </div>
 }
 
-export default function LibraryGraph({ tabs, selected, onSelect, onOpen, mapped, onMapped }: { tabs: ReactNode; selected?: GraphTarget; onSelect: Select; onOpen: Open; mapped: boolean; onMapped: (mapped: boolean) => void }) {
+export default function LibraryGraph({ tabs, selected, onSelect, onOpen }: { tabs: ReactNode; selected?: string; onSelect: Select; onOpen: Open }) {
   const [search, setSearch] = useState('')
   const [term, setTerm] = useState('')
   const [type, setType] = useState('')
   const [open, setOpen] = useState<Set<string>>(() => new Set())
   const [log, setLog] = useState<LogTarget>()
-  // §3 (user 2026-11-15): the right side keeps the Page or Map the user chose (Map first), so any selection recentres it; the sidebar's
-  // type groups start closed, a type filter opens its own.
-  const [groups, setGroups] = useState<Set<NodeType | 'paper'>>(() => new Set())
+  const [details, setDetails] = useState(false)
+  // §3 (user 2026-11-15): the sidebar's type groups start closed, a type filter opens its own. P20c (user 2026-11-16): the right side is
+  // always the map, any selection recentres it, and its Details button opens the selected node's details in a dialog.
+  const [groups, setGroups] = useState<Set<NodeType>>(() => new Set())
   useEffect(() => { const value = search.trim(); if (!value) return setTerm(''); const timer = setTimeout(() => setTerm(value), 300); return () => clearTimeout(timer) }, [search])
   const overview = useQuery({ queryKey: [...graphKeys.all, 'overview'], queryFn: () => graphAPI.overview(), ...options, refetchOnMount: 'always' })
   // A node picked on the map opens its type group and every branch above it.
@@ -320,27 +345,23 @@ export default function LibraryGraph({ tabs, selected, onSelect, onOpen, mapped,
     for (let id = queue.pop(); id !== undefined; id = queue.pop()) if (!above.has(id) && up.has(id)) { above.add(id); queue.push(...up.get(id)!) }
     if (above.size) setOpen(previous => new Set([...previous, ...above]))
     setGroups(previous => new Set(previous).add(node.type))
-    onMapped(true); onSelect({ kind: 'node', id: node.id })
+    onSelect(node.id)
   }
   const results = useQuery({ queryKey: [...graphKeys.all, 'search', term], queryFn: () => graphAPI.search(term), enabled: !!term, ...options })
   const listed = useQuery({ queryKey: [...graphKeys.all, 'nodes', type], queryFn: () => graphAPI.nodes(type ? type as NodeType : undefined), enabled: !term, ...options })
-  // P20b (user 2026-11-16): every paper record, read when its group opens; unlinked ones are tagged.
-  const paperList = useQuery({ queryKey: [...graphKeys.all, 'papers'], queryFn: () => graphAPI.papers(), enabled: !term && !type && groups.has('paper'), ...options })
   const toggle = (id: string) => setOpen(previous => { const next = new Set(previous); if (!next.delete(id)) next.add(id); return next })
-  const flip = (kind: NodeType | 'paper') => setGroups(previous => { const next = new Set(previous); if (!next.delete(kind)) next.add(kind); return next })
+  const flip = (kind: NodeType) => setGroups(previous => { const next = new Set(previous); if (!next.delete(kind)) next.add(kind); return next })
   const filter = (value: string) => { setType(value); if (value) setGroups(previous => new Set(previous).add(value as NodeType)) }
   const fits = (node: NodeHead) => !type || node.type === type
-  const current = selected?.kind === 'node' ? selected.id : undefined
-  const row = (node: NodeHead) => <Row key={node.id} node={node} selected={current === node.id} onSelect={onSelect} />
-  const paperRow = (paper: ListedPaper) => <PaperRow key={paper.id} paper={paper} selected={selected?.kind === 'paper' && selected.id === paper.id} onSelect={onSelect} />
+  const row = (node: NodeHead) => <Row key={node.id} node={node} selected={selected === node.id} onSelect={onSelect} />
   const query = term ? results : overview
   let heading = 'Directions', count: number | undefined, body: ReactNode = null
   if (query.isPending) body = loading
   else if (query.isError) body = <Failed error={query.error} retry={() => { void query.refetch() }} />
   else if (term && results.data) {
-    const nodes = results.data.nodes.filter(fits), papers = type ? [] : results.data.papers
-    heading = 'Results'; count = nodes.length + papers.length
-    body = count ? <>{nodes.map(row)}{papers.map(paperRow)}</> : <EmptyState title="No matches" icon={Search} />
+    const nodes = results.data.nodes.filter(fits)  // P20c: papers are not listed; they show in the details of their nodes
+    heading = 'Results'; count = nodes.length
+    body = count ? nodes.map(row) : <EmptyState title="No matches" icon={Search} />
   } else if (overview.data) {
     // §3 (user 2026-11-15): one expandable group per type (only the filtered one under a type filter); a group opens to its top level
     // by name, and a node opens to the same-type nodes under it (subdirections, based_on) as the graph has them; otherwise it stays flat.
@@ -353,16 +374,12 @@ export default function LibraryGraph({ tabs, selected, onSelect, onOpen, mapped,
       const ids = new Set(found.items.map(item => item.id)), under = new Map<string, NodeHead[]>()
       for (const item of found.items) for (const parent of item.parents) if (ids.has(parent)) under.set(parent, [...(under.get(parent) ?? []), item])
       const tops = found.items.filter(item => !item.parents.some(parent => ids.has(parent)))
-      return <><Tree items={tops} depth={1} kids={id => under.get(id) ?? []} open={open} toggle={toggle} selected={current} onSelect={onSelect} />{found.more > 0 && <p className="field-help">+{found.more} more</p>}</>
+      return <><Tree items={tops} depth={1} kids={id => under.get(id) ?? []} open={open} toggle={toggle} selected={selected} onSelect={onSelect} />{found.more > 0 && <p className="field-help">+{found.more} more</p>}</>
     }
-    const papers = () => paperList.isError ? <Failed error={paperList.error} retry={() => { void paperList.refetch() }} /> : paperList.data ? paperList.data.items.map(paperRow) : loading
-    body = !nodeTypes.some(kind => counts[kind]) && !counts.paper ? <EmptyState title="No graph yet" detail="Agents add to it with library_graph_write." icon={Network} />
-      : <>{kinds.map(kind => <Fragment key={kind}><div className="graph-branch"><button type="button" className="graph-type" aria-expanded={groups.has(kind)} onClick={() => flip(kind)}>
+    body = !nodeTypes.some(kind => counts[kind]) ? <EmptyState title="No graph yet" detail="Agents add to it with library_graph_write." icon={Network} />
+      : kinds.map(kind => <Fragment key={kind}><div className="graph-branch"><button type="button" className="graph-type" aria-expanded={groups.has(kind)} onClick={() => flip(kind)}>
           <ChevronRight size={14} className={`collection-chevron ${groups.has(kind) ? 'open' : ''}`} /><strong>{`${label(kind)}s`}</strong><small>{total(kind)}</small></button></div>
-        {groups.has(kind) && members(kind)}</Fragment>)}
-        {!type && <><div className="graph-branch"><button type="button" className="graph-type" aria-expanded={groups.has('paper')} onClick={() => flip('paper')}>
-          <ChevronRight size={14} className={`collection-chevron ${groups.has('paper') ? 'open' : ''}`} /><strong>Papers</strong><small>{counts.paper}</small></button></div>
-        {groups.has('paper') && papers()}</>}</>
+        {groups.has(kind) && members(kind)}</Fragment>)
   }
   const counts = overview.data?.counts
   return <div className="split-view">
@@ -372,16 +389,16 @@ export default function LibraryGraph({ tabs, selected, onSelect, onOpen, mapped,
         <div className="graph-filters"><select className="scope-filter" aria-label="Node type" value={type} onChange={event => filter(event.target.value)}><option value="">All types</option>{nodeTypes.map(item => <option key={item} value={item}>{label(item)}</option>)}</select></div></div>
       <div className="list-section-heading"><span>{heading}</span><span>{count ?? '—'}</span></div>
       <div className="list-items">{body}</div>
-      <div className="list-bottom graph-bottom"><Network size={14} />{counts ? `${counts.direction + counts.problem + counts.technique + counts.finding} nodes · ${counts.paper} papers` : 'Graph'}
+      <div className="list-bottom graph-bottom"><Network size={14} />{counts ? `${nodeTypes.reduce((sum, kind) => sum + counts[kind], 0)} nodes` : 'Graph'}
         <button type="button" className="button compact" onClick={() => setLog({ name: '' })}><History size={13} />Log</button></div>
     </aside>
-    <article className={`reader-pane${!selected || (selected.kind === 'node' && mapped) ? ' map-pane' : ''}`} aria-label="Graph page">
-      {selected?.kind === 'node' ? <>
-          <div className="filter-tabs graph-modes" role="group" aria-label="View">{(['Map', 'Details'] as const).map(mode => <button key={mode} type="button" className={(mode === 'Map') === mapped ? 'active' : ''} aria-pressed={(mode === 'Map') === mapped} onClick={() => onMapped(mode === 'Map')}>{mode}</button>)}</div>
-          {mapped ? <GraphMap key={selected.id} center={selected.id} onPick={pick} onSelect={onSelect} /> : <NodeView key={selected.id} id={selected.id} onSelect={onSelect} onOpen={onOpen} onLog={setLog} />}</>
-        : selected?.kind === 'paper' ? <PaperView key={selected.id} id={selected.id} onSelect={onSelect} onOpen={onOpen} />
-        : <GraphMap onPick={pick} onSelect={onSelect} />}
+    <article className="reader-pane map-pane" aria-label="Graph page">
+      <GraphMap key={selected ?? ''} center={selected} onPick={pick} onGone={() => onSelect(undefined, true)} onDetails={selected ? () => setDetails(true) : undefined} />
     </article>
+    <Modal open={details && !!selected} onOpenChange={setDetails} title="Details" description="" className="details-dialog">
+      {selected && <NodeView key={selected} id={selected} onNode={node => onSelect(node.id)} onGone={() => { setDetails(false); onSelect(undefined, true) }}
+        onOpen={location => { setDetails(false); onOpen(location) }} onLog={target => { setDetails(false); setLog(target) }} />}
+    </Modal>
     <Modal open={!!log} onOpenChange={value => { if (!value) setLog(undefined) }} title="Log" description={log?.name ?? ''} className="activity-dialog">{log && <LogTable item={log.item} />}</Modal>
   </div>
 }

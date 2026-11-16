@@ -104,7 +104,18 @@ class Graph:
     """library_graph_read / library_graph_write for one MCP client (P11 Agent on POST /mcp; its clientInfo.name is the editor's name)."""
     def __init__(self, active, name='codex'):
         self.agent = Agent(active, name)
-        self.cited = None
+        self.cited = self.holder = None
+
+    def held(self, op, fields):
+        """P20c (user 2026-11-16): a new paper is written with the node it belongs to; the historical tests that are not about that
+        attach their papers to one shared fixture technique."""
+        if op != 'paper' or 'id' in fields or 'node' in fields:
+            return fields
+        if self.holder is None:
+            failed, value = self.call('library_graph_write', {'op': 'node', 'type': 'technique', 'name': 'P20c fixture holder', 'allow_similar': True})
+            assert not failed and value['status'] == 'created', value
+            self.holder = value['node']['id']
+        return {**fields, 'node': self.holder, 'role': 'applies'}
 
     def source(self):
         """P20b (user 2026-11-16): problems, findings and every relation but belongs_to need a source when written; the historical tests
@@ -124,12 +135,12 @@ class Graph:
         return (True, text) if result.get('isError') else (False, result.get('structuredContent') or json.loads(text))
 
     def write(self, op, **fields):
-        failed, value = self.call('library_graph_write', {'op': op, **fields})
+        failed, value = self.call('library_graph_write', {'op': op, **self.held(op, fields)})
         assert not failed and value['status'] in {'created', 'updated', 'deleted', 'exists', 'similar'}, value
         return value
 
     def refused(self, op, **fields):
-        failed, text = self.call('library_graph_write', {'op': op, **fields})
+        failed, text = self.call('library_graph_write', {'op': op, **self.held(op, fields)})
         assert failed, text
         return text.lower()
 

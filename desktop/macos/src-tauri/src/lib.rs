@@ -98,6 +98,12 @@ pub fn run() {
                     let _ = window.reload(); // the page keeps its token in localStorage, so a reload stays signed in
                 }
             }
+            // P20c: Back and Forward (Cmd+[ / Cmd+]) reach the menu before the page, so the page hears them as events.
+            "back" | "forward" => {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.eval(format!("window.dispatchEvent(new Event('superme-{}'))", event.id().0));
+                }
+            }
             "quit" => app.exit(0),  // the backend is stopped in RunEvent::Exit below
             _ => {}
         })
@@ -130,7 +136,9 @@ fn install_menu(app: &AppHandle) -> tauri::Result<()> {
     let edit = SubmenuBuilder::new(app, "Edit")
         .undo().redo().separator().cut().copy().paste().select_all().build()?;
     let reload = MenuItemBuilder::with_id("reload", "Reload").accelerator("CmdOrCtrl+R").build(app)?;
-    let view = SubmenuBuilder::new(app, "View").item(&reload).build()?;
+    let back = MenuItemBuilder::with_id("back", "Back").accelerator("CmdOrCtrl+[").build(app)?;
+    let forward = MenuItemBuilder::with_id("forward", "Forward").accelerator("CmdOrCtrl+]").build(app)?;
+    let view = SubmenuBuilder::new(app, "View").item(&back).item(&forward).separator().item(&reload).build()?;
     let window_menu = SubmenuBuilder::new(app, "Window").minimize().close_window().build()?;
     let menu = MenuBuilder::new(app).item(&application).item(&edit).item(&view).item(&window_menu).build()?;
     app.set_menu(menu)?;

@@ -46,6 +46,7 @@ export function mockLibrary(initial: { folders?: Folder[] } = {}) {
     if (method === 'GET' && ['/backend/api/v1/tools', '/backend/api/v1/mcp/servers', '/backend/api/v1/api/connections', '/backend/api/v1/credentials', '/backend/api/v1/skills', '/backend/api/v1/clients', '/backend/api/v1/memory/entries'].includes(path)) return reply({ items: [] })
     if (path === '/backend/api/v1/onboarding' && method === 'GET') return reply(onboarding())
     if (path === `${libraryRoot}/folders` && method === 'GET') return reply({ items: state.folders })
+    if (path === `${libraryRoot}/graph/papers` && method === 'GET') return reply({ items: [] })  // P20c: Show in graph asks about the open file
     if (path === `${libraryRoot}/folders` && method === 'POST') {
       expect(Object.keys(body ?? {}).every((key) => ['path', 'name', 'description', 'excluded'].includes(key))).toBe(true)
       const target = String(body?.path ?? '')

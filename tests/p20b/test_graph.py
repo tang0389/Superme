@@ -2,7 +2,8 @@
 quote (a wiki sentence alone is enough); belongs_to, directions and techniques need none; an update without evidence keeps the source.
 Deleting a paper takes what only it sourced (with the memberships of those nodes) into its one log record and keeps what a quote or another
 paper backs, and a node another relation or paper still links (user 2026-11-16); the unsourced count, argument and endpoint are gone. At
-closeout (user 2026-11-16) the UI lists every node and paper record and deletes a paper record, hidden items included, never the file.
+closeout (user 2026-11-16) the UI lists every node and deletes a paper record, hidden items included, never the file; P20c (user 2026-11-16)
+lists papers only in node details and by file (GET /graph/papers?folder=&path=), no longer all of them or `unlinked`.
 In-process app, self-made Library in tmp_path."""
 from __future__ import annotations
 
@@ -53,7 +54,7 @@ def test_deleting_a_paper_takes_what_only_it_sourced_and_unsourced_is_gone(clien
     assert len(log) == count + 1 and (log[0]['op'], log[0]['kind'], log[0]['item']) == ('delete', 'paper', pa), log[0]
     gone = {x['id'] for x in log[0]['cascade'] if x['kind'] != 'source'}
     assert {noise, cited} <= gone and not {fi, inspired} & gone, log[0]['cascade']
-    assert g.read() == {'directions': [], 'counts': {'direction': 0, 'problem': 1, 'technique': 2, 'finding': 1, 'paper': 1}}
+    assert g.read() == {'directions': [], 'counts': {'direction': 0, 'problem': 1, 'technique': 3, 'finding': 1, 'paper': 1}}  # P20c: and the holder
     assert set(ok(client.get(GRAPH))) == {'directions', 'counts'} and client.get(f'{GRAPH}/unsourced').status_code == 404
     assert g.call('library_graph_read', {'unsourced': True})[0]
     pc, pe = g.made('paper', title='A note on early entropy'), g.made('paper', title='Early entropy, revisited')  # supervisor (review pre-pass): an Agent never deletes what it cannot see
@@ -63,21 +64,27 @@ def test_deleting_a_paper_takes_what_only_it_sourced_and_unsourced_is_gone(clien
     assert g.write('delete', kind='paper', id=pc)['status'] == 'deleted'
     [kept] = [r for r in items(ok(client.get(f'{GRAPH}/nodes/{private}'))['incoming']) if r['id'] == spared]
     assert kept['source_status'] == 'none' and kept['evidence']['paper'] is None, kept
-    assert client.delete(f'{GRAPH}/papers/{pe}').status_code == 204  # user closeout: the user's delete takes the hidden items only it sourced
-    assert later not in {r['id'] for r in items(ok(client.get(f'{GRAPH}/nodes/{private}'))['incoming'])}
+    # P20c (user 2026-11-16): the user no longer deletes paper records; a paper goes with the last node or relation using it
+    assert later in {r['id'] for r in items(ok(client.get(f'{GRAPH}/nodes/{private}'))['incoming'])}
 
 def test_the_user_lists_every_node_and_paper_record_and_a_paper_delete_leaves_the_file(client, folders, lib):
     g = Graph(client)  # user closeout 2026-11-16: no record stays where neither the UI nor an Agent lists it
     areas = [g.made('node', type='direction', name=f'Area {i:03d}', allow_similar=True) for i in range(201)]  # P20 listed 200 at most
     assert [x['id'] for x in ok(client.get(f'{GRAPH}/nodes', params={'type': 'direction'}))['direction']['items']] == areas
     attached, cited = g.made('paper', title='DAPO'), g.made('paper', title='DeepSeekMath')
-    loose = g.made('paper', title='Unattached notes', locations=[where('Wiki', 'papers/dapo.pdf')])
-    g.made('attach', paper=attached, node=g.node('technique', 'DAPO'), role='proposes')
-    g.node('problem', 'Entropy collapse', evidence={'paper': cited})
-    listed = ok(client.get(f'{GRAPH}/papers'))
-    assert [(x['id'], x.get('unlinked', False)) for x in listed['items']] == [(attached, False), (cited, False), (loose, True)] and listed['more'] == 0
+    loose = g.made('paper', title='Unattached notes', locations=[where('Wiki', 'papers/dapo.pdf')])  # P20c: held by the fixture holder
+    t = g.node('technique', 'DAPO')
+    g.made('attach', paper=attached, node=t, role='proposes')
+    p = g.node('problem', 'Entropy collapse', evidence={'paper': cited})
+    at = {'folder': folders['Wiki']['id'], 'path': 'papers/dapo.pdf'}  # P20c: the user lists papers by file, not all of them
+    listed = ok(client.get(f'{GRAPH}/papers', params=at))
+    assert [(x['paper']['id'], [(u['node']['id'], u['role']) for u in x['uses']]) for x in listed['items']] == [(loose, [(g.holder, 'applies')])], listed
     pdf = (lib / 'Wiki/papers/dapo.pdf').read_bytes()
-    assert client.delete(f'{GRAPH}/papers/{loose}').status_code == 204
-    assert [x['id'] for x in ok(client.get(f'{GRAPH}/papers'))['items']] == [attached, cited] and (lib / 'Wiki/papers/dapo.pdf').read_bytes() == pdf
+    held = next(x['attachment'] for x in items(ok(client.get(f'{GRAPH}/nodes/{g.holder}'))['papers']) if x['paper']['id'] == loose)
+    assert client.delete(f'{GRAPH}/attachments/{held}').status_code == 204  # P20c (user 2026-11-16): taken off its only node, the record goes
+    assert ok(client.get(f'{GRAPH}/papers', params=at))['items'] == [] and (lib / 'Wiki/papers/dapo.pdf').read_bytes() == pdf
+    assert [x['paper']['id'] for x in items(ok(client.get(f'{GRAPH}/nodes/{t}'))['papers'])] == [attached]  # P20c: the others stay, in node details
+    assert [x['paper']['id'] for x in ok(client.get(f'{GRAPH}/nodes/{p}'))['cited']] == [cited]
     record = ok(client.get(f'{GRAPH}/log'))['items'][0]
-    assert (record['client'], record['op'], record['kind'], record['item']) == ('user', 'delete', 'paper', loose), record
+    assert (record['client'], record['op'], record['kind'], record['item']) == ('user', 'delete', 'attachment', held), record
+    assert loose in {x['id'] for x in record['cascade'] if x['kind'] == 'paper'}, record

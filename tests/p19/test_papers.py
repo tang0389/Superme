@@ -34,7 +34,7 @@ def test_identifiers_are_normalised_and_belong_to_one_paper(client, folders):
     for fields in ({'title': 't' * 301}, {'title': ''}, {'title': 'Crowded', 'authors': [f'Author {n}' for n in range(51)]}):
         g.refused('paper', **fields)
     page = g.read(paper=owner['a'])
-    assert set(page) == {'paper', 'attachments'} and items(page['attachments']) == [], page
+    assert set(page) == {'paper', 'attachments'} and [(a['node']['id'], a['role']) for a in items(page['attachments'])] == [(g.holder, 'applies')], page  # P20c
     head = page['paper']
     assert (head['title'], head['authors'], head['year'], head['venue'], head['created_by']) == (DAPO, ['Qiying Yu', 'Zheng Zhang'], 2025, 'arXiv', 'codex'), head
     assert [(loc['folder'], loc['path']) for loc in head['locations']] == [('Wiki', 'papers/dapo.pdf')] and 'missing' not in head['locations'][0]
@@ -60,7 +60,7 @@ def test_papers_without_identifiers_get_zotero_candidates_and_allow_similar_crea
     assert forced['status'] == 'created', forced  # §3 papers: allow_similar creates (candidates are listed only for nodes)
     listed = g.write('paper', title=PPO, year=2017, authors=['John Schulman'], identifiers=[ident('arxiv', '1707.06347')])
     assert listed['status'] == 'created', listed  # with an identifier only the identifier decides
-    assert len(g.everything()) == count + len(apart) + 2 and g.read()['counts']['paper'] == 6
+    assert len(g.everything()) == count + 2 * (len(apart) + 2) and g.read()['counts']['paper'] == 6  # P20c: each paper with its attachment
 
 def test_attachments_take_the_roles_of_the_node_type(client):
     g = Graph(client)
@@ -83,8 +83,8 @@ def test_attachments_take_the_roles_of_the_node_type(client):
     finding = g.read(node=f)['derived']
     assert [x['id'] for x in items(finding['supported_by'])] == [pa] and [x['id'] for x in items(finding['refuted_by'])] == [pb], finding
     attached = items(g.read(paper=pa)['attachments'])
-    assert sorted((a['node']['id'], a['role']) for a in attached) == sorted(k for k in made if k != (f, 'refutes')), attached
+    assert sorted((a['node']['id'], a['role']) for a in attached) == sorted([*(k for k in made if k != (f, 'refutes')), (g.holder, 'applies')]), attached  # P20c
     assert g.write('delete', kind='attachment', id=made[t, 'improves'])['status'] == 'deleted'
-    assert [a['role'] for a in items(g.read(node=t)['papers'])] == ['proposes'] and len(items(g.read(paper=pa)['attachments'])) == 5
+    assert [a['role'] for a in items(g.read(node=t)['papers'])] == ['proposes'] and len(items(g.read(paper=pa)['attachments'])) == 6  # P20c: and the holder's
     [record] = g.log()['items'][:1]
     assert (record['op'], record['kind'], record['item'], record['after']) == ('delete', 'attachment', made[t, 'improves'], None), record

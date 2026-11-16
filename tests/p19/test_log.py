@@ -14,18 +14,19 @@ def test_deleting_a_node_takes_its_relations_attachments_and_aliases_in_one_reco
     gone = [g.relate(t, 'based_on', u), g.relate(t, 'causes', pr), g.relate(t, 'belongs_to', d)]
     kept = g.relate(u, 'belongs_to', d)
     pa = g.made('paper', title='DeepSeekMath', year=2024)
+    held = [a['attachment'] for a in items(g.read(paper=pa)['attachments'])]  # P20c: the fixture holder's
     gone.append(g.made('attach', paper=pa, node=t, role='proposes'))
     stays = g.made('attach', paper=pa, node=u, role='improves')
     assert g.write('delete', kind='node', id=t)['status'] == 'deleted'
     assert 'not found' in g.missing(node=t)
     assert [r['id'] for r in items(g.read(node=u)['incoming'])] == [] and [r['id'] for r in items(g.read(node=u)['outgoing'])] == [kept]
     assert items(g.read(node=pr)['incoming']) == [] and items(g.read(node=pr)['derived']['caused_by']) == []
-    assert [a['attachment'] for a in items(g.read(paper=pa)['attachments'])] == [stays]
+    assert [a['attachment'] for a in items(g.read(paper=pa)['attachments'])] == [*held, stays]
     assert g.write('node', type='technique', name='GRPO')['status'] == 'created'  # the alias went with the node
     record = g.everything()[1]
     assert (record['op'], record['kind'], record['item'], record['client'], record['after']) == ('delete', 'node', t, 'codex', None), record
     assert record['before']['name'] == 'Group Relative Policy Optimization' and record['before']['aliases'] == ['GRPO'], record
-    assert set(gone) <= strings(record['cascade']) and not {kept, stays} & strings(record['cascade']), record['cascade']
+    assert set(gone) <= strings(record['cascade']) and not {kept, stays, *held} & strings(record['cascade']), record['cascade']
     count = len(g.everything())
     for kind, item in (('node', t), ('relation', gone[0]), ('attachment', gone[3]), ('paper', '00000000-0000-4000-8000-000000000000'), ('folder', d)):
         g.refused('delete', kind=kind, id=item)
@@ -64,11 +65,13 @@ def test_every_successful_write_is_one_record_with_before_and_after_and_nothing_
     assert client.delete(f'{GRAPH}/relations/{r}').status_code == 204 and client.delete(f'{GRAPH}/nodes/{t}').status_code == 204
     assert client.delete(f'{GRAPH}/nodes/{t}').status_code == 404 and client.delete(f'{GRAPH}/relations/{r}').status_code == 404
     records = codex.everything()
+    [held] = [a['attachment'] for a in items(codex.read(paper=codex.cited)['attachments'])]  # P20c: the source is attached to the fixture holder
     assert [(x['client'], x['op'], x['kind'], x['item']) for x in records] == [
         ('user', 'delete', 'node', t), ('user', 'delete', 'relation', r), ('codex', 'create', 'relation', r), ('codex', 'create', 'node', pr),
-        ('codex', 'create', 'paper', codex.cited), ('claude-code', 'update', 'node', t), ('codex', 'create', 'node', t)], records  # P20b: the fixture source
+        ('codex', 'create', 'attachment', held), ('codex', 'create', 'paper', codex.cited), ('codex', 'create', 'node', codex.holder),
+        ('claude-code', 'update', 'node', t), ('codex', 'create', 'node', t)], records  # P20b: the fixture source; P20c: its holder and attachment
     assert all(set(x) == {'id', 'time', 'client', 'op', 'kind', 'item', 'before', 'after', 'cascade'} for x in records), records
-    created, updated, dropped = records[6], records[5], records[1]
+    created, updated, dropped = records[8], records[7], records[1]
     assert created['before'] is None and (created['after']['name'], created['after']['description']) == ('GRPO', 'first'), created
     assert (updated['before']['description'], updated['after']['description'], updated['after']['name']) == ('first', 'second', 'GRPO'), updated
     assert dropped['after'] is None and dropped['before']['type'] == 'causes' and records[0]['before']['description'] == 'second', records[:2]
@@ -84,9 +87,9 @@ def test_the_log_pages_by_fifty_newest_first_and_filters_by_item(client):
     first = g.log()
     assert len(first['items']) == 50 and first['next'] is not None and first['items'][0]['item'] == made[0] and first['items'][1]['item'] == t
     second = g.log(before=first['next'])
-    assert len(second['items']) == 7 and second['next'] is None and second['items'][-2]['item'] == made[0], second  # P20b: the fixture source is oldest
+    assert len(second['items']) == 9 and second['next'] is None and second['items'][-4]['item'] == made[0], second  # P20b/P20c: holder, source, attachment oldest
     everything = first['items'] + second['items']
-    assert len({x['id'] for x in everything}) == 57 and max(x['id'] for x in second['items']) < min(x['id'] for x in first['items'])
+    assert len({x['id'] for x in everything}) == 59 and max(x['id'] for x in second['items']) < min(x['id'] for x in first['items'])
     assert [(x['op'], x['item']) for x in g.log(item=t)['items']] == [('update', t), ('create', t)]
     assert [(x['op'], x['item']) for x in g.log(item=made[0])['items']] == [('update', made[0]), ('create', made[0])]
     assert ok(client.get(f'{GRAPH}/log', params={'item': t}))['items'] == g.log(item=t)['items']

@@ -10,7 +10,7 @@ const blank: TopicInput = { title: '', description: '', summary: '' }
 const toInput = (topic: Topic): TopicInput => ({ title: topic.title, description: topic.description, summary: topic.summary })
 
 /** P18 Topics view: agent-kept topic pages over the memories; the user can edit, take entries out and delete a topic. */
-export function TopicsPane({ tabs, selectedId, onSelect, onOpenEntry }: { tabs: React.ReactNode; selectedId: string | undefined; onSelect: (id: string | undefined) => void; onOpenEntry: (entry: TopicEntry) => void }) {
+export function TopicsPane({ tabs, selectedId, onSelect, onOpenEntry }: { tabs: React.ReactNode; selectedId: string | undefined; onSelect: (id: string | undefined, replace?: boolean) => void; onOpenEntry: (entry: TopicEntry) => void }) {
   const client = useQueryClient()
   const list = useTopics()
   const current = useTopic(selectedId && selectedId !== NEW ? selectedId : '')
@@ -26,11 +26,11 @@ export function TopicsPane({ tabs, selectedId, onSelect, onOpenEntry }: { tabs: 
     await client.invalidateQueries({ queryKey: memoryKeys.all })
   }
   const create = useMutation({ mutationFn: (input: TopicInput) => memoryAPI.addTopic(input), networkMode: 'always', retry: false,
-    onSuccess: async next => { clear(NEW); onSelect(next.id); setNotice('Topic saved.'); await settle(next) } })
+    onSuccess: async next => { clear(NEW); onSelect(next.id, true); setNotice('Topic saved.'); await settle(next) } })
   const update = useMutation({ mutationFn: (patch: TopicPatch) => memoryAPI.editTopic(topic!.id, patch), networkMode: 'always', retry: false,
     onSuccess: settle, onError: async () => { await client.invalidateQueries({ queryKey: memoryKeys.topics }) } })
   const removal = useMutation({ mutationFn: (version: number) => memoryAPI.removeTopic(topic!.id, version), networkMode: 'always', retry: false,
-    onSuccess: async () => { setDeleting(false); onSelect(undefined); setNotice('Topic deleted.'); await settle() } })
+    onSuccess: async () => { setDeleting(false); onSelect(undefined, true); setNotice('Topic deleted.'); await settle() } })
   const busy = create.isPending || update.isPending || removal.isPending
   const error = invalid || (create.isError ? displayError(create.error) : update.isError ? displayError(update.error) : '')
   const dirty = !!form && JSON.stringify(form) !== JSON.stringify(topic ? toInput(topic) : blank)

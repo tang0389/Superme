@@ -36,6 +36,7 @@ export function mockSettings(initial: Folder) {
     if (path === '/backend/api/v1/onboarding') return reply(onboarding())
     if (method === 'GET' && !path.startsWith(libraryRoot)) return reply({ items: [] })
     if (method === 'GET' && path === `${libraryRoot}/folders`) return reply({ items: state.folders })
+    if (method === 'GET' && path === `${libraryRoot}/graph/papers`) return reply({ items: [] })  // P20c: Show in graph asks about the open file
     const [, id, action = ''] = path.match(/^\/backend\/api\/v1\/library\/folders\/([^/]+)(?:\/(entries|read|hidden))?$/) ?? []
     const item = state.folders.find((candidate) => candidate.id === id)
     const route = `${method} ${action}`
