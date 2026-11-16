@@ -1,5 +1,5 @@
 """Contract §3 (details: three kinds, limits, normalisation, update replaces the list, history, content hash, pins) and §4 (detail filters
-on both lanes, header details, superseded and disabled entries). Protocol simulation over the real /mcp route and the HTTP entries API;
+on both lanes, header details, disabled entries). Protocol simulation over the real /mcp route and the HTTP entries API;
 packaging's version rules run for real inside the app (real library execution)."""
 from __future__ import annotations
 
@@ -77,20 +77,18 @@ def test_detail_filters_compare_versions_numbers_and_identifiers(start):
         three = create(active, 'Nightly torch build breaks pickling', [version('torch', 'nightly-2024'), identifier('arXiv:2402.12345')])['id']
         four = create(active, 'Release candidate torch wheels', [version('ｔｏｒｃｈ', '1.0.0-rc.1')])['id']
         create(active, 'Torch note without details')
-        old = create(active, 'Old torch pin', [version('torch', '1.13')])
-        old = patch(active, old, superseded=True, superseded_reason='Newer pin', superseded_by=one)['id']
         patch(active, create(active, 'Disabled torch note', [version('torch', '2.2'), identifier('arXiv:2401.99999')]), suppressed=True)
         torch = lambda **query: {'kind': 'version', 'subject': ' TORCH ', **query}
-        cases = [(torch(), False, [four, three, two, one]), (torch(), True, [old, four, three, two, one]),  # no query: newest first
-                 (torch(op='>=', version='2.1'), True, [two, one]), (torch(op='=', version='2.1.0'), False, [one]),
-                 (torch(op='<', version='1.0.0'), False, [four]), (torch(op='<=', version='1.13.0'), True, [old, four]),
-                 (torch(version='NIGHTLY-2024'), False, [three]), (torch(op='>', version='2.3'), True, []),
-                 ({'kind': 'number', 'name': 'LR', 'op': '<', 'value': 0.01}, False, [one]), ({'kind': 'number', 'name': 'batch_size', 'value': 64}, False, [two]),
-                 ({'kind': 'number', 'name': ' Batch_Size', 'op': '>', 'value': 64}, False, []), ({'kind': 'number', 'name': 'batch_size'}, False, [two]),
-                 ({'kind': 'identifier', 'value': 'arXiv:24', 'prefix': True}, True, [three, one]), ({'kind': 'identifier', 'value': 'arXiv:2401.00001'}, False, [one]),
-                 ({'kind': 'identifier', 'value': 'arxiv:2401.00001'}, False, []), ({'kind': 'identifier', 'value': 'arXiv:24'}, False, [])]
-        for detail, superseded, expected in cases:
-            assert ids(agent, detail=detail, include_superseded=superseded, limit=20) == expected, detail
+        cases = [(torch(), [four, three, two, one]),  # no query: newest first (P20b: the superseded entry and its cases are gone)
+                 (torch(op='>=', version='2.1'), [two, one]), (torch(op='=', version='2.1.0'), [one]),
+                 (torch(op='<', version='1.0.0'), [four]), (torch(op='<=', version='1.13.0'), [four]),
+                 (torch(version='NIGHTLY-2024'), [three]), (torch(op='>', version='2.3'), []),
+                 ({'kind': 'number', 'name': 'LR', 'op': '<', 'value': 0.01}, [one]), ({'kind': 'number', 'name': 'batch_size', 'value': 64}, [two]),
+                 ({'kind': 'number', 'name': ' Batch_Size', 'op': '>', 'value': 64}, []), ({'kind': 'number', 'name': 'batch_size'}, [two]),
+                 ({'kind': 'identifier', 'value': 'arXiv:24', 'prefix': True}, [three, one]), ({'kind': 'identifier', 'value': 'arXiv:2401.00001'}, [one]),
+                 ({'kind': 'identifier', 'value': 'arxiv:2401.00001'}, []), ({'kind': 'identifier', 'value': 'arXiv:24'}, [])]
+        for detail, expected in cases:
+            assert ids(agent, detail=detail, limit=20) == expected, detail
         found = {head['id']: head['details'] for head in heads(agent, detail=torch(op='>=', version='2.1'))}
         assert {key: shape(value) for key, value in found.items()} == {one: [('version', 'torch', '2.1', None, None)],
                                                                         two: [('version', 'torch', '2.3.0', None, None)]}  # only the matching items

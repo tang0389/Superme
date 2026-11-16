@@ -14,9 +14,9 @@ from p11.conftest import (BASE, BODY, MEMORY, OA_URL, OPENAI, PARAPHRASE, QDRANT
                           inside, ok, restore, sandbox, start)
 
 TOPICS = '/api/v1/memory/topics'
-HEAD = {'id', 'title', 'scope', 'verified', 'tags', 'pinned', 'superseded', 'updated_at', 'version', 'source_client', 'updated_by', 'matched'}
+HEAD = {'id', 'title', 'scope', 'verified', 'tags', 'pinned', 'updated_at', 'version', 'source_client', 'updated_by', 'matched'}  # P20b: no superseded
 TOPIC = {'id', 'title', 'description', 'entries'}  # §5 topic header
-ROW = {'id', 'title', 'scope', 'verified', 'pinned', 'superseded'}  # §5 an entry on a topic page
+ROW = {'id', 'title', 'scope', 'verified', 'pinned'}  # §5 an entry on a topic page (P20b: no superseded)
 PINNED = 'This entry is pinned by the user; agents cannot change it.'
 V13 = Path(__file__).parent / 'fixtures/v13.sql'
 

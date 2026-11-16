@@ -23,7 +23,7 @@ def test_tool_list_offers_memory_topic_and_no_graph_wording(start):
     assert set(memory) == {'memory_remember', 'memory_recall', 'memory_update', 'memory_topic'}  # still no delete tool
     props = {name: set(tool['inputSchema']['properties']) for name, tool in memory.items()}
     assert 'details' in props['memory_remember'] and 'details' in props['memory_update']
-    assert {'id', 'query', 'scope', 'tags', 'limit', 'include_superseded', 'detail', 'unfiled', 'topic'} <= props['memory_recall']
+    assert {'id', 'query', 'scope', 'tags', 'limit', 'detail', 'unfiled', 'topic'} <= props['memory_recall']  # P20b: no include_superseded
     assert {'id', 'title', 'description', 'summary', 'add', 'remove', 'version'} <= props['memory_topic']
     assert not any(re.search('(?i)delete|forget|drop', key) for key in props['memory_topic'])  # agents cannot delete topics
     assert instructions[:250] == OPENING and 'memory_topic' in instructions and 'details' in instructions
@@ -86,8 +86,6 @@ def test_recall_without_conditions_is_the_topic_index_with_the_unfiled_count(sta
     with start() as active:
         agent = Agent(active)
         e1, e2, e3, e4, loose = (create(active, f'Index entry {n}')['id'] for n in range(5))
-        old = create(active, 'Index superseded loose entry')
-        patch(active, old, superseded=True, superseded_reason='Replaced', superseded_by=loose)
         patch(active, create(active, 'Index disabled loose entry'), suppressed=True)
         hidden = create(active, 'Index filed entry the user disables')
         for title, members in (('Gamma', [e2, e4]), ('Beta', [e1, e2, e3]), ('Alpha', [e1, e4]), ('Delta', [hidden['id']])):
@@ -96,10 +94,10 @@ def test_recall_without_conditions_is_the_topic_index_with_the_unfiled_count(sta
         index = agent.do('memory_recall')
         assert set(index) == {'topics', 'unfiled'} and all(set(head) == TOPIC for head in index['topics']), index
         assert [(head['title'], head['entries']) for head in index['topics']] == [('Beta', 3), ('Alpha', 2), ('Gamma', 2), ('Delta', 0)]
-        assert index['unfiled'] == 1  # superseded and disabled entries are not counted
+        assert index['unfiled'] == 1  # disabled entries are not counted (P20b: superseded is gone)
         for n in range(40):
             ok(active.post(TOPICS, json={'title': f'Bulk topic {n:02d}', 'description': f'{n:02d} ' + 'd' * 197}), 201)
-        index = agent.do('memory_recall', limit=3, include_superseded=True)
+        index = agent.do('memory_recall', limit=3)
         assert set(index) == {'topics', 'unfiled', 'more'} and index['more'] > 0 and len(index['topics']) + index['more'] == 44
         assert [head['title'] for head in index['topics'][:3]] == ['Beta', 'Alpha', 'Gamma'] and size(index) <= 8192
 
@@ -107,7 +105,7 @@ def test_topic_pages_list_references_newest_first_truncate_and_count_no_use_whil
     with start() as active:
         agent = Agent(active, 'codex')
         made = [create(active, f'Page entry {n:02d} ' + 'w' * 100, scope='paging')['id'] for n in range(45)]
-        old = patch(active, get(active, made[0]), superseded=True, superseded_reason='Replaced', superseded_by=made[1])
+        old = patch(active, get(active, made[0]), outcome='Replaced')  # P20b: an ordinary edit makes it the newest reference
         off = create(active, 'Page disabled entry', [identifier('x')])
         key = topic(agent, title='Paging', description='Many references.', add=[*made, off['id']])['topic']['id']
         patch(active, off, suppressed=True)
@@ -115,7 +113,7 @@ def test_topic_pages_list_references_newest_first_truncate_and_count_no_use_whil
         assert {'title', 'description', 'summary', 'version', 'updated_by', 'updated_at', 'entries', 'more'} <= set(page), page
         rows = page['entries']
         assert all(set(row) == ROW for row in rows) and page['more'] > 0 and len(rows) + page['more'] == 45 and size(page) <= 8192
-        assert rows[0] == {'id': old['id'], 'title': old['title'], 'scope': 'paging', 'verified': False, 'pinned': False, 'superseded': True}
+        assert rows[0] == {'id': old['id'], 'title': old['title'], 'scope': 'paging', 'verified': False, 'pinned': False}
         stamps = [get(active, row['id'])['updated_at'] for row in rows]
         assert stamps == sorted(stamps, reverse=True) and off['id'] not in {row['id'] for row in rows}
         assert get(active, made[5])['use_count'] == 0  # a topic page is not a use
@@ -130,14 +128,13 @@ def test_unfiled_keeps_entries_no_topic_references_for_agents_and_the_list(start
         agent = Agent(active)
         filed = create(active, 'Unfiled probe filed', [version('uv', '0.5')])['id']
         loose = create(active, 'Unfiled probe loose', [version('uv', '0.4')])['id']
-        old = patch(active, create(active, 'Unfiled probe superseded'), superseded=True, superseded_reason='Replaced', superseded_by=loose)['id']
         off = patch(active, create(active, 'Unfiled probe disabled'), suppressed=True)['id']
         key = topic(agent, title='Filed', description='Filed entries.', add=[filed])['topic']['id']
-        assert ids(agent, unfiled=True) == [loose] and set(ids(agent, unfiled=True, include_superseded=True)) == {loose, old}
+        assert ids(agent, unfiled=True) == [loose]  # P20b: no superseded entries
         assert ids(agent, unfiled=True, query='probe') == [loose] and ids(agent, unfiled=True, scope='p18') == [loose]
         assert ids(agent, unfiled=True, detail={'kind': 'version', 'subject': 'uv'}) == [loose]
         assert ids(agent, detail={'kind': 'version', 'subject': 'uv'}) == [loose, filed]
-        assert listed(active, unfiled='true') == [loose] and listed(active, unfiled='true', superseded='true') == [old]
+        assert listed(active, unfiled='true') == [loose]
         assert listed(active, unfiled='true', suppressed='true') == [off] and set(listed(active)) == {filed, loose}
         topic(agent, id=key, remove=[filed])
         assert set(ids(agent, unfiled=True)) == {filed, loose} and agent.do('memory_recall')['unfiled'] == 2

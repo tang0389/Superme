@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from contextlib import contextmanager
 from typing import Iterator
 
@@ -17,7 +18,7 @@ from .errors import HubError
 from .paths import RuntimePaths
 
 
-SCHEMA_VERSION = 17
+SCHEMA_VERSION = 18
 metadata = MetaData()
 resources = Table(
     "resources", metadata,
@@ -109,10 +110,6 @@ memory_entries = Table(
     Column("updated_at", String(32), nullable=False),
     Column("search", Text, nullable=False),
     Column("title_search", Text, nullable=False),
-    # P11: agents maintain entries; a superseded entry is hidden from recall but kept.
-    Column("superseded", Boolean, nullable=False, server_default="0"),
-    Column("superseded_reason", Text, nullable=False, server_default=""),
-    Column("superseded_by", String(36), nullable=True),
     Column("updated_by", String(64), nullable=True),
     Column("last_used_at", String(32), nullable=True),
     Column("use_count", Integer, nullable=False, server_default="0"),
@@ -430,9 +427,27 @@ def _migration_17(connection: Connection) -> None:
         table.create(connection, checkfirst=False)
 
 
+def _migration_18(connection: Connection) -> None:
+    # P20b (user 2026-11-16): no more Superseded. A superseded entry stays hidden from Agents as a disabled one; its superseded version,
+    # with the reason and the replacing entry, is kept in its history as the next edit would keep it.
+    for row in connection.exec_driver_sql("SELECT id, version, title, approach, outcome, scope, tags, verified, pinned, suppressed, superseded_reason, "
+                                          "superseded_by, updated_by, updated_at FROM memory_entries WHERE superseded").mappings().all():
+        details = [json.loads(data) for (data,) in connection.exec_driver_sql(
+            "SELECT data FROM memory_details WHERE entry_id = ? ORDER BY seq", (row["id"],))]
+        snapshot = {**{key: row[key] for key in ("title", "approach", "outcome", "scope", "superseded_reason", "superseded_by")},
+                    "tags": json.loads(row["tags"]), **{key: bool(row[key]) for key in ("verified", "pinned", "suppressed")},
+                    "superseded": True, "details": details}
+        connection.exec_driver_sql("INSERT INTO memory_history (entry_id, version, snapshot, changed_by, changed_at) VALUES (?, ?, ?, ?, ?)",
+                                   (row["id"], row["version"], json.dumps(snapshot), row["updated_by"], row["updated_at"]))
+        connection.exec_driver_sql("UPDATE memory_entries SET suppressed = 1, version = version + 1, updated_by = 'superme' WHERE id = ?",
+                                   (row["id"],))  # updated_at stays: recency and order do not move
+    for column in ("superseded", "superseded_reason", "superseded_by"):
+        connection.exec_driver_sql("ALTER TABLE memory_entries DROP COLUMN " + column)
+
+
 MIGRATIONS = ((1, _migration_1), (2, _migration_2), (3, _migration_3), (4, _migration_4), (5, _migration_5),
               (6, _migration_6), (7, _migration_7), (8, _migration_8), (9, _migration_9), (10, _migration_10),
-              (11, _migration_11), (12, _migration_12), (13, _migration_13), (14, _migration_14), (15, _migration_15), (16, _migration_16), (17, _migration_17))
+              (11, _migration_11), (12, _migration_12), (13, _migration_13), (14, _migration_14), (15, _migration_15), (16, _migration_16), (17, _migration_17), (18, _migration_18))
 
 
 class SQLiteStore:

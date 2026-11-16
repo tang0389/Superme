@@ -7,7 +7,7 @@ import { failure, reply } from './p2a-mcp-fixture'
 import { folderDto, libraryRoot } from './p6-library-fixture'
 
 // P19 contract §6 (docs/P19_STATUS.md Design shapes): the Graph view of the Library page over a strict fetch fixture: the direction tree,
-// node and paper pages with Hidden marks, search with the type filter, Unsourced, deleting a node or a relation after confirmation, the Log
+// node and paper pages with Hidden marks, search with the type filter, deleting a node or a relation after confirmation, the Log
 // (newest first, Load more with `before`, a node's own log with `item`) and a location opening the Library reader. Any other request is a violation.
 const graph = `${libraryRoot}/graph`
 const wiki = folderDto({ name: 'Wiki', path: '/fixture/Wiki' })
@@ -63,7 +63,7 @@ function mockGraph() {
     }
     if (method === 'GET' && file === 'read' && files[query.path]) return reply({ folder: 'Wiki', path: query.path, kind: 'text', total_lines: 7, start_line: 1, end_line: 7, text: files[query.path], next_start_line: null, hidden: false })
     if (method === 'GET' && file === 'file' && files[query.path]) return { ok: true, status: 200, headers: new Headers({ 'Content-Type': 'application/pdf' }), blob: async () => new Blob([files[query.path]]) } as Response
-    if (method === 'GET' && path === graph) return reply({ counts: { direction: 3, problem: 3, technique: 4, finding: 0, paper: 2 }, unsourced: 2,
+    if (method === 'GET' && path === graph) return reply({ counts: { direction: 3, problem: 3, technique: 4, finding: 0, paper: 2 },  // P20b: no unsourced count
       directions: [{ ...N.root, children: [{ ...N.po, children: [] }] }, { ...N.agents, children: [] }].filter(d => !state.deleted.has(d.id)) })
     if (method === 'GET' && path === `${graph}/search`) {
       const q = (query.q ?? '').toLowerCase()
@@ -72,7 +72,6 @@ function mockGraph() {
     if (method === 'GET' && path === `${graph}/nodes`) return reply(Object.fromEntries((query.type ? [query.type] : ['direction', 'problem', 'technique', 'finding']).map(kind => [kind, list(Object.values(N).filter(n => n.type === kind && !state.deleted.has(n.id)).sort((a, b) => a.name.localeCompare(b.name))
       .map(n => ({ ...n, parents: n.id === N.po.id ? [N.root.id] : n.id === N.dapo.id ? [N.grpo.id] : [] })))])))  // P20: lists by type with same-type parents
     if (method === 'GET' && path === `${graph}/map`) return reply({ nodes: Object.values(N).filter(n => !state.deleted.has(n.id)), relations: [], more: 0 })  // P20: the map shows when nothing is selected
-    if (method === 'GET' && path === `${graph}/unsourced`) return reply({ nodes: list([N.length]), relations: list(relations.filter(r => r.source_status === 'none' && !state.deleted.has(r.id))) })
     if (method === 'GET' && path === `${graph}/log`) {
       if (query.item) return reply({ items: nodeLog.filter(row => row.item === query.item), next: null })
       const older = log.filter(row => !query.before || row.id < Number(query.before)), page = older.slice(0, 50)
@@ -135,7 +134,7 @@ describe('P19 Library Graph view (contract §6)', () => {
     const [solves, based, hidden] = within(page().getByRole('table', { name: 'Relations' })).getAllByRole('row').slice(1)  // supervisor: relations became one framed table (UI review)
     expect(within(solves).getByText('Quote')).toBeVisible()
     expect(solves.querySelector('[title="the policy does not collapse into low entropy"]')).not.toBeNull()  // the quote is the location's tooltip
-    expect(within(based).getByText('Unsourced')).toBeVisible()
+    expect(within(based).queryByText('Unsourced')).toBeNull()  // P20b (user 2026-11-16): no Unsourced badge
     expect(within(hidden).getAllByText('Hidden').length).toBeGreaterThan(0)
     expect(within(solves).queryByText('Hidden')).toBeNull()
     expect(section('Papers').getByRole('listitem')).toHaveTextContent(/DAPO: An Open-Source LLM RL System at Scale.*Proposes.*arxiv:2503\.14476/)
@@ -145,7 +144,7 @@ describe('P19 Library Graph view (contract §6)', () => {
     expect(graphReads().filter(read => !read.startsWith('/map') && read !== '/nodes')).toEqual(['?depth=4', '/nodes/n-po', '/nodes/n-dapo'])  // adapted: the overview asks for the default depth explicitly; P20: the map before a selection and the lists by type
   })
 
-  it('searches with the node type filter and lists Unsourced nodes and relations', async () => {
+  it('searches with the node type filter', async () => {  // P20b (user 2026-11-16): the Unsourced list is gone
     const user = userEvent.setup()
     render(<App />)
     await user.click(await screen.findByRole('button', { name: 'Graph' }))
@@ -161,14 +160,7 @@ describe('P19 Library Graph view (contract §6)', () => {
     await user.selectOptions(side().getByRole('combobox', { name: 'Node type' }), 'technique')
     expect(side().getByText('No matches')).toBeVisible()
     await user.click(side().getByRole('button', { name: 'Clear search' }))
-    await user.selectOptions(side().getByRole('combobox', { name: 'Node type' }), '')
-    await user.click(side().getByRole('button', { name: 'Unsourced' }))
-    expect(side().getByRole('button', { name: 'Unsourced' })).toHaveAttribute('aria-pressed', 'true')
-    expect(await side().findByRole('button', { name: /^Length bias/ })).toBeVisible()
-    expect(side().getByRole('button', { name: /^DAPO → GRPO/ })).toBeVisible()
-    await user.selectOptions(side().getByRole('combobox', { name: 'Node type' }), 'problem')
-    expect(side().queryByRole('button', { name: /^DAPO → GRPO/ })).toBeNull()
-    expect(side().getByRole('button', { name: /^Length bias/ })).toBeVisible()
+    expect(side().queryByRole('button', { name: 'Unsourced' })).toBeNull()
     expect(writes()).toEqual([])
   })
 
@@ -176,17 +168,17 @@ describe('P19 Library Graph view (contract §6)', () => {
     const user = userEvent.setup()
     await openDapo(user)
     await user.click(page().getByRole('button', { name: 'Delete relation Based on GRPO' }))
-    expect(page().getByText('Delete this relation?')).toBeVisible()
-    await user.click(page().getByRole('button', { name: 'Cancel' }))
-    expect(page().queryByText('Delete this relation?')).toBeNull()
+    expect(screen.getByRole('dialog', { name: 'Delete this relation?' })).toHaveTextContent('"DAPO based on GRPO" will be deleted.')  // adjusted (user 2026-11-16): a dialog as on the Memory page
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
     expect(writes()).toEqual([])
     await user.click(page().getByRole('button', { name: 'Delete relation Based on GRPO' }))
-    await user.click(page().getByRole('button', { name: 'Delete' }))
+    await user.click(screen.getByRole('button', { name: 'Confirm delete' }))
     await waitFor(() => expect(section('Relations').queryByRole('button', { name: 'GRPO' })).toBeNull())
     expect(within(page().getByRole('table', { name: 'Relations' })).getAllByRole('row').slice(1)).toHaveLength(2)
     await user.click(page().getByRole('button', { name: 'Delete DAPO' }))
-    expect(page().getByText('Delete this node with its relations and attachments?')).toBeVisible()
-    await user.click(page().getByRole('button', { name: 'Delete' }))
+    expect(screen.getByRole('dialog', { name: 'Delete this node?' })).toHaveTextContent('with its relations and attachments')
+    await user.click(screen.getByRole('button', { name: 'Confirm delete' }))
     expect(await page().findByRole('group', { name: 'Graph map' })).toBeVisible()  // P20: the whole map replaces "Select a node"
     expect(writes()).toEqual([`DELETE ${graph}/relations/r-based`, `DELETE ${graph}/nodes/n-dapo`])
   })

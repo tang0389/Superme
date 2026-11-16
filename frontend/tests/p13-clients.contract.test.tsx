@@ -5,7 +5,7 @@ import App from '../src/App'
 import { reply } from './p2a-mcp-fixture'
 import { clientsRoot, dto, expectNoContractViolations, mockClients } from './p7-clients-fixture'
 
-// P13 §2: Forget and Activity live in the row-end "More actions for <name>" menu; Activity reads GET /api/v1/clients/{name}/activity
+// P13 §2 (Forget renamed Delete, user 2026-11-16): Delete and Activity live in the row-end "More actions for <name>" menu; Activity reads GET /api/v1/clients/{name}/activity
 // ({items: [{time, tool, status, duration_ms}]}, newest first). Every other request goes to the strict P7 fixture.
 type Call = { time: string; tool: string; status: 'ok' | 'error' | 'refused'; duration_ms: number }
 const spaced = 'Claude Desktop/beta 2'
@@ -13,7 +13,7 @@ beforeEach(() => window.history.replaceState({}, '', '/connections'))
 afterEach(expectNoContractViolations)
 const clients = () => within(screen.getByRole('region', { name: 'Connected clients' }))
 const follows = (first: Node, second: Node) => Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING)
-async function choose(user: ReturnType<typeof userEvent.setup>, client: string, action: 'Forget' | 'Activity') {
+async function choose(user: ReturnType<typeof userEvent.setup>, client: string, action: 'Delete' | 'Activity') {
   await user.click(await clients().findByRole('button', { name: `More actions for ${client}` }))
   await user.click(await screen.findByRole('menuitem', { name: action }))
 }
@@ -30,8 +30,8 @@ function serveActivity(fixture: ReturnType<typeof mockClients>, items: Record<st
   return requested
 }
 
-describe('P13 Clients rows: the More actions menu with Forget and Activity', () => {
-  it('keeps the switch right after the online status, puts Forget only in the row-end menu, and forgets only after the confirmation', async () => {
+describe('P13 Clients rows: the More actions menu with Delete and Activity', () => {
+  it('keeps the switch right after the online status, puts Delete only in the row-end menu, and deletes only after the confirmation', async () => {
     const fixture = mockClients({ clients: [dto({ name: spaced })] })
     const user = userEvent.setup()
     render(<App />)
@@ -39,13 +39,13 @@ describe('P13 Clients rows: the More actions menu with Forget and Activity', () 
     expect(clients().getByText('New clients start disabled; turn one on to let it see and call tools.')).toBeVisible()
     const toggle = clients().getByRole('switch', { name: `Enable ${spaced}` })
     expect(follows(clients().getByText('Online', { exact: true }), toggle) && follows(toggle, more)).toBe(true)
-    expect(screen.queryByRole('button', { name: /Forget/ }) ?? screen.queryByRole('menuitem', { name: /Forget/ })).toBeNull()
-    await choose(user, spaced, 'Forget')
+    expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBeNull()
+    await choose(user, spaced, 'Delete')
     expect(screen.getByText(/connects again/)).toHaveTextContent(/disabled/)  // a reconnecting client is registered as disabled
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(fixture.mutations()).toHaveLength(0)
-    await choose(user, spaced, 'Forget')
-    await user.click(screen.getByRole('button', { name: `Confirm forget ${spaced}` }))
+    await choose(user, spaced, 'Delete')
+    await user.click(screen.getByRole('button', { name: `Confirm delete ${spaced}` }))
     expect(await clients().findByText('No client has connected yet.', { exact: true })).toBeVisible()
     expect(fixture.mutations()).toEqual([{ method: 'DELETE', path: `${clientsRoot}/Claude%20Desktop%2Fbeta%202`, body: null }])
   })

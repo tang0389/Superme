@@ -17,18 +17,19 @@ def test_node_fields_are_checked_updates_change_only_given_fields_and_refusals_w
     f = g.node('finding', 'Length grows with sequence-level normalisation', condition='Qwen2.5-Math-7B, R1-Zero style training')
     p = g.node('problem', 'Entropy collapse')
     overview = g.read()
-    assert set(overview) == {'directions', 'counts', 'unsourced'} and overview['counts'] == {**dict.fromkeys(COUNTS, 0), 'direction': 1, 'problem': 1,
-                                                                                            'technique': 1, 'finding': 1}, overview
+    assert set(overview) == {'directions', 'counts'} and overview['counts'] == {**dict.fromkeys(COUNTS, 0), 'direction': 1, 'problem': 1,
+                                                                             'technique': 1, 'finding': 1, 'paper': 1}, overview  # P20b: no unsourced; the fixture source
     before = state(g)
-    assert [(r['op'], r['kind'], r['item'], r['client']) for r in before[1]] == [('create', 'node', i, 'codex') for i in (p, f, t, d)]
+    assert [(r['op'], r['kind'], r['item'], r['client']) for r in before[1]] == [('create', kind, i, 'codex') for kind, i in (
+        ('node', p), ('node', f), ('paper', g.cited), ('node', t), ('node', d))]  # P20b: the fixture source comes before the first finding
     bad = [{'type': 'technique', 'name': 'x' * 121}, {'type': 'problem', 'name': ''}, {'type': 'problem', 'name': 'Many', 'aliases': [f'a{n}' for n in range(11)]},
            {'type': 'problem', 'name': 'Long alias', 'aliases': ['y' * 121]}, {'type': 'problem', 'name': 'Long text', 'description': 'z' * 1001},
            {'type': 'finding', 'name': 'No condition'}, {'type': 'finding', 'name': 'Long condition', 'condition': 'c' * 301},
            {'type': 'technique', 'name': 'Bad kind', 'kind': 'algorithm'}, {'type': 'technique', 'name': 'Bad stage', 'stage': 'pretraining'},
            {'type': 'dataset', 'name': 'Training data is phase two'}, {'type': 'evaluation', 'name': 'So is evaluation'},
            {'id': t, 'type': 'problem', 'name': 'Group Relative Policy Optimization'}, {'id': MISSING, 'description': 'Nobody'}]
-    for fields in bad:
-        g.refused('node', **fields)
+    for fields in bad:  # P20b (review 2): with a source, so each is refused for its own reason
+        assert 'paper or a quote' not in g.refused('node', **fields, **({'evidence': g.source()} if fields.get('type') in ('problem', 'finding') else {}))
     assert state(g) == before
     value = other.write('node', id=t, aliases=['Group RPO'], description='Drops the value model.')
     assert value['status'] == 'updated' and value['node']['id'] == t and value['node']['aliases'] == ['Group RPO'], value
@@ -37,7 +38,7 @@ def test_node_fields_are_checked_updates_change_only_given_fields_and_refusals_w
         'technique', 'Group Relative Policy Optimization', 'method', 'post_training', ['Group RPO'], 'Drops the value model.'), node
     assert (node['created_by'], node['updated_by']) == ('codex', 'claude-code') and node['created_at'] <= node['updated_at'], node
     assert 'source' not in node and g.read(node=f)['node']['condition'] == 'Qwen2.5-Math-7B, R1-Zero style training'
-    assert g.read(node=p)['node']['source'] == 'none' and g.read(node=d)['node']['pages'] == []
+    assert g.read(node=p)['node']['source'] == 'paper' and g.read(node=d)['node']['pages'] == []  # P20b: it cites the fixture source
     [last] = other.log()['items'][:1]
     assert (last['op'], last['client'], last['before']['aliases'], last['after']['aliases']) == ('update', 'claude-code', ['GRPO', 'GRPO-v1'], ['Group RPO'])
 
@@ -68,7 +69,7 @@ def test_relations_follow_the_type_table_and_outperforms_needs_a_condition_and_a
     before = state(g)
     for source, kind, target, extra in REFUSED:
         fields = {k: ids.get(v, v) if k == 'problem' else v for k, v in extra.items()}
-        g.refused('relation', source=ids[source], type=kind, target=ids[target], **fields)
+        assert 'paper or a quote' not in g.refused('relation', source=ids[source], type=kind, target=ids[target], evidence=g.source(), **fields)  # P20b
     assert state(g) == before
     page = g.read(node=ids['technique'])
     out, inc = {(r['type'], r['target']['id']) for r in items(page['outgoing'])}, {(r['type'], r['source']['id']) for r in items(page['incoming'])}
@@ -76,8 +77,8 @@ def test_relations_follow_the_type_table_and_outperforms_needs_a_condition_and_a
     assert inc == {('based_on', ids['technique2']), ('outperforms', ids['technique2']), ('inspires', ids['finding'])}, inc
     better = next(r for r in items(page['incoming']) if r['type'] == 'outperforms')
     assert (better['id'], better['condition'], better['problem']['id'], better['source_status']) == (
-        made['outperforms', 'technique2'], 'AIME 2024, Qwen2.5-32B', ids['problem'], 'none'), better
-    assert (better['created_by'], better['updated_by']) == ('codex', 'codex') and not any((better['evidence'] or {}).values()), better
+        made['outperforms', 'technique2'], 'AIME 2024, Qwen2.5-32B', ids['problem'], 'paper'), better  # P20b: it cites the fixture source
+    assert (better['created_by'], better['updated_by']) == ('codex', 'codex') and better['evidence']['paper']['id'] == g.cited and better['evidence']['quote'] is None, better
 
 def test_cycles_are_refused_and_a_repeated_relation_returns_exists_without_a_log_record(client):
     g = Graph(client)
@@ -88,7 +89,7 @@ def test_cycles_are_refused_and_a_repeated_relation_returns_exists_without_a_log
     before = state(g)
     for source, kind, target in ((a, 'belongs_to', c), (b, 'belongs_to', c), (a, 'belongs_to', a), (x, 'based_on', z), (y, 'based_on', z),
                                  (x, 'based_on', x)):
-        g.refused('relation', source=source, type=kind, target=target)
+        assert 'paper or a quote' not in g.refused('relation', source=source, type=kind, target=target, evidence=g.source())  # P20b
     assert state(g) == before
     again = g.write('relation', source=z, type='based_on', target=y)
     assert again['status'] == 'exists' and again['relation']['id'] == first[3], again
@@ -108,7 +109,7 @@ def test_near_names_return_up_to_five_candidates_and_allow_similar_creates(clien
                              ({'type': 'technique', 'name': 'Decoupled Clip and Dynamic Sampling Policy Optimizations'}, t),
                              ({'type': 'technique', 'name': 'Entropy regulariser', 'aliases': ['entropy  COLLAPSE']}, p),
                              ({'type': 'problem', 'name': '熵坍缩'}, p)):
-        value = g.write('node', **fields)
+        value = g.write('node', **fields, **({'evidence': g.source()} if fields['type'] == 'problem' else {}))  # P20b: a problem needs a source
         assert value['status'] == 'similar' and 'node' not in value and 1 <= len(value['similar']) <= 5, (fields, value)
         assert all({'id', 'type', 'name', 'aliases', 'reason'} <= set(s) <= {'id', 'type', 'name', 'aliases', 'reason', 'source'} and s['reason']
                    for s in value['similar']), value  # adapted: a problem's candidate is its NodeHead, so it carries `source`

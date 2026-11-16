@@ -56,24 +56,22 @@ def test_pdf_quotes_survive_lost_spaces_and_broken_lines_and_stay_within_their_p
     assert QUOTE_REFUSED in g.refused('relation', source=t[4], type='solves', target=pr, evidence=page('We propose the Coupled Clip and Dynamic Sampling', '1'))
     assert len(g.everything()) == count and len(items(g.read(node=pr)['incoming'])) == 4
 
-def test_source_status_is_quote_paper_or_none_and_unsourced_lists_the_none_items(client, folders):
+def test_source_status_is_quote_or_paper_and_writes_without_a_source_are_refused(client, folders):  # P20b (user 2026-11-16): no more none items
     g = Graph(client)
     pa = g.made('paper', title='DAPO: An Open-Source LLM Reinforcement Learning System at Scale', locations=[where('Wiki', 'papers/dapo.pdf')])
     pr = g.node('problem', 'Entropy collapse')
     by_paper = g.node('problem', 'Reward noise', evidence={'paper': pa})
-    fi_none = g.node('finding', 'Entropy falls early', condition='GRPO on Qwen2.5-7B')
+    assert 'paper or a quote' in g.refused('node', type='finding', name='Entropy falls early', condition='GRPO on Qwen2.5-7B')
     fi_quote = g.node('finding', 'Clipping keeps entropy up', condition='DAPO runs', evidence=md(CLIP))
     t = [g.node('technique', name) for name in ('DAPO', 'Clip-Cov', 'KL-Cov')]
     r_paper = g.relate(t[0], 'solves', pr, evidence={'paper': pa})
     r_both = g.relate(t[1], 'solves', pr, evidence={'paper': pa, **md(CLIP)})
-    r_none = g.relate(t[2], 'solves', pr)
+    assert 'paper or a quote' in g.refused('relation', source=t[2], type='solves', target=pr)
     g.refused('relation', source=t[2], type='causes', target=pr, evidence={'paper': '00000000-0000-4000-8000-000000000000'})
     status = {r['id']: r['source_status'] for r in items(g.read(node=pr)['incoming'])}
-    assert status == {r_paper: 'paper', r_both: 'quote', r_none: 'none'}, status
+    assert status == {r_paper: 'paper', r_both: 'quote'}, status
     both = next(r for r in items(g.read(node=pr)['incoming']) if r['id'] == r_both)
     assert both['evidence']['paper']['id'] == pa and both['evidence']['quote'] == CLIP, both
-    assert {i: g.read(node=i)['node']['source'] for i in (pr, by_paper, fi_none, fi_quote)} == {pr: 'none', by_paper: 'paper', fi_none: 'none', fi_quote: 'quote'}
+    assert {i: g.read(node=i)['node']['source'] for i in (pr, by_paper, fi_quote)} == {pr: 'paper', by_paper: 'paper', fi_quote: 'quote'}  # pr cites the fixture paper
     assert all('source' not in g.read(node=i)['node'] for i in t)
-    unsourced = g.read(unsourced=True)
-    assert sorted(n['id'] for n in items(unsourced['nodes'])) == sorted([pr, fi_none]) and [r['id'] for r in items(unsourced['relations'])] == [r_none], unsourced
-    assert g.read()['unsourced'] == 3
+    assert 'unsourced' not in g.read() and 'library_graph_read takes one of' in g.missing(unsourced=True)

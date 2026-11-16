@@ -21,7 +21,7 @@ MAX_TITLE, MAX_DESCRIPTION, MAX_SUMMARY, MAX_CHANGE = 80, 200, 4000, 50
 _UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 TOPIC_ERROR = ("Invalid topic fields: title 1-80, description 1-200, summary up to 4000 characters; add and remove are lists of "
                "up to 50 entry ids; an update needs at least one change.")
-ENTRY_FIELDS = ("id", "title", "scope", "verified", "pinned", "superseded")
+ENTRY_FIELDS = ("id", "title", "scope", "verified", "pinned")
 TOPIC_FIELDS = ("id", "title", "description", "summary", "version", "created_by", "updated_by", "created_at", "updated_at")
 
 
@@ -94,8 +94,7 @@ class TopicStore:
     @staticmethod
     def _unfiled(connection) -> int:
         return connection.execute(select(func.count()).select_from(memory_entries).where(
-            memory_entries.c.suppressed.is_(False), memory_entries.c.superseded.is_(False),
-            memory_entries.c.id.not_in(select(memory_topic_entries.c.entry_id)))).scalar_one()
+            memory_entries.c.suppressed.is_(False), memory_entries.c.id.not_in(select(memory_topic_entries.c.entry_id)))).scalar_one()
 
     @staticmethod
     def _topic(connection, topic_id: str) -> dict:
@@ -111,7 +110,7 @@ class TopicStore:
     @staticmethod
     def _entries(connection, topic_id: str, *, suppressed: bool) -> list[dict]:
         query = (select(memory_entries.c.id, memory_entries.c.title, memory_entries.c.scope, memory_entries.c.verified,
-                        memory_entries.c.pinned, memory_entries.c.superseded, memory_entries.c.suppressed)
+                        memory_entries.c.pinned, memory_entries.c.suppressed)
                  .join(memory_topic_entries, memory_topic_entries.c.entry_id == memory_entries.c.id)
                  .where(memory_topic_entries.c.topic_id == topic_id)
                  .order_by(memory_entries.c.updated_at.desc(), memory_entries.c.seq.desc()))

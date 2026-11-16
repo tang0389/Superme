@@ -176,9 +176,6 @@ class MemoryPatch(MCPVersion):
     verified: bool | None = None
     pinned: bool | None = None
     suppressed: bool | None = None
-    superseded: bool | None = None
-    superseded_reason: Annotated[str, Field(max_length=500)] | None = None
-    superseded_by: Annotated[str, Field(max_length=36)] | None = None
     details: MemoryDetails | None = None
 
 
@@ -260,5 +257,4 @@ class ExplainRequest(BaseModel):
     query: Annotated[str, Field(min_length=1, max_length=200)]
     scope: Annotated[str, Field(max_length=200)] | None = None
     tags: MemoryTags | None = None
-    include_superseded: bool = False
     limit: Annotated[int, Field(ge=1, le=20)] | None = None

@@ -80,7 +80,7 @@ export function TopicsPane({ tabs, selectedId, onSelect, onOpenEntry }: { tabs: 
         <section className="mcp-tools" aria-labelledby="topic-entries"><div className="tools-heading"><h3 id="topic-entries">Memories</h3><span>{topic.entries.length}</span></div>
           {topic.entries.length ? <ul className="memory-graph">{topic.entries.map(entry => <li key={entry.id}>
             <button type="button" className="link-button" onClick={() => onOpenEntry(entry)}>{entry.title}</button>
-            <small>{[entry.scope, entry.superseded && 'Superseded', entry.suppressed && 'Disabled'].filter(Boolean).join(' · ')}</small>
+            <small>{[entry.scope, entry.suppressed && 'Disabled'].filter(Boolean).join(' · ')}</small>
             <IconButton label={`Remove ${entry.title} from this topic`} disabled={busy} onClick={() => { void takeOut(entry) }}><X size={14} /></IconButton></li>)}</ul>
             : <p className="field-help">No memories in this topic.</p>}
         </section>

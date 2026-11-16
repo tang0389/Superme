@@ -645,10 +645,9 @@ class MemoryRetrieval:
 
     def _candidates(self, args: dict, config: dict, vector, limit: int, allowed: set[str] | None) -> dict:
         """Weighted reciprocal rank fusion of the keyword and semantic lanes, times the recency factor; `allowed` filters both."""
-        superseded = None if args["include_superseded"] else False
         query, ranking = args["query"], config["ranking"]
         keyword = self.memory.recall(query=query, scope=args["scope"], tags=args["tags"],
-                                     limit=CANDIDATES if query else limit, superseded=superseded, allowed=allowed)
+                                     limit=CANDIDATES if query else limit, allowed=allowed)
         rows = {row["id"]: row for row in keyword}
         found = {"rows": rows, "lanes": {}, "fused": {}, "recency": {}, "final": {}}
         if not query:  # filters only: newest first, as before P11
@@ -660,8 +659,7 @@ class MemoryRetrieval:
                 lanes["semantic"] = self._search("entries", config["semantic"]["key"], vector, CANDIDATES, ranking["min_similarity"])
         missing = [item for item, _ in lanes.get("semantic", []) if item not in rows]
         for item, row in self.memory.rows(list(dict.fromkeys(missing))).items():
-            if (not row["suppressed"] and (superseded is None or not row["superseded"])
-                    and (args["scope"] is None or same_scope(row["scope"], args["scope"]))
+            if (not row["suppressed"] and (args["scope"] is None or same_scope(row["scope"], args["scope"]))
                     and set(args["tags"]) <= set(row["tags"]) and (allowed is None or item in allowed)):
                 rows[item] = row
         weights = {"keyword": ranking["keyword_weight"], "semantic": ranking["semantic_weight"]}

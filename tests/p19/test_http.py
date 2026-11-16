@@ -1,5 +1,5 @@
 """Contract §6 HTTP (token as P8b): GET /api/v1/library/graph (depth), /graph/search?q=, /graph/nodes/{id}, /graph/papers/{id},
-/graph/unsourced, /graph/log?before=&item=; DELETE /graph/nodes/{id} and /graph/relations/{id} -> 204 (404 when missing). With nothing
+/graph/log?before=&item= (P20b: /graph/unsourced is gone); DELETE /graph/nodes/{id} and /graph/relations/{id} -> 204 (404 when missing). With nothing
 hidden the bodies equal what library_graph_read returns (§5); errors use the house shape. §7: the two tools are listed and described."""
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ def test_http_reads_equal_the_agent_view_and_deletes_answer_204_or_404(client, f
     n = build(g)
     r = g.relate(n['clipcov'], 'solves', n['length'], evidence=quoted('Wiki', 'rl/dapo.md', 'the policy does not collapse into low entropy', anchor='Clip-Higher'))
     for path, arguments in (('', {}), ('?depth=4', {'depth': 4}), ('/search?q=clip', {'search': 'clip'}), (f"/nodes/{n['grpo']}", {'node': n['grpo']}),
-                            (f"/nodes/{n['po']}", {'node': n['po']}), (f"/papers/{n['drp']}", {'paper': n['drp']}), ('/unsourced', {'unsourced': True}),
+                            (f"/nodes/{n['po']}", {'node': n['po']}), (f"/papers/{n['drp']}", {'paper': n['drp']}),
                             ('/log', {'log': True}), (f"/log?item={n['grpo']}", {'log': True, 'item': n['grpo']})):
         assert ok(client.get(GRAPH + path)) == g.read(**arguments), path
     page = ok(client.get(f"{GRAPH}/nodes/{n['length']}"))
@@ -55,7 +55,7 @@ def test_graph_routes_need_the_token_and_the_tools_are_listed_and_described(sand
         tools, instructions = agent.tools(), agent.initialized['instructions']
     assert instructions[:250] == OPENING and 'graph' in instructions.lower()
     read, write = tools['library_graph_read'], tools['library_graph_write']
-    assert {'search', 'node', 'paper', 'unsourced', 'log', 'item', 'before', 'depth'} <= set(read['inputSchema']['properties']), read
+    assert {'search', 'node', 'paper', 'log', 'item', 'before', 'depth'} == set(read['inputSchema']['properties']), read  # P20b: no unsourced
     assert write['inputSchema']['required'] == ['op'] and write['inputSchema']['properties']['op']['enum'] == ['node', 'relation', 'paper', 'attach', 'delete']
     text = (read['description'] + ' ' + write['description']).lower()  # adapted: the write fields are spelled out in the description, not the schema
     for field in ('aliases', 'kind', 'stage', 'condition', 'pages', 'evidence', 'allow_similar', 'source', 'target', 'identifiers', 'locations', 'role'):

@@ -22,6 +22,6 @@ def test_explain_sends_the_token_only_to_the_loopback_backend_even_with_a_proxy_
         raise ConnectionRefusedError()
 
     monkeypatch.setattr(http.client.HTTPConnection, 'connect', connect_to)
-    assert _explain(data_dir, 'question', None, [], False) == 1
+    assert _explain(data_dir, 'question', None, []) == 1  # P20b: no include_superseded
     assert reached == [('127.0.0.1', 9)]
 

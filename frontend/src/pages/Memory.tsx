@@ -1,26 +1,26 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Brain, Check, History, LoaderCircle, PenLine, Pin, PinOff, Plus, RefreshCw, RotateCcw, Save, Search, SlidersHorizontal, Trash2, X } from 'lucide-react'
+import { Brain, Check, History, LoaderCircle, PenLine, Pin, PinOff, Plus, RefreshCw, Save, Search, SlidersHorizontal, Trash2, X } from 'lucide-react'
 import { EmptyState, IconButton, Modal, SearchField } from '../components'
 import { editorLabel, editorName, memoryAPI, memoryKeys, parseTags, placeEntry, sourceLabel, useMemories, useMemoryFull, useMemoryHistory, useMemoryMutation, type Detail, type MemoryEntry, type MemoryFilter, type MemoryInput, type MemoryPatch, type TopicEntry } from '../api/memory'
 import { displayError } from '../api/mcp'
 import { RetrievalDialog } from './MemoryRetrieval'
 import { TopicsPane } from './MemoryTopics'
 
-type Chip = 'all' | 'pinned' | 'unfiled' | 'superseded' | 'disabled'
+type Chip = 'all' | 'pinned' | 'unfiled' | 'disabled'
 type View = 'memories' | 'topics'
 /** P18: one line per detail; the condition follows in small text. */
 const detailText = (detail: Detail) => detail.kind === 'version' ? `${detail.subject} ${detail.version}` : detail.kind === 'number' ? `${detail.name} = ${detail.value}${detail.unit ? ` ${detail.unit}` : ''}` : detail.value
 type Form = { title: string; scope: string; approach: string; outcome: string; tags: string; verified: boolean }
 const NEW = 'new'
 const empty: Form = { title: '', scope: '', approach: '', outcome: '', tags: '', verified: false }
-// P11: "Disabled" is the P5 suppressed flag (Enabled off = Agents never get the entry); "Superseded" lists entries replaced by newer ones.
-const chips: Array<[Chip, string, MemoryFilter, string]> = [['all', 'All', {}, 'All memories'], ['pinned', 'Pinned', {}, 'Pinned memories'], ['unfiled', 'Unfiled', { unfiled: true }, 'Memories in no topic'], ['superseded', 'Superseded', { superseded: true }, 'Superseded memories'], ['disabled', 'Disabled', { suppressed: true }, 'Disabled memories']]
+// P11: "Disabled" is the P5 suppressed flag (Enabled off = Agents never get the entry). P20b: no more "Superseded".
+const chips: Array<[Chip, string, MemoryFilter, string]> = [['all', 'All', {}, 'All memories'], ['pinned', 'Pinned', {}, 'Pinned memories'], ['unfiled', 'Unfiled', { unfiled: true }, 'Memories in no topic'], ['disabled', 'Disabled', { suppressed: true }, 'Disabled memories']]
 const toForm = (entry: MemoryEntry): Form => ({ title: entry.title, scope: entry.scope, approach: entry.approach, outcome: entry.outcome, tags: entry.tags.join(', '), verified: entry.verified })
 const toInput = (form: Form): MemoryInput => ({ title: form.title.trim(), approach: form.approach.trim(), outcome: form.outcome.trim(), scope: form.scope.trim(), tags: parseTags(form.tags), verified: form.verified })
 // PATCH carries only the fields whose normalised value differs from the saved entry.
 const changes = (entry: MemoryEntry, form: Form): Partial<MemoryInput> => Object.fromEntries(Object.entries(toInput(form)).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(entry[key as keyof MemoryInput]))) as Partial<MemoryInput>
-const flags = (entry: Pick<MemoryEntry, 'verified' | 'pinned' | 'superseded' | 'suppressed'>) => [entry.verified && 'Verified', entry.pinned && 'Pinned', entry.superseded && 'Superseded', entry.suppressed && 'Disabled'].filter(Boolean).join(', ')
+const flags = (entry: Pick<MemoryEntry, 'verified' | 'pinned' | 'suppressed'>) => [entry.verified && 'Verified', entry.pinned && 'Pinned', entry.suppressed && 'Disabled'].filter(Boolean).join(', ')
 
 /** Read-only past versions, newest first. */
 function HistoryList({ id }: { id: string }) {
@@ -34,7 +34,6 @@ function HistoryList({ id }: { id: string }) {
     <p><small>{[item.entry.scope, item.entry.tags.join(', '), flags(item.entry)].filter(Boolean).join(' · ')}</small></p>
     <p><small>Approach</small> {item.entry.approach}</p>
     {item.entry.outcome && <p><small>Outcome</small> {item.entry.outcome}</p>}
-    {item.entry.superseded && item.entry.superseded_reason && <p><small>Reason</small> {item.entry.superseded_reason}</p>}
   </li>)}</ol>
 }
 
@@ -69,7 +68,6 @@ export default function MemoryPage() {
   const id = selected?.id ?? ''
   const full = useMemoryFull(id)
   const topics = full.data?.id === id ? full.data.topics : []
-  const supersededBy = selected?.superseded_by ? client.getQueriesData<MemoryEntry[]>({ queryKey: memoryKeys.lists }).flatMap(([, list]) => list ?? []).find(entry => entry.id === selected.superseded_by)?.title ?? selected.superseded_by : '—'
   const create = useMutation({ mutationKey: ['memory-add'], mutationFn: (input: MemoryInput) => memoryAPI.add(input), networkMode: 'always', retry: false,
     onSuccess: async entry => { placeEntry(client, entry.id, entry); clearDraft(NEW); setSelectedId(entry.id); setNotice('Memory saved.'); await client.invalidateQueries({ queryKey: memoryKeys.all }) } })
   const update = useMemoryMutation(id, (patch: MemoryPatch) => memoryAPI.edit(id, patch))
@@ -95,11 +93,11 @@ export default function MemoryPage() {
     if (!Object.keys(patch).length) return
     try { await update.mutateAsync({ expected_version: selected.version, ...patch }); clearDraft(selected.id); setNotice('Memory saved.') } catch { /* the fixed text is rendered below and the draft stays */ }
   }
-  async function toggle(patch: { pinned: boolean } | { suppressed: boolean } | { superseded: false }) {
+  async function toggle(patch: { pinned: boolean } | { suppressed: boolean }) {
     if (!selected) return
     try {
       const entry = await update.mutateAsync({ expected_version: selected.version, ...patch })
-      setNotice('suppressed' in patch ? patch.suppressed ? 'Disabled; see the "Disabled" filter.' : 'Enabled.' : 'superseded' in patch ? 'Restored.' : entry?.pinned ? 'Pinned.' : 'Unpinned.')
+      setNotice('suppressed' in patch ? patch.suppressed ? 'Disabled; see the "Disabled" filter.' : 'Enabled.' : entry?.pinned ? 'Pinned.' : 'Unpinned.')
     } catch { /* fixed text rendered below */ }
   }
   async function dropDetail(index: number) {
@@ -107,7 +105,7 @@ export default function MemoryPage() {
     try { await update.mutateAsync({ expected_version: selected.version, details: selected.details.filter((_, at) => at !== index) }); setNotice('Detail removed.') } catch { /* fixed text rendered below */ }
   }
   function openEntry(entry: TopicEntry) {
-    setSearch(''); setScope(''); setChip(entry.suppressed ? 'disabled' : entry.superseded ? 'superseded' : 'all'); setView('memories'); select(entry.id)
+    setSearch(''); setScope(''); setChip(entry.suppressed ? 'disabled' : 'all'); setView('memories'); select(entry.id)
   }
   function openTopic(next: string) { setTopicId(next); setView('topics') }
   const tabs = <div className="filter-tabs memory-views" role="group" aria-label="Memory views">{(['memories', 'topics'] as View[]).map(value => <button key={value} type="button" className={view === value ? 'active' : ''} aria-pressed={view === value} onClick={() => setView(value)}>{value === 'memories' ? 'Memories' : 'Topics'}</button>)}</div>
@@ -126,16 +124,15 @@ export default function MemoryPage() {
         <div className="list-items">{query.isPending ? <div className="mcp-loading" role="status"><LoaderCircle size={17} className="spin" />Loading memories…</div> : <>
           {query.isError && <div className="mcp-load-error"><p role="alert">{displayError(query.error)}</p><button type="button" className="button compact" disabled={query.isFetching} onClick={() => { void query.refetch() }}><RefreshCw size={13} className={query.isFetching ? 'spin' : ''} />Retry</button></div>}
           {shown.map(entry => <button key={entry.id} type="button" className={`collection-item memory-item ${selected?.id === entry.id ? 'selected' : ''}`} aria-pressed={selected?.id === entry.id} onClick={() => select(entry.id)}><Brain size={18} strokeWidth={1.6} /><span><strong>{entry.title}</strong><small>{entry.scope}{entry.tags.length > 0 && <> <span>·</span> {entry.tags.join(', ')}</>}</small>
-            <span className="memory-meta">{entry.verified && <em><Check size={10} />Verified</em>}{entry.superseded && <em className="flag">Superseded</em>}{entry.suppressed && <em className="flag">Disabled</em>}<em className="flag" title="Last edited by"><PenLine size={10} />{editorLabel(entry)}</em></span></span>{entry.pinned && <Pin size={13} className="pinned-icon" aria-label="Pinned" />}</button>)}
+            <span className="memory-meta">{entry.verified && <em><Check size={10} />Verified</em>}{entry.suppressed && <em className="flag">Disabled</em>}<em className="flag" title="Last edited by"><PenLine size={10} />{editorLabel(entry)}</em></span></span>{entry.pinned && <Pin size={13} className="pinned-icon" aria-label="Pinned" />}</button>)}
           {!query.isError && !shown.length && <EmptyState title={filtering ? 'No memories found' : chip === 'all' ? 'No memories yet' : `No ${chipTitle.toLowerCase()} yet`} icon={filtering ? Search : Brain} />}
         </>}</div>
         <div className="list-bottom"><Brain size={14} />Shared by all connected clients</div>
       </aside>
       <article className="memory-editor" aria-label="Memory editor">{form ? <>
-        <div className="editor-topline"><span className="type-label">{selected ? selected.suppressed ? 'Disabled' : selected.superseded ? 'Superseded' : selected.pinned ? 'Pinned' : 'Memory' : 'New memory'}</span>{selected && <div className="editor-actions">
+        <div className="editor-topline"><span className="type-label">{selected ? selected.suppressed ? 'Disabled' : selected.pinned ? 'Pinned' : 'Memory' : 'New memory'}</span>{selected && <div className="editor-actions">
           <span className="memory-enabled"><button type="button" role="switch" aria-checked={!selected.suppressed} aria-label="Enabled" className={`switch ${selected.suppressed ? '' : 'checked'}`} disabled={busy} onClick={() => { void toggle({ suppressed: !selected.suppressed }) }}><span /></button>Enabled</span>
           <button type="button" className={`button compact ${selected.pinned ? 'is-pinned' : ''}`} aria-label={`${selected.pinned ? 'Unpin' : 'Pin'} ${selected.title}`} disabled={busy} onClick={() => { void toggle({ pinned: !selected.pinned }) }}>{selected.pinned ? <PinOff size={15} /> : <Pin size={15} />}{selected.pinned ? 'Unpin' : 'Pin'}</button>
-          {selected.superseded && <button type="button" className="button compact" disabled={busy} onClick={() => { void toggle({ superseded: false }) }}><RotateCcw size={15} />Restore</button>}
           <button type="button" className="button compact" onClick={() => setShowHistory(true)}><History size={15} />History</button>
           <button type="button" className="icon-button delete-memory" aria-label={`Delete ${selected.title}`} title="Delete memory" disabled={busy} onClick={() => { removal.reset(); setDeleting(true) }}><Trash2 size={17} /></button>
         </div>}</div>
@@ -151,7 +148,6 @@ export default function MemoryPage() {
           <div className="editor-save-row"><span className={`save-state ${dirty ? 'unsaved' : ''}`}>{dirty ? <><span className="small-dot" />Unsaved changes</> : selected ? <><Check size={14} />Saved</> : 'Fill in and save'}</span><button type="submit" className="button primary" disabled={busy || (!!selected && !dirty)}>{create.isPending || update.isPending ? <LoaderCircle size={15} className="spin" /> : <Save size={15} />}Save</button></div>
         </form>
         {selected && <div className="detail-facts">
-          {selected.superseded && <><div><span>Superseded by</span><strong>{supersededBy}</strong></div><div><span>Reason</span><strong>{selected.superseded_reason || '—'}</strong></div></>}
           <div><span>Source client</span><strong>{sourceLabel(selected)}</strong></div><div><span>Updated</span><strong>{new Date(selected.updated_at).toLocaleString()} by {editorLabel(selected)}</strong></div><div><span>Uses</span><strong>{selected.use_count}</strong></div>
         </div>}
         {selected && selected.details.length > 0 && <section className="mcp-tools" aria-labelledby="memory-details"><div className="tools-heading"><h3 id="memory-details">Details</h3><span>{selected.details.length}</span></div><ul className="memory-graph">{selected.details.map((detail, index) => <li key={index}><strong>{detailText(detail)}</strong><small>{[detail.kind, detail.condition].filter(Boolean).join(' · ')}</small><IconButton label={`Remove detail ${detailText(detail)}`} disabled={busy} onClick={() => { void dropDetail(index) }}><X size={14} /></IconButton></li>)}</ul></section>}

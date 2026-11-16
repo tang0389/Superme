@@ -104,6 +104,15 @@ class Graph:
     """library_graph_read / library_graph_write for one MCP client (P11 Agent on POST /mcp; its clientInfo.name is the editor's name)."""
     def __init__(self, active, name='codex'):
         self.agent = Agent(active, name)
+        self.cited = None
+
+    def source(self):
+        """P20b (user 2026-11-16): problems, findings and every relation but belongs_to need a source when written; the historical tests
+        that are not about sources cite one shared fixture paper."""
+        if self.cited is None:
+            value = self.write('paper', title='P20b fixture source')
+            self.cited = value['paper']['id'] if value['status'] == 'created' else value['similar'][0]['id']
+        return {'paper': self.cited}
 
     def call(self, tool, arguments):
         """-> (is_error, structured result or error text); arguments go as one dict, since `name` is also a node field."""
@@ -132,9 +141,13 @@ class Graph:
         return made if isinstance(made, str) else made['id']  # adapted: attach answers the attachment id itself
 
     def node(self, type, name, **fields):
+        if type in ('problem', 'finding') and 'evidence' not in fields and 'id' not in fields:
+            fields['evidence'] = self.source()  # P20b
         return self.made('node', type=type, name=name, **fields)
 
     def relate(self, source, type, target, **fields):
+        if type != 'belongs_to' and 'evidence' not in fields:
+            fields['evidence'] = self.source()  # P20b
         return self.made('relation', source=source, type=type, target=target, **fields)
 
     def read(self, **arguments):

@@ -33,20 +33,20 @@ describe('P7 frozen connections page with strict HTTP/DTO fixtures', () => {
     expect(fixture.state.clients.map((client) => client.enabled)).toEqual([true, false])
   })
 
-  it('forgets a client only after the inline confirmation and sends DELETE with the URL-encoded name', async () => {
+  it('deletes a client only after the confirmation dialog and sends DELETE with the URL-encoded name', async () => {
     const fixture = mockClients({ clients: [dto({ name: spaced })] })
     const user = userEvent.setup()
     render(<App />)
-    // P13: Forget lives in the row's More menu
+    // P13: Delete (named Forget until 2026-11-16) lives in the row's More menu
     await user.click(await clients().findByRole('button', { name: `More actions for ${spaced}` }))
-    await user.click(clients().getByRole('menuitem', { name: 'Forget' }))
-    expect(clients().getByText(/when the client connects again it starts disabled/)).toBeVisible()
-    await user.click(clients().getByRole('button', { name: 'Cancel' }))
+    await user.click(clients().getByRole('menuitem', { name: 'Delete' }))
+    expect(screen.getByRole('dialog', { name: 'Delete this client?' })).toHaveTextContent(/when the client connects again it starts disabled/)  // adjusted (user 2026-11-16): a dialog as on the Memory page
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(fixture.mutations()).toHaveLength(0)
     expect(clients().getByRole('switch', { name: `Enable ${spaced}` })).toBeVisible()
     await user.click(clients().getByRole('button', { name: `More actions for ${spaced}` }))
-    await user.click(clients().getByRole('menuitem', { name: 'Forget' }))
-    await user.click(clients().getByRole('button', { name: `Confirm forget ${spaced}` }))
+    await user.click(clients().getByRole('menuitem', { name: 'Delete' }))
+    await user.click(screen.getByRole('button', { name: `Confirm delete ${spaced}` }))
     expect(await clients().findByText('No client has connected yet.', { exact: true })).toBeVisible()
     expect(fixture.mutations()).toEqual([{ method: 'DELETE', path: `${clientsRoot}/Claude%20Desktop%2Fbeta%202`, body: null }])
     expect(fixture.state.clients).toHaveLength(0)

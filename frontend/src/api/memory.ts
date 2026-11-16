@@ -18,9 +18,6 @@ export interface MemoryEntry {
   version: number
   created_at: string
   updated_at: string
-  superseded: boolean
-  superseded_reason: string
-  superseded_by: string | null
   updated_by: string | null
   use_count: number
   last_used_at: string | null
@@ -34,14 +31,14 @@ export interface TopicRef { id: string; title: string }
 /** GET by id: the entry plus the topics that reference it. */
 export type MemoryFull = MemoryEntry & { topics: TopicRef[] }
 export interface TopicHeader { id: string; title: string; description: string; entries: number; version: number; updated_by: string | null; updated_at: string }
-export interface TopicEntry { id: string; title: string; scope: string; verified: boolean; pinned: boolean; superseded: boolean; suppressed: boolean }
+export interface TopicEntry { id: string; title: string; scope: string; verified: boolean; pinned: boolean; suppressed: boolean }
 export interface Topic { id: string; title: string; description: string; summary: string; version: number; created_by: string | null; updated_by: string | null; created_at: string; updated_at: string; entries: TopicEntry[]; count: number }
 export type TopicInput = { title: string; description: string; summary: string }
 export type TopicPatch = { expected_version: number } & Partial<TopicInput & { add: string[]; remove: string[] }>
-export interface MemoryVersion { version: number; changed_by: string | null; changed_at: string; entry: Pick<MemoryEntry, 'title' | 'approach' | 'outcome' | 'scope' | 'tags' | 'verified' | 'pinned' | 'suppressed' | 'superseded' | 'superseded_reason' | 'superseded_by'> }
+export interface MemoryVersion { version: number; changed_by: string | null; changed_at: string; entry: Pick<MemoryEntry, 'title' | 'approach' | 'outcome' | 'scope' | 'tags' | 'verified' | 'pinned' | 'suppressed'> }
 export type MemoryInput = { title: string; approach: string; outcome: string; scope: string; tags: string[]; verified: boolean }
-export type MemoryPatch = { expected_version: number } & Partial<MemoryInput & { pinned: boolean; suppressed: boolean; superseded: boolean; details: Detail[] }>
-export type MemoryFilter = { q?: string; scope?: string; tag?: string; suppressed?: boolean; superseded?: boolean; unfiled?: boolean; limit?: number }
+export type MemoryPatch = { expected_version: number } & Partial<MemoryInput & { pinned: boolean; suppressed: boolean; details: Detail[] }>
+export type MemoryFilter = { q?: string; scope?: string; tag?: string; suppressed?: boolean; unfiled?: boolean; limit?: number }
 /** Same shape as MCPError so displayError treats every backend client alike. */
 export class MemoryError extends MCPError {}
 
@@ -68,9 +65,9 @@ const isCount = (value: unknown) => Number.isInteger(value) && Number(value) >= 
 function isP5Entry(value: unknown): value is Record<string, unknown> {
   return isObject(value) && typeof value.id === 'string' && typeof value.title === 'string' && typeof value.approach === 'string' && typeof value.outcome === 'string' && typeof value.scope === 'string' && typeof value.verified === 'boolean' && stringArray(value.tags) && (value.source_client === null || typeof value.source_client === 'string') && typeof value.pinned === 'boolean' && typeof value.suppressed === 'boolean' && typeof value.content_hash === 'string' && Number.isInteger(value.version) && Number(value.version) > 0 && typeof value.created_at === 'string' && typeof value.updated_at === 'string'
 }
-// P11 fields are checked when present; a P5-shaped entry reads as not superseded and never used.
-const p11Fields: Array<[string, (value: unknown) => boolean]> = [['superseded', value => typeof value === 'boolean'], ['superseded_reason', isString], ['superseded_by', nullableString], ['updated_by', nullableString], ['use_count', isCount], ['last_used_at', nullableString]]
-const p11Defaults = { superseded: false, superseded_reason: '', superseded_by: null, updated_by: null, use_count: 0, last_used_at: null, details: [] }
+// P11 fields are checked when present; a P5-shaped entry reads as never used.
+const p11Fields: Array<[string, (value: unknown) => boolean]> = [['updated_by', nullableString], ['use_count', isCount], ['last_used_at', nullableString]]
+const p11Defaults = { updated_by: null, use_count: 0, last_used_at: null, details: [] }
 const isDetail = (value: unknown) => isObject(value) && (value.kind === 'version' ? isString(value.subject) && isString(value.version)
   : value.kind === 'number' ? isString(value.name) && typeof value.value === 'number' : value.kind === 'identifier' && isString(value.value))
 function one(value: unknown): MemoryEntry {
@@ -90,7 +87,7 @@ function topicList(value: unknown): { items: TopicHeader[]; unfiled: number } {
   if (!isObject(value) || !Array.isArray(value.items) || !value.items.every(isTopicHeader) || !isCount(value.unfiled)) throw new Error('invalid_response')
   return value as unknown as { items: TopicHeader[]; unfiled: number }
 }
-const isTopicEntry = (value: unknown) => isObject(value) && isString(value.id) && isString(value.title) && typeof value.superseded === 'boolean'
+const isTopicEntry = (value: unknown) => isObject(value) && isString(value.id) && isString(value.title) && typeof value.pinned === 'boolean'
 function topic(value: unknown): Topic {
   if (!isObject(value) || !isString(value.id) || !isString(value.title) || !isString(value.description) || !isString(value.summary) || !isCount(value.version)
     || !Array.isArray(value.entries) || !value.entries.every(isTopicEntry)) throw new Error('invalid_response')
@@ -170,14 +167,13 @@ async function request<T>(path: string, parse: (value: unknown) => T, method = '
 }
 
 const encode = encodeURIComponent
-// Only non-default filters travel; the bare list is the contract default (no suppressed or superseded entries, limit 50).
+// Only non-default filters travel; the bare list is the contract default (no suppressed entries, limit 50).
 function search(filter: MemoryFilter): string {
   const params = new URLSearchParams()
   if (filter.q) params.set('q', filter.q)
   if (filter.scope) params.set('scope', filter.scope)
   if (filter.tag) params.set('tag', filter.tag)
   if (filter.suppressed) params.set('suppressed', 'true')
-  if (filter.superseded) params.set('superseded', 'true')
   if (filter.unfiled) params.set('unfiled', 'true')
   if (filter.limit) params.set('limit', String(filter.limit))
   const text = params.toString()
@@ -207,8 +203,8 @@ export const editorName = (name: string | null) => name === 'user' ? 'User' : na
 export const editorLabel = (entry: MemoryEntry) => entry.updated_by ? editorName(entry.updated_by) : sourceLabel(entry)
 // Tags split on the ASCII comma and the full-width comma (U+FF0C) alike, so CJK input keeps working.
 export const parseTags = (text: string) => [...new Set(text.split(/[,\uFF0C]/).map(tag => tag.trim()).filter(Boolean))]
-// The default list holds enabled, current entries; "Superseded" holds enabled, superseded ones; "Disabled" holds every disabled one.
-const belongs = (entry: MemoryEntry, filter: MemoryFilter = {}) => filter.suppressed ? entry.suppressed : !entry.suppressed && entry.superseded === !!filter.superseded
+// The default list holds enabled entries; "Disabled" holds every disabled one.
+const belongs = (entry: MemoryEntry, filter: MemoryFilter = {}) => filter.suppressed ? entry.suppressed : !entry.suppressed
 /** Keeps every loaded list consistent: a changed entry stays in place where it still belongs, joins at the top when new, and leaves lists it no longer matches. */
 export function placeEntry(client: QueryClient, id: string, entry: MemoryEntry | undefined) {
   if (entry) client.setQueryData(memoryKeys.detail(id), entry)

@@ -25,12 +25,11 @@ def test_a_schema_13_database_with_a_knowledge_graph_upgrades_to_14(sandbox):
     database, expected = v13(path), dict(RANKING)
     for opening in range(2):
         with opened(path) as active:
-            assert listed(active) == [A] and listed(active, superseded='true') == [B] and listed(active, suppressed='true') == [C]
+            assert listed(active) == [A] and set(listed(active, suppressed='true')) == {B, C}  # P20b: the superseded B is now disabled
             kept = get(active, A)
             assert (kept['title'], kept['version'], kept['use_count'], kept['updated_by'], kept['source_client']) == (
                 'Quillmesh local mode needs close', 2, 3, 'claude-code', 'codex')
             assert (kept['details'], kept['topics']) == ([], []) and 'entities' not in kept and 'relationships' not in kept
-            assert get(active, B)['superseded_by'] == A and get(active, B)['superseded_reason'] == 'Merged into the close() entry'
             [past] = ok(active.get(f'{MEMORY}/{A}/history'))['items']
             assert (past['version'], past['changed_by'], past['entry']['title'], past['entry']['approach']) == (1, 'codex', 'Quillmesh local mode', 'Close it first.')
             value = ok(active.get(RETRIEVAL))
@@ -43,7 +42,7 @@ def test_a_schema_13_database_with_a_knowledge_graph_upgrades_to_14(sandbox):
             items = ok(active.post(f'{RETRIEVAL}/explain', json={'query': 'quillmesh'}))['items']
             assert [item['id'] for item in items] == [A] and 'graph' not in items[0]
             agent = Agent(active)
-            assert ids(agent, query='quillmesh') == [A] and ids(agent, scope='qdrant', include_superseded=True) == [B, A]
+            assert ids(agent, query='quillmesh') == [A] and ids(agent, scope='qdrant') == [A]
             assert agent.do('memory_recall') == {'topics': [], 'unfiled': 1}
             if opening == 0:
                 error(active.put(f'{RETRIEVAL}/ranking', json={'expected_version': value['version'], **RANKING, **GRAPH}), 422)
@@ -52,7 +51,7 @@ def test_a_schema_13_database_with_a_knowledge_graph_upgrades_to_14(sandbox):
                 expected['top_k'] = 6
                 assert changed['ranking'] == expected  # the seven remaining fields save
     with closing(sqlite3.connect(database)) as db:
-        assert db.execute('PRAGMA user_version').fetchone() == (17,) and db.execute('PRAGMA integrity_check').fetchone() == ('ok',)
+        assert db.execute('PRAGMA user_version').fetchone() == (18,) and db.execute('PRAGMA integrity_check').fetchone() == ('ok',)
         tables = {name for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         assert not tables & {'memory_entities', 'memory_mentions', 'memory_relationships'}, tables
         assert db.execute('SELECT entry_id, layer FROM memory_index_state').fetchall() == [(A, 'semantic')]  # graph rows gone, the vector state kept

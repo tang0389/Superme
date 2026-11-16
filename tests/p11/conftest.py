@@ -26,11 +26,10 @@ MEMORY, RETRIEVAL, APIS = '/api/v1/memory/entries', '/api/v1/memory/retrieval', 
 SECRET = 'sk-P11-ENDPOINT-SECRET-3b7e0c'
 BODY = 'P11_MEMORY_BODY_SENTINEL_c41d'  # only inside approach / outcome text
 UPSTREAM = 'UPSTREAM_BODY_SENTINEL_P11'
-HEADER = {'id', 'title', 'scope', 'verified', 'tags', 'pinned', 'superseded', 'updated_at', 'version', 'source_client', 'updated_by'}  # addendum: provenance
+HEADER = {'id', 'title', 'scope', 'verified', 'tags', 'pinned', 'updated_at', 'version', 'source_client', 'updated_by'}  # addendum: provenance; P20b: no superseded
 FIELDS = {'id', 'title', 'approach', 'outcome', 'scope', 'verified', 'tags', 'source_client', 'pinned', 'suppressed', 'content_hash', 'version',
-          'created_at', 'updated_at', 'superseded', 'superseded_reason', 'superseded_by', 'updated_by', 'use_count', 'last_used_at', 'details'}  # P18: details
-SNAPSHOT = {'title', 'approach', 'outcome', 'scope', 'tags', 'verified', 'pinned', 'suppressed', 'superseded', 'superseded_reason', 'superseded_by',
-            'details'}  # P18: history snapshots keep the details
+          'created_at', 'updated_at', 'updated_by', 'use_count', 'last_used_at', 'details'}  # P18: details; P20b: no superseded
+SNAPSHOT = {'title', 'approach', 'outcome', 'scope', 'tags', 'verified', 'pinned', 'suppressed', 'details'}  # P20b: no superseded  # P18: history snapshots keep the details
 RANKING = {'keyword_weight': 1.0, 'semantic_weight': 0.6, 'min_similarity': 0.1, 'duplicate_threshold': 0.57, 'recency_weight': 0.3,
            'half_life_days': 90, 'top_k': 5}  # P18: graph_weight, max_depth and entity_threshold went with the graph layer
 
@@ -240,8 +239,7 @@ def settle(active, timeout=30.0, **counts):
 
 def entry(value, extra=()):
     assert set(value) == FIELDS | set(extra) and str(UUID(value['id'])) == value['id'], sorted(value)
-    assert type(value['superseded']) is bool and isinstance(value['superseded_reason'], str) and type(value['use_count']) is int
-    assert value['superseded'] or (value['superseded_reason'] == '' and value['superseded_by'] is None), value
+    assert type(value['use_count']) is int
     return value
 
 def ident(item):

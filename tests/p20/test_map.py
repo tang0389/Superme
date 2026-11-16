@@ -1,6 +1,6 @@
 """Contract §2 on graphs written through library_graph_write: GET /graph/map layers (centre or the top-level directions first, directions
 then names within a layer, unreached nodes last), depth 1-4, 100 nodes and `more`, relations with both ends kept, no papers, `hidden: true`, 404 / 422, the
-token; unsourced (HTTP and MCP) leaves out belongs_to; the MCP tools stay as in P19."""
+token; belongs_to needs no source (P20b: the unsourced list is gone, other relations need one); the MCP tools stay as in P19 but unsourced."""
 from __future__ import annotations
 
 from p19.test_derived import EDGES, build
@@ -67,19 +67,17 @@ def test_the_map_lists_items_hidden_from_agents_with_hidden_true(client, folders
         assert {k: marks[k] for k in (d, a, b, p_vis, p_hid, r_vis, r_hid)} == {d: False, a: False, b: False, p_vis: False, p_hid: True, r_vis: False, r_hid: True}, body
     assert [(x['id'], x.get('hidden')) for x in ok(client.get(MAP, params={'node': p_hid}))['nodes'][:1]] == [(p_hid, True)]
 
-def test_unsourced_leaves_out_belongs_to_and_the_agent_tools_stay_the_same(client, folders, sandbox):
+def test_belongs_to_needs_no_source_and_the_agent_tools_stay_the_same(client, folders, sandbox):  # P20b (user 2026-11-16): rewritten
     g = Graph(client)
     d, t, p = g.node('direction', 'Policy optimization'), g.node('technique', 'DAPO'), g.node('problem', 'Entropy collapse')
     pa = g.made('paper', title='DAPO: An Open-Source LLM RL System at Scale', locations=[where('Wiki', 'papers/dapo.pdf')])
     g.relate(t, 'belongs_to', d)
     cited = g.relate(p, 'belongs_to', d, evidence={'paper': pa})  # belongs_to may still carry a source
-    loose = g.relate(t, 'solves', p)
-    agent = g.read(unsourced=True)
-    assert [x['id'] for x in items(agent['nodes'])] == [p] and [x['id'] for x in items(agent['relations'])] == [loose], agent
-    assert ok(client.get(f'{GRAPH}/unsourced')) == agent and g.read()['unsourced'] == ok(client.get(GRAPH))['unsourced'] == 2
+    assert 'paper or a quote' in g.refused('relation', source=t, type='solves', target=p)
+    assert client.get(f'{GRAPH}/unsourced').status_code == 404 and 'unsourced' not in g.read() and 'unsourced' not in ok(client.get(GRAPH))
     assert {r['id']: r['source_status'] for r in items(g.read(node=d)['incoming'])}[cited] == 'paper'
     tools = g.agent.tools()
-    assert set(tools) == BUILTIN and set(tools['library_graph_read']['inputSchema']['properties']) == {'search', 'node', 'paper', 'unsourced', 'log', 'item', 'before', 'depth'}
+    assert set(tools) == BUILTIN and set(tools['library_graph_read']['inputSchema']['properties']) == {'search', 'node', 'paper', 'log', 'item', 'before', 'depth'}
     assert tools['library_graph_write']['inputSchema']['properties']['op']['enum'] == ['node', 'relation', 'paper', 'attach', 'delete']
     from fastapi.testclient import TestClient
     from superme.app import create_app

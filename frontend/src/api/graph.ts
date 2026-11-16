@@ -15,18 +15,18 @@ export interface GraphNode extends NodeHead, Stamps { description: string | null
 export interface Relation extends Stamps { id: string; type: string; source: NodeHead; target: NodeHead; problem: NodeHead | null; condition: string | null; evidence: Evidence | null; source_status: SourceStatus; hidden?: boolean }
 export interface List<T> { items: T[]; more: number }
 export interface Direction extends NodeHead { children: Direction[] }
-export interface Overview { directions: Direction[]; counts: Record<NodeType | 'paper', number>; unsourced: number }
+export interface Overview { directions: Direction[]; counts: Record<NodeType | 'paper', number> }
 export interface SearchResult { nodes: NodeHead[]; papers: PaperHead[] }
 export interface NodePage { node: GraphNode; papers: List<{ attachment: string; role: string; paper: PaperHead & { locations?: Location[] } }>; outgoing: List<Relation>; incoming: List<Relation>; derived: Record<string, List<NodeHead | PaperHead>> }
 export interface Paper extends PaperHead, Stamps { authors: string[]; venue: string | null; locations: Location[] }
 export interface PaperPage { paper: Paper; attachments: List<{ attachment: string; role: string; node: NodeHead }> }
-export interface Unsourced { nodes: List<NodeHead>; relations: List<Relation> }
 export interface LogItem { id: number; time: string; client: string; op: 'create' | 'update' | 'delete'; kind: string; item: string; before: unknown; after: unknown; cascade: unknown; hidden?: boolean }
 export interface LogPage { items: LogItem[]; next: number | null }
 export interface MapRelation { id: string; type: string; source: string; target: string; hidden?: boolean }
 export interface GraphMap { nodes: NodeHead[]; relations: MapRelation[]; more: number }
 export interface Listed extends NodeHead { parents: string[] }  // P20: same-type nodes it sits under (subdirections, based_on)
 export type Listing = Partial<Record<NodeType, List<Listed>>>
+export interface ListedPaper extends PaperHead { unlinked?: boolean }  // P20b: no node has it attached and no evidence cites it
 export class GraphError extends MCPError {}
 
 type Check = (value: unknown) => boolean
@@ -42,18 +42,18 @@ const isNodeHead: Check = value => isObject(value) && text(value.id) && nodeType
 const isNode: Check = value => isNodeHead(value) && isObject(value) && [value.description, value.kind, value.stage, value.condition].every(maybe(text)) && maybe(pages => every(pages, isLocation))(value.pages) && isEvidence(value.evidence) && text(value.updated_at)
 const isRelation: Check = value => isObject(value) && text(value.id) && text(value.type) && isNodeHead(value.source) && isNodeHead(value.target) && maybe(isNodeHead)(value.problem) && maybe(text)(value.condition) && isEvidence(value.evidence) && isStatus(value.source_status)
 const isDirection: Check = value => isNodeHead(value) && isObject(value) && every(value.children, isDirection)
-const isOverview: Check = value => isObject(value) && every(value.directions, isDirection) && isObject(value.counts) && Object.values(value.counts).every(Number.isInteger) && Number.isInteger(value.unsourced)
+const isOverview: Check = value => isObject(value) && every(value.directions, isDirection) && isObject(value.counts) && Object.values(value.counts).every(Number.isInteger)
 const isSearch: Check = value => isObject(value) && every(value.nodes, isNodeHead) && every(value.papers, isPaperHead)
 const isNodePage: Check = value => isObject(value) && isNode(value.node) && list(item => isObject(item) && text(item.attachment) && text(item.role) && isPaperHead(item.paper) && isObject(item.paper) && maybe(locations => every(locations, isLocation))(item.paper.locations))(value.papers)
   && list(isRelation)(value.outgoing) && list(isRelation)(value.incoming) && isObject(value.derived) && Object.values(value.derived).every(list(item => isNodeHead(item) || isPaperHead(item)))
 const isPaperPage: Check = value => isObject(value) && isPaperHead(value.paper) && isObject(value.paper) && every(value.paper.authors, text) && maybe(text)(value.paper.venue) && every(value.paper.locations, isLocation)
   && list(item => isObject(item) && text(item.attachment) && text(item.role) && isNodeHead(item.node))(value.attachments)
-const isUnsourced: Check = value => isObject(value) && list(isNodeHead)(value.nodes) && list(isRelation)(value.relations)
 const isLog: Check = value => isObject(value) && maybe(Number.isInteger)(value.next) && every(value.items, item => isObject(item) && Number.isInteger(item.id) && text(item.time) && text(item.client)
   && ['create', 'update', 'delete'].includes(item.op as string) && text(item.kind) && text(item.item))
 const isMap: Check = value => isObject(value) && every(value.nodes, isNodeHead) && Number.isInteger(value.more)
   && every(value.relations, item => isObject(item) && text(item.id) && text(item.type) && text(item.source) && text(item.target))
 const isListing: Check = value => isObject(value) && Object.entries(value).every(([key, found]) => nodeTypes.includes(key as NodeType) && list(item => isNodeHead(item) && isObject(item) && every(item.parents, text))(found))
+const isPapers: Check = list(item => isPaperHead(item) && isObject(item) && maybe(value => value === true)(item.unlinked))
 const as = <T>(check: Check) => (value: unknown): T => { if (!check(value)) throw new Error('invalid_response'); return value as T }
 
 // Fixed texts: the status alone picks the message.
@@ -85,10 +85,11 @@ export const graphAPI = {
   search: (q: string) => call(`/search${query({ q })}`, as<SearchResult>(isSearch)),
   node: (id: string) => call(`/nodes/${at(id)}`, as<NodePage>(isNodePage)),
   paper: (id: string) => call(`/papers/${at(id)}`, as<PaperPage>(isPaperPage)),
-  unsourced: () => call('/unsourced', as<Unsourced>(isUnsourced)),
   map: (node?: string) => call(`/map${query({ node })}`, as<GraphMap>(isMap)),
   nodes: (type?: NodeType) => call(`/nodes${query({ type })}`, as<Listing>(isListing)),
   log: (options: { before?: number; item?: string }) => call(`/log${query(options)}`, as<LogPage>(isLog)),
   removeNode: (id: string) => call<void>(`/nodes/${at(id)}`, null, 'DELETE'),
   removeRelation: (id: string) => call<void>(`/relations/${at(id)}`, null, 'DELETE'),
+  papers: () => call('/papers', as<List<ListedPaper>>(isPapers)),
+  removePaper: (id: string) => call<void>(`/papers/${at(id)}`, null, 'DELETE'),  // P20b: the record only; the file stays in the Library
 }

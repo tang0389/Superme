@@ -138,14 +138,17 @@ function ClientRow({ client }: { client: Client }) {
     <div className="client-name"><h3>{client.name}</h3><p>{client.version ?? 'Unknown version'} · Last connected {new Date(client.last_seen).toLocaleString()} · Calls: {client.calls}</p></div>
     <span className="client-presence" title="Online: a request in the last 30 minutes and the session is still open"><span className={`health-dot ${client.online ? 'connected' : 'offline'}`} />{client.online ? 'Online' : 'Offline'}</span>
     <button type="button" role="switch" aria-checked={client.enabled} aria-label={`Enable ${client.name}`} disabled={busy || uncertain} className={`switch ${client.enabled ? 'checked' : ''}`} onClick={() => toggle.mutate(!client.enabled)}><span /></button>
-    {/* P13 (user 2026-11-06): Forget lives in the row's "More" menu, away from the switch */}
+    {/* P13 (user 2026-11-06): Delete (named Forget until 2026-11-16) lives in the row's "More" menu, away from the switch */}
     <div className="row-menu" ref={menuRef}><button type="button" ref={triggerRef} className="icon-button" aria-label={`More actions for ${client.name}`} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}><MoreHorizontal size={17} /></button>
-      {menu && <div className="row-menu-items" role="menu"><button type="button" role="menuitem" onClick={() => { setMenu(false); setShowing(true) }}><History size={14} />Activity</button><button type="button" role="menuitem" className="danger" disabled={busy} onClick={() => { setMenu(false); removal.reset(); setConfirming(true) }}><Trash2 size={14} />Forget</button></div>}</div>
+      {menu && <div className="row-menu-items" role="menu"><button type="button" role="menuitem" onClick={() => { setMenu(false); setShowing(true) }}><History size={14} />Activity</button><button type="button" role="menuitem" className="danger" disabled={busy} onClick={() => { setMenu(false); removal.reset(); setConfirming(true) }}><Trash2 size={14} />Delete</button></div>}</div>
   </div>
-  {confirming && <div className="row-help row-confirm"><span>Forgetting removes only this record and its call count; when the client connects again it starts disabled.</span><button type="button" className="button compact" disabled={busy} onClick={() => setConfirming(false)}>Cancel</button><button type="button" className="button compact danger" aria-label={`Confirm forget ${client.name}`} disabled={busy || uncertain} onClick={() => removal.mutate()}>{removal.isPending ? <LoaderCircle size={13} className="spin" /> : <Trash2 size={13} />}Confirm forget</button></div>}
+  {/* The confirmation follows the Memory page (user 2026-11-16): a dialog naming the client */}
+  <Modal open={confirming} onOpenChange={value => { if (!busy) setConfirming(value) }} title="Delete this client?" description={`"${client.name}" will be deleted: only this record and its call count are removed, and when the client connects again it starts disabled.`}>
+    {removal.isError && <p role="alert" className="field-error">{displayError(removal.error)}</p>}
+    <div className="dialog-actions"><button type="button" className="button" disabled={busy} onClick={() => setConfirming(false)}>Cancel</button><button type="button" className="button danger" aria-label={`Confirm delete ${client.name}`} disabled={busy || uncertain} onClick={() => removal.mutate()}>{removal.isPending ? <LoaderCircle size={15} className="spin" /> : <Trash2 size={15} />}Confirm delete</button></div></Modal>
   <Modal open={showing} onOpenChange={setShowing} title="Activity" description={client.name} className="activity-dialog">{showing && <Activity name={client.name} />}</Modal>
   {toggle.isPending && <p className="row-help" role="status">Saving switch…</p>}
-  {error && <div className="row-error"><p role="alert">{displayError(error)}</p>{uncertain && <button type="button" className="text-button" onClick={() => { toggle.reset(); removal.reset(); void queryClient.invalidateQueries({ queryKey: clientKeys.all }) }}>Refresh client list</button>}</div>}
+  {error && !confirming && <div className="row-error"><p role="alert">{displayError(error)}</p>{uncertain && <button type="button" className="text-button" onClick={() => { toggle.reset(); removal.reset(); void queryClient.invalidateQueries({ queryKey: clientKeys.all }) }}>Refresh client list</button>}</div>}
   </div>
 }
 

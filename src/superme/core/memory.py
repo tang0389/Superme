@@ -19,18 +19,16 @@ from .registry import _id, _now, _version
 from .memory_rules import fuzzy_matches, shingle_index
 from .store import memory_details, memory_entries, memory_history, memory_index_state, memory_topic_entries, memory_topics
 
-MAX_TITLE, MAX_BODY, MAX_SCOPE, MAX_TAGS, MAX_TAG, MAX_REASON = 120, 4000, 200, 10, 32, 500
+MAX_TITLE, MAX_BODY, MAX_SCOPE, MAX_TAGS, MAX_TAG = 120, 4000, 200, 10, 32
 RECALL_LIMIT, RECALL_MAX, RECALL_BYTES, SIMILAR = 5, 20, 8192, 5  # P12: 5 candidates as in memory-lancedb-pro and LangMem
 LIST_LIMIT, LIST_MAX = 50, 200
 _CJK = r"[぀-ヿ㐀-鿿豈-﫿]"
 _TOKEN = re.compile(_CJK + r"+|[^\s぀-ヿ㐀-鿿豈-﫿]+")
 _WORD = re.compile(r"[^\W_]+", re.UNICODE)
 FIELDS = ("id", "title", "approach", "outcome", "scope", "verified", "tags", "source_client", "pinned", "suppressed",
-          "content_hash", "version", "created_at", "updated_at", "superseded", "superseded_reason", "superseded_by",
-          "updated_by", "use_count", "last_used_at")
-HEADER = ("id", "title", "scope", "verified", "tags", "pinned", "superseded", "updated_at", "version", "source_client", "updated_by")
-SNAPSHOT = ("title", "approach", "outcome", "scope", "tags", "verified", "pinned", "suppressed", "superseded",
-            "superseded_reason", "superseded_by")
+          "content_hash", "version", "created_at", "updated_at", "updated_by", "use_count", "last_used_at")
+HEADER = ("id", "title", "scope", "verified", "tags", "pinned", "updated_at", "version", "source_client", "updated_by")
+SNAPSHOT = ("title", "approach", "outcome", "scope", "tags", "verified", "pinned", "suppressed")
 CONTENT = ("title", "approach", "outcome", "scope", "tags")
 KINDS = {"version": ({"subject": 80, "version": 64}, {}), "number": ({"name": 80}, {"unit": 16}), "identifier": ({"value": 200}, {})}
 MAX_DETAILS, MAX_CONDITION, OPS = 20, 200, ("=", "<", "<=", ">", ">=")
@@ -90,7 +88,7 @@ def _bool(value, default=None) -> bool:
 
 def validate_fields(payload, *, partial: bool) -> dict:
     allowed = {"title", "approach", "outcome", "scope", "tags", "verified", "details"} | (
-        {"pinned", "suppressed", "superseded", "superseded_reason", "superseded_by"} if partial else set())
+        {"pinned", "suppressed"} if partial else set())
     if not isinstance(payload, dict) or not payload.keys() <= allowed or (partial and not payload):
         raise validation_error()
     if not partial and not {"title", "approach", "scope"} <= payload.keys():
@@ -107,13 +105,9 @@ def validate_fields(payload, *, partial: bool) -> dict:
         result["verified"] = _bool(payload.get("verified"), False)
     if "details" in payload or not partial:
         result["details"] = validate_details(payload.get("details", []))
-    for key in ("pinned", "suppressed", "superseded"):
+    for key in ("pinned", "suppressed"):
         if key in payload:
             result[key] = _bool(payload[key])
-    if "superseded_reason" in payload:
-        result["superseded_reason"] = _text(payload["superseded_reason"], MAX_REASON, empty=True)
-    if "superseded_by" in payload:
-        result["superseded_by"] = None if payload["superseded_by"] is None else _id(payload["superseded_by"])
     return result
 
 
@@ -269,7 +263,7 @@ def typed(row) -> dict:
     row = dict(row)
     if isinstance(row["tags"], str):
         row["tags"] = json.loads(row["tags"])
-    for key in ("verified", "pinned", "suppressed", "superseded"):
+    for key in ("verified", "pinned", "suppressed"):
         row[key] = bool(row[key])
     return row
 
@@ -361,7 +355,7 @@ class MemoryStore:
         fields = dict(fields)
         details = fields.pop("details", [])
         row = dict(fields, id=str(uuid4()), source_client=source_client, updated_by=source_client, pinned=False,
-                   suppressed=False, superseded=False, superseded_reason="", superseded_by=None, use_count=0,
+                   suppressed=False, use_count=0,
                    last_used_at=None, version=1, created_at=now, updated_at=now, **self._indexed(fields))
         connection.execute(insert(memory_entries).values(**row))
         self._store_details(connection, row["id"], details)
@@ -372,12 +366,6 @@ class MemoryStore:
         changes = dict(changes)
         details = changes.pop("details", None)
         before = self.details_of(connection, [current["id"]])[current["id"]]
-        if changes.get("superseded") is False:
-            changes.update(superseded_reason="", superseded_by=None)
-        if changes.get("superseded_by") is not None:
-            if changes["superseded_by"] == current["id"]:
-                raise validation_error()
-            self._row(connection, changes["superseded_by"])
         merged = dict(current, **changes)
         indexed = self._indexed(merged)
         other = self._by_hash(connection, indexed["content_hash"])
@@ -403,18 +391,14 @@ class MemoryStore:
     # ----- the keyword path (the primary format's own search) -----
 
     def recall(self, *, query: str | None = None, scope: str | None = None, tags: list[str] | None = None,
-               limit: int = RECALL_LIMIT, suppressed: bool = False, superseded: bool | None = False,
-               allowed: set[str] | None = None) -> list[dict]:
-        """Rows matching the filters; bm25 order with a query, otherwise newest first. superseded None = either;
-        allowed: only these ids (P18 detail and unfiled filters)."""
+               limit: int = RECALL_LIMIT, suppressed: bool = False, allowed: set[str] | None = None) -> list[dict]:
+        """Rows matching the filters; bm25 order with a query, otherwise newest first; allowed: only these ids (P18 detail and
+        unfiled filters)."""
         match = fts_query(query) if query else None
         if query and match is None:
             return []
         sql = "SELECT e.* FROM memory_entries e"
         where, params = ["e.suppressed = ?"], [1 if suppressed else 0]
-        if superseded is not None:
-            where.append("e.superseded = ?")
-            params.append(1 if superseded else 0)
         if match is not None:
             sql += " JOIN memory_fts f ON f.rowid = e.seq"
             where.append("memory_fts MATCH ?")
@@ -441,7 +425,7 @@ class MemoryStore:
 
     # ----- management (HTTP) -----
 
-    def list(self, *, query=None, scope=None, tag=None, suppressed=False, superseded=False, unfiled=False,
+    def list(self, *, query=None, scope=None, tag=None, suppressed=False, unfiled=False,
              limit=LIST_LIMIT) -> list[dict]:
         if query is not None:
             query = _text(query, MAX_SCOPE, empty=True) or None
@@ -449,11 +433,10 @@ class MemoryStore:
             scope = _text(scope, MAX_SCOPE, empty=True) or None
         if tag is not None:
             tag = _text(tag, MAX_TAG, empty=True) or None
-        if type(limit) is not int or not 1 <= limit <= LIST_MAX or type(suppressed) is not bool or type(superseded) is not bool \
-                or type(unfiled) is not bool:
+        if type(limit) is not int or not 1 <= limit <= LIST_MAX or type(suppressed) is not bool or type(unfiled) is not bool:
             raise validation_error()
         rows = self.recall(query=query, scope=scope, tags=[tag] if tag else None, limit=limit, suppressed=suppressed,
-                           superseded=None if suppressed else superseded, allowed=self.unfiled_ids() if unfiled else None)
+                           allowed=self.unfiled_ids() if unfiled else None)
         with self.store.transaction() as connection:
             return self._with_details(connection, rows)
 
@@ -535,7 +518,7 @@ class MemoryStore:
                 return {"status": "similar", "similar": similar}
             entry = self._insert(connection, fields, source_client)
             result = {"status": "created", "entry": header(entry), **self._scope_hint(connection, entry["id"], entry["scope"])}
-            if similar:  # allow_similar: the agent decided; it may still supersede the older entries
+            if similar:  # allow_similar: the agent decided; it may still update the older entries
                 result["similar"] = similar
             return capped_hint(result)
 
@@ -563,8 +546,7 @@ class MemoryStore:
 
     def update_tool(self, arguments, client: str | None) -> tuple[dict, bool]:
         """An agent's edit. Returns the result and whether the content changed."""
-        allowed = {"id", "version", "title", "approach", "outcome", "scope", "tags", "verified", "details", "superseded", "reason",
-                   "superseded_by"}
+        allowed = {"id", "version", "title", "approach", "outcome", "scope", "tags", "verified", "details"}
         if not isinstance(arguments, dict) or not arguments.keys() <= allowed or len(arguments.keys() - {"id", "version"}) == 0:
             raise validation_error()
         entry_id = _id(arguments["id"]) if "id" in arguments else None
@@ -575,13 +557,6 @@ class MemoryStore:
             _version(expected)
         changes = validate_fields({key: arguments[key] for key in arguments.keys() & {*CONTENT, "verified", "details"}},
                                   partial=True) if arguments.keys() & {*CONTENT, "verified", "details"} else {}
-        if "superseded" in arguments:
-            changes["superseded"] = _bool(arguments["superseded"])
-            if changes["superseded"]:
-                changes["superseded_reason"] = _text(arguments.get("reason"), MAX_REASON)
-                changes["superseded_by"] = None if arguments.get("superseded_by") is None else _id(arguments["superseded_by"])
-        elif "reason" in arguments or "superseded_by" in arguments:
-            raise validation_error()
         with self.store.transaction(write=True) as connection:
             current = self._row(connection, entry_id)
             if current["suppressed"]:
@@ -628,7 +603,7 @@ def capped_hint(result: dict) -> dict:
     return result
 
 
-RECALL_KEYS = {"id", "query", "scope", "tags", "limit", "include_superseded", "detail", "unfiled", "topic"}
+RECALL_KEYS = {"id", "query", "scope", "tags", "limit", "detail", "unfiled", "topic"}
 
 
 def recall_arguments(arguments) -> dict:
@@ -644,7 +619,6 @@ def recall_arguments(arguments) -> dict:
     detail = None if arguments.get("detail") is None else detail_filter(arguments["detail"])
     unfiled = _bool(arguments.get("unfiled"), False)
     return {"query": query or None, "scope": scope or None, "tags": tags, "limit": limit, "detail": detail, "unfiled": unfiled,
-            "include_superseded": _bool(arguments.get("include_superseded"), False),
             "searching": bool(query or scope or tags or detail or unfiled)}
 
 

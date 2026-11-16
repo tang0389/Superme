@@ -318,10 +318,10 @@ def ready_memory(request: Request):
 async def list_memory(request: Request, q: Annotated[str | None, Query(max_length=200)] = None,
                       scope: Annotated[str | None, Query(max_length=200)] = None,
                       tag: Annotated[str | None, Query(max_length=32)] = None,
-                      suppressed: bool = False, superseded: bool = False, unfiled: bool = False,
+                      suppressed: bool = False, unfiled: bool = False,
                       limit: Annotated[int, Query(ge=1, le=200)] = 50):
     items = await run_in_threadpool(ready_memory(request).list, query=q, scope=scope, tag=tag, suppressed=suppressed,
-                                    superseded=superseded, unfiled=unfiled, limit=limit)
+                                    unfiled=unfiled, limit=limit)
     return {"items": items}
 
 
@@ -552,14 +552,14 @@ async def graph_node(request: Request, id: str, depth: int = 2):
     return await run_in_threadpool(ready_graph(request).query, {"node": id, "depth": depth}, agents=False)
 
 
+@router.get("/api/v1/library/graph/papers")
+async def graph_papers(request: Request):
+    return await run_in_threadpool(ready_graph(request).paper_list)
+
+
 @router.get("/api/v1/library/graph/papers/{id}")
 async def graph_paper(request: Request, id: str):
     return await run_in_threadpool(ready_graph(request).query, {"paper": id}, agents=False)
-
-
-@router.get("/api/v1/library/graph/unsourced")
-async def graph_unsourced(request: Request):
-    return await run_in_threadpool(ready_graph(request).query, {"unsourced": True}, agents=False)
 
 
 @router.get("/api/v1/library/graph/log")
@@ -576,6 +576,12 @@ async def graph_delete_node(request: Request, id: str):
 @router.delete("/api/v1/library/graph/relations/{id}", status_code=204)
 async def graph_delete_relation(request: Request, id: str):
     await run_in_threadpool(ready_graph(request).remove, "relation", id)
+    return Response(status_code=204)
+
+
+@router.delete("/api/v1/library/graph/papers/{id}", status_code=204)
+async def graph_delete_paper(request: Request, id: str):
+    await run_in_threadpool(ready_graph(request).remove, "paper", id)  # P20b: the record only; Library files are never touched
     return Response(status_code=204)
 
 

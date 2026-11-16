@@ -72,7 +72,7 @@ def test_direction_problem_and_finding_pages_the_overview_tree_and_search(client
     assert derived(g, n['finding']) == {'inspires': ids(n, 'drgrpo'), 'supported_by': ids(n, 'drp'), 'refuted_by': ids(n, 'rebut')}
     tree = lambda node: [node['id'], sorted((tree(child) for child in node.get('children') or []), key=str)]  # noqa: E731
     view = g.read()
-    assert view['counts'] == {'direction': 6, 'problem': 2, 'technique': 7, 'finding': 1, 'paper': 5}, view['counts']
+    assert view['counts'] == {'direction': 6, 'problem': 2, 'technique': 7, 'finding': 1, 'paper': 6}, view['counts']  # P20b: plus the fixture source
     assert sorted((tree(d) for d in view['directions']), key=str) == sorted([[n['root'], [[n['po'], []]]], [n['agents'], []]], key=str), view['directions']
     deep = [n['root'], [[n['po'], [[n['clip'], [[n['asym'], []]]]]]]]
     assert sorted((tree(d) for d in g.read(depth=4)['directions']), key=str) == sorted([deep, [n['agents'], []]], key=str)

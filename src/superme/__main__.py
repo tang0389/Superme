@@ -121,7 +121,7 @@ async def _serve(app, port_override: int | None) -> None:
                 _remove_server_file(runtime.paths)
 
 
-def _explain(data_dir: Path, query: str, scope: str | None, tags: list[str], include_superseded: bool) -> int:
+def _explain(data_dir: Path, query: str, scope: str | None, tags: list[str]) -> int:
     """P11 debugging: ask the running backend how recall ranks entries for a question, and print it."""
     import urllib.error
     import urllib.request
@@ -132,7 +132,7 @@ def _explain(data_dir: Path, query: str, scope: str | None, tags: list[str], inc
     except (OSError, ValueError, KeyError, TypeError):
         print(f"Superme is not running on {data_dir}.", file=sys.stderr)
         return 1
-    body = {"query": query, "scope": scope, "tags": tags or None, "include_superseded": include_superseded}
+    body = {"query": query, "scope": scope, "tags": tags or None}
     request = urllib.request.Request(url + "/api/v1/memory/retrieval/explain", data=json.dumps(body).encode(), method="POST",
                                      headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
     class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -182,12 +182,11 @@ def main(argv: list[str] | None = None) -> int:
                         help="debugging: show how the running backend's memory recall ranks entries, then exit")
     parser.add_argument("--scope", default=None, help="with --explain: only this scope")
     parser.add_argument("--tag", action="append", default=[], help="with --explain: entries with this tag (repeatable)")
-    parser.add_argument("--include-superseded", action="store_true", help="with --explain: also superseded entries")
     args = parser.parse_args(argv)
     if args.data_dir is None:
         parser.error("--data-dir or SUPERME_DATA_DIR is required")
     if args.explain is not None:
-        return _explain(Path(args.data_dir).absolute(), args.explain, args.scope, args.tag, args.include_superseded)
+        return _explain(Path(args.data_dir).absolute(), args.explain, args.scope, args.tag)
     if args.restore is not None:
         try:
             print(backup.restore(Path(args.data_dir).absolute(), Path(args.restore)))

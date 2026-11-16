@@ -23,11 +23,11 @@ function retrievalDto(overrides: { endpoints?: unknown[]; semantic?: Partial<Lay
     semantic: { enabled: false, embedding: null, rerank: null, dimension: null, indexed: 0, pending: 0, failed: 0, last_error: null, ...overrides.semantic },
     ranking: { ...ranking } }
 }
-type Entry = Record<string, unknown> & { id: string; title: string; version: number; superseded: boolean; suppressed: boolean }
+type Entry = Record<string, unknown> & { id: string; title: string; version: number; suppressed: boolean }
 function entry(overrides: Partial<Entry> & { id: string; title: string }): Entry {
   return { approach: 'Open the store from one process.', outcome: 'No lock errors.', scope: 'superme', verified: false, tags: [], source_client: 'codex',
-    pinned: false, suppressed: false, content_hash: `hash-${overrides.id}`, version: 1, created_at: stamp, updated_at: stamp, superseded: false,
-    superseded_reason: '', superseded_by: null, updated_by: 'codex', use_count: 0, last_used_at: null, ...overrides }
+    pinned: false, suppressed: false, content_hash: `hash-${overrides.id}`, version: 1, created_at: stamp, updated_at: stamp,
+    updated_by: 'codex', use_count: 0, last_used_at: null, ...overrides }
 }
 function mockBackend(initial: { entries?: Entry[]; retrieval?: ReturnType<typeof retrievalDto> } = {}) {
   const state = { entries: structuredClone(initial.entries ?? []), retrieval: structuredClone(initial.retrieval ?? retrievalDto()), refuse: null as string | null,
@@ -44,9 +44,9 @@ function mockBackend(initial: { entries?: Entry[]; retrieval?: ReturnType<typeof
     if (method === 'GET' && path === `${root}/retrieval`) return reply(state.retrieval)
     if (method === 'GET' && path === `${root}/entries`) {
       state.lists.push(query)
-      if (!Object.keys(query).every((key) => ['q', 'scope', 'tag', 'suppressed', 'superseded', 'limit'].includes(key))) state.violations.push(`GET ${url.search}`)
+      if (!Object.keys(query).every((key) => ['q', 'scope', 'tag', 'suppressed', 'limit'].includes(key))) state.violations.push(`GET ${url.search}`)
       const items = query.suppressed === 'true' ? state.entries.filter((item) => item.suppressed)
-        : state.entries.filter((item) => !item.suppressed && item.superseded === (query.superseded === 'true'))
+        : state.entries.filter((item) => !item.suppressed)  // P20b: no superseded filter
       return reply({ items })
     }
     const found = path.match(/^\/backend\/api\/v1\/memory\/entries\/([^/]+)(\/history)?$/)
@@ -58,7 +58,6 @@ function mockBackend(initial: { entries?: Entry[]; retrieval?: ReturnType<typeof
     if (state.refuse) { const code = state.refuse; state.refuse = null; return failure(code === 'memory_endpoint_failed' ? 502 : 422, code, `refused ${SENTINEL}`) }
     if (method === 'PATCH' && item && version === item.version) {
       const next = { ...item, ...body, expected_version: undefined, version: item.version + 1, updated_by: 'user', updated_at: stamp } as Entry
-      if (body?.superseded === false) Object.assign(next, { superseded_reason: '', superseded_by: null })
       state.entries = state.entries.map((candidate) => candidate.id === item.id ? next : candidate)
       return reply(next)
     }
@@ -148,11 +147,11 @@ describe('P11 Retrieval window and Memory page with a strict /api/v1/memory fixt
     expect(state.violations).toEqual([])
   })
 
-  it('marks Superseded and Disabled entries with the last changer, filters by them, restores one, and shows History and Details', async () => {
+  it('marks Disabled entries with the last changer, filters by them, and shows History and Details; there is no Superseded', async () => {  // P20b (user 2026-11-16)
     const kept = entry({ id: '1a', title: 'Open Qdrant from one process', verified: true, pinned: true, version: 2 })
-    const old = entry({ id: '2b', title: 'Delete the Qdrant lock file', superseded: true, superseded_reason: 'Merged', superseded_by: '1a', updated_by: 'claude-code', version: 3,
+    const old = entry({ id: '2b', title: 'Delete the Qdrant lock file', suppressed: true, updated_by: 'claude-code', version: 3,
       history: [{ version: 2, changed_by: 'codex', changed_at: stamp, entry: { title: 'Remove the stale lock', approach: 'rm .lock', outcome: '', scope: 'superme', tags: [],
-        verified: false, pinned: false, suppressed: false, superseded: false, superseded_reason: '', superseded_by: null } }],
+        verified: false, pinned: false, suppressed: false } }],
       details: [{ kind: 'identifier', value: 'Quillmesh' }] })  // P18: details replace the extracted entities
     const off = entry({ id: '3c', title: 'Old proxy settings', suppressed: true, updated_by: 'user' })
     const state = mockBackend({ entries: [kept, old, off], retrieval: retrievalDto({ endpoints }) })
@@ -163,23 +162,21 @@ describe('P11 Retrieval window and Memory page with a strict /api/v1/memory fixt
     expect(row).toHaveTextContent('Verified')
     expect(row).toHaveTextContent('codex')
     expect(list.queryByRole('button', { name: /Delete the Qdrant lock file/ })).not.toBeInTheDocument()
-    await actor.click(list.getByRole('button', { name: /^Superseded$/ }))
-    const superseded = await list.findByRole('button', { name: /Delete the Qdrant lock file/ })
-    expect(superseded).toHaveTextContent('Superseded')
-    expect(superseded).toHaveTextContent('claude-code')
-    expect(state.lists.at(-1)).toMatchObject({ superseded: 'true' })
-    await actor.click(superseded)
+    expect(list.queryByRole('button', { name: /^Superseded$/ })).toBeNull()
+    await actor.click(list.getByRole('button', { name: /^Disabled$/ }))
+    const disabled = await list.findByRole('button', { name: /Delete the Qdrant lock file/ })
+    expect(disabled).toHaveTextContent('Disabled')
+    expect(disabled).toHaveTextContent('claude-code')
+    expect(state.lists.at(-1)).toMatchObject({ suppressed: 'true' })
+    await actor.click(disabled)
     expect(await screen.findByText('Quillmesh')).toBeVisible()
     await actor.click(screen.getByRole('button', { name: /^History/ }))
     const past = within(await screen.findByRole('dialog', { name: 'History' }))
     expect(await past.findByText(/Remove the stale lock/)).toBeVisible()
     expect(past.getByText(/codex/)).toBeVisible()  // who made that version
     await actor.keyboard('{Escape}')
-    await actor.click(await screen.findByRole('button', { name: /^Restore/ }))
-    await waitFor(() => expect(state.writes).toEqual([{ method: 'PATCH', path: `${root}/entries/2b`, body: { expected_version: 3, superseded: false } }]))
-    await actor.click(list.getByRole('button', { name: /^Disabled$/ }))
     expect(await list.findByRole('button', { name: /Old proxy settings/ })).toHaveTextContent('Disabled')
-    expect(state.lists.at(-1)).toMatchObject({ suppressed: 'true' })
+    expect(state.writes).toEqual([])
     expect(state.violations).toEqual([])
   })
 })

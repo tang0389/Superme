@@ -28,10 +28,10 @@ def test_hidden_locations_are_filtered_for_agents_and_marked_for_the_ui(client, 
     g.made('attach', paper=pa_hid, node=a, role='proposes')
     g.made('attach', paper=pb_mix, node=a, role='improves')
     everything = g.everything()
-    assert g.read()['counts'] == {'direction': 1, 'problem': 2, 'technique': 2, 'finding': 1, 'paper': 2}
+    assert g.read()['counts'] == {'direction': 1, 'problem': 2, 'technique': 2, 'finding': 1, 'paper': 3}  # P20b: plus the fixture source
     hide(client, folders['Wiki'], 'private')
-    seen = [g.read(), g.read(search='entropy'), g.read(search='private'), g.read(search='2501.00001'), g.read(unsourced=True), g.everything()]
-    assert seen[0]['counts'] == {'direction': 1, 'problem': 1, 'technique': 2, 'finding': 0, 'paper': 1}, seen[0]
+    seen = [g.read(), g.read(search='entropy'), g.read(search='private'), g.read(search='2501.00001'), g.everything()]  # P20b: no unsourced read
+    assert seen[0]['counts'] == {'direction': 1, 'problem': 1, 'technique': 2, 'finding': 0, 'paper': 2}, seen[0]  # P20b: plus the fixture source
     assert [x['id'] for x in items(seen[1]['nodes'])] == [p_vis] and items(seen[2]['papers']) == items(seen[3]['papers']) == []
     for key, value in (('node', p_hid), ('node', f_hid), ('paper', pa_hid)):
         assert 'not found' in g.missing(**{key: value})
@@ -43,11 +43,11 @@ def test_hidden_locations_are_filtered_for_agents_and_marked_for_the_ui(client, 
     assert [r['id'] for r in items(pages[p_vis]['incoming']) if r['type'] == 'solves'] == [r_vis] and [x['id'] for x in items(pages[p_vis]['derived']['solved_by'])] == [a]
     assert [r['type'] for r in items(pages[b]['outgoing'])] == ['belongs_to']
     assert [(x['folder'], x['path']) for x in pages[pb_mix]['paper']['locations']] == [('Wiki', 'rl/grpo.md')]
-    shown = {x['item'] for x in seen[5]}
-    assert {a, b, p_vis, r_vis} <= shown and not {d, p_hid, f_hid, r_hid, pa_hid, pb_mix} & shown, seen[5]
+    shown = {x['item'] for x in seen[4]}
+    assert {a, b, p_vis, r_vis} <= shown and not {d, p_hid, f_hid, r_hid, pa_hid, pb_mix} & shown, seen[4]
     assert 'private/' not in json.dumps(seen, ensure_ascii=False) and 'hidden' not in json.dumps(seen)
     ui = ok(client.get(GRAPH))
-    assert ui['counts'] == {'direction': 1, 'problem': 2, 'technique': 2, 'finding': 1, 'paper': 2}, ui
+    assert ui['counts'] == {'direction': 1, 'problem': 2, 'technique': 2, 'finding': 1, 'paper': 3}, ui  # P20b: plus the fixture source
     assert ok(client.get(f'{GRAPH}/nodes/{p_hid}'))['node']['hidden'] is True and ok(client.get(f'{GRAPH}/papers/{pa_hid}'))['paper']['hidden'] is True
     assert [(x['path'], x.get('hidden', False)) for x in ok(client.get(f'{GRAPH}/nodes/{d}'))['node']['pages']] == [('rl/grpo.md', False), ('private/notes.md', True)]
     marked = {r['id']: r.get('hidden', False) for r in items(ok(client.get(f'{GRAPH}/nodes/{p_vis}'))['incoming']) if r['type'] == 'solves'}
@@ -69,8 +69,8 @@ def test_unreadable_locations_are_hidden_from_agents_and_listed_for_the_ui(clien
     assert client.delete(f"{FOLDERS}/{shelf['id']}", params={'expected_version': shelf['version']}).status_code == 204
     hide(client, folders['Wiki'], 'private')
     (lib / 'Wiki/private/notes.md').unlink()  # the link now dangles
-    seen = [g.read(), g.read(search='survey'), g.read(node=d), g.read(node=p), g.everything(), g.write('relation', source=a, type='solves', target=p)]
-    assert seen[0]['counts'] == {'direction': 1, 'problem': 1, 'technique': 1, 'finding': 0, 'paper': 0} and items(seen[1]['papers']) == []
+    seen = [g.read(), g.read(search='survey'), g.read(node=d), g.read(node=p), g.everything(), g.write('relation', source=a, type='solves', target=p, evidence=g.source())]  # P20b: with a source
+    assert seen[0]['counts'] == {'direction': 1, 'problem': 1, 'technique': 1, 'finding': 0, 'paper': 1} and items(seen[1]['papers']) == []  # P20b: the fixture source
     assert [(x['folder'], x['path']) for x in seen[2]['node']['pages']] == [('Wiki', 'rl/grpo.md')] and items(seen[3]['incoming']) == []
     shown = {x['item'] for x in seen[4]}
     assert {a, p} <= shown and not {d, r, pa, f} & shown, seen[4]
@@ -82,11 +82,11 @@ def test_unreadable_locations_are_hidden_from_agents_and_listed_for_the_ui(clien
     [relation] = [x for x in items(ok(client.get(f'{GRAPH}/nodes/{p}'))['incoming']) if x['type'] == 'solves']
     assert (relation['id'], relation['source_status'], relation['evidence']['location']['missing']) == (r, 'quote', True), relation
     assert [(x['path'], x['missing']) for x in ok(client.get(f'{GRAPH}/papers/{pa}'))['paper']['locations']] == [('survey.md', True)]
-    assert ok(client.get(f'{GRAPH}/nodes/{f}'))['node']['hidden'] is True and ok(client.get(GRAPH))['counts']['paper'] == 1
+    assert ok(client.get(f'{GRAPH}/nodes/{f}'))['node']['hidden'] is True and ok(client.get(GRAPH))['counts']['paper'] == 2  # P20b: and the fixture source
     (lib / 'Other').mkdir()
     (lib / 'Other/survey.md').write_text('# Another survey\n')
     ok(client.post(FOLDERS, json={'path': str(lib / 'Other'), 'name': 'Shelf'}), 201)  # an unrelated folder takes the old name
-    assert 'not found' in g.missing(paper=pa) and g.read()['counts']['paper'] == 0
+    assert 'not found' in g.missing(paper=pa) and g.read()['counts']['paper'] == 1  # P20b: the fixture source
 
 def test_moved_files_are_followed_by_content_and_unmatched_ones_hidden(client, folders, lib):
     """§5 (user 2026-11-15): moved or renamed unedited files are found by content; a file edited in place keeps its path while the

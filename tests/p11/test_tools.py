@@ -1,5 +1,5 @@
 """Contract §2 (primary format and Agent tools) and the entry / history HTTP shapes: remember -> similar -> update with versions, history
-and the changing client; superseded entries hidden by default and restored by the user; pinned and disabled entries refuse Agent
+and the changing client (P20b: the superseded test is gone with the feature); pinned and disabled entries refuse Agent
 changes; Agents have no delete path. Protocol simulation over the real /mcp route; no retrieval layer is switched on here."""
 from __future__ import annotations
 
@@ -22,13 +22,12 @@ def test_tool_list_and_instructions_say_when_to_remember_and_offer_no_delete(sta
     assert {name for name in tools if name.startswith('memory_')} == {'memory_remember', 'memory_recall', 'memory_update', 'memory_topic'}  # no delete tool (P18: memory_topic)
     assert not any('explain' in name for name in tools)  # explain is for the terminal only
     update = tools['memory_update']['inputSchema']
-    assert {'id', 'version', 'title', 'approach', 'outcome', 'scope', 'tags', 'verified', 'superseded', 'reason', 'superseded_by'} <= set(update['properties'])
+    assert {'id', 'version', 'title', 'approach', 'outcome', 'scope', 'tags', 'verified'} <= set(update['properties'])  # P20b: no superseded, reason, superseded_by
     assert update.get('required') == ['id'] and not any(re.search('(?i)delete|remove|forget', key) for key in update['properties'])
-    assert 'include_superseded' in tools['memory_recall']['inputSchema']['properties']
     instructions = agent.initialized.get('instructions')
     assert isinstance(instructions, str) and 0 < len(instructions) <= 4096, instructions
     assert len(instructions.split('\n\n')[0]) <= 512  # the first 512 characters stand alone as a paragraph
-    for word in ('recall', 'remember', 'update', 'supersed'):
+    for word in ('recall', 'remember', 'update', 'history'):  # P20b: replaced experience is updated in place, its history kept
         assert word in instructions.lower(), word
     for text in [instructions] + [tools[name]['description'] for name in ('memory_remember', 'memory_recall', 'memory_update')]:
         assert text and not re.search(r'[　-鿿]', text), text  # English only
@@ -39,7 +38,7 @@ def test_similar_then_update_keeps_versions_history_and_who_changed(start):
     with start() as active:
         codex, claude = Agent(active, 'codex'), Agent(active, 'claude-code')
         made = codex.do('memory_remember', title='Pin uv python version', approach=f'uv python pin 3.12 {BODY}', outcome='stable CI', scope='superme', tags=['uv'])
-        assert made['status'] == 'created' and set(made['entry']) == HEADER and made['entry']['version'] == 1 and made['entry']['superseded'] is False
+        assert made['status'] == 'created' and set(made['entry']) == HEADER and made['entry']['version'] == 1
         first = get(active, made['entry']['id'])
         assert (first['use_count'], first['last_used_at'], first['details'], first['topics']) == (0, None, [], [])  # P18: details and topics
         similar = claude.do('memory_remember', title='Pin uv python versions', approach=f'other {BODY}', scope='superme')  # P12: near-identical title
@@ -62,32 +61,11 @@ def test_similar_then_update_keeps_versions_history_and_who_changed(start):
         used = get(active, first)
         assert used['use_count'] == 1 and used['last_used_at'] and used['version'] == third['version'] and len(history(active, first)) == 2  # only id lookups count
 
-def test_merge_marks_superseded_hidden_by_default_and_the_user_restores(start):
-    with start() as active:
-        agent = Agent(active)
-        keep = create(active, title='Run pytest with the cache plugin off', approach=f'pytest -p no:cacheprovider {BODY}', scope='superme', tags=['pytest'])
-        old = create(active, title='Delete the pytest cache folder', approach=f'rm -rf .pytest_cache {BODY}', scope='superme', tags=['pytest'])
-        assert agent.call('memory_update', id=old['id'], superseded=True)[0]  # a reason is required
-        assert get(active, old)['superseded'] is False and get(active, old)['version'] == 1
-        agent.do('memory_update', id=keep['id'], version=1, approach=f'pytest -p no:cacheprovider, merged {BODY}')
-        marked = agent.do('memory_update', id=old['id'], version=1, superseded=True, reason='Merged into the newer entry', superseded_by=keep['id'])
-        assert marked['entry']['superseded'] is True
-        assert agent.recall(query='pytest') == ([keep['id']], False)
-        ids, _ = agent.recall(query='pytest', include_superseded=True)
-        assert set(ids) == {keep['id'], old['id']}
-        full = agent.do('memory_recall', id=old['id'])
-        assert (full['superseded'], full['superseded_reason'], full['superseded_by']) == (True, 'Merged into the newer entry', keep['id'])
-        assert listed(active) == [keep['id']] and listed(active, superseded='true') == [old['id']]
-        restored = patch(active, get(active, old), superseded=False)  # Restore
-        assert (restored['superseded'], restored['superseded_reason'], restored['superseded_by']) == (False, '', None)
-        assert set(agent.recall(query='pytest')[0]) == {keep['id'], old['id']} and set(listed(active)) == {keep['id'], old['id']}
-
 def test_pinned_and_disabled_entries_refuse_agents_while_the_user_edits_and_deletes(start):
     with start() as active:
         agent = Agent(active)
         pinned = patch(active, create(active, title='Release checklist', approach=f'tag then build {BODY}', scope='superme'), pinned=True)
         agent.refused('memory_update', PINNED, id=pinned['id'], title='Agent rewrite')
-        agent.refused('memory_update', PINNED, id=pinned['id'], superseded=True, reason='Agent thinks it is old')
         assert get(active, pinned)['version'] == pinned['version'] and get(active, pinned)['title'] == 'Release checklist'
         edited = patch(active, pinned, title='Release checklist v2')  # the user is not bound by the pin
         assert edited['pinned'] is True and len(history(active, edited)) == 2

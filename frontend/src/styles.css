@@ -195,7 +195,7 @@ h1, h2, h3, p { margin: 0; }
 .editor-actions .button { background: transparent; border-color: transparent; }
 .editor-actions .button:hover { background: var(--surface-hover); }
 .editor-actions .button.is-pinned { color: var(--accent-text); }
-.delete-memory:hover { color: var(--danger); }
+.delete-memory:hover, .delete-action:hover { color: var(--danger); }
 .editor-label { display: block; color: var(--muted); font-size: 10px; margin: 28px 0 11px; }
 .memory-textarea { width: 100%; resize: vertical; min-height: 205px; line-height: 1.95; font-size: 13px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 15px 16px; }
 .memory-textarea:hover { border-color: var(--muted); }
@@ -566,14 +566,13 @@ button.row-disclosure:hover, button.row-disclosure:focus-visible { color: var(--
 .resource-split > .resource-open > span { display: flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 550; overflow-wrap: anywhere; }
 .resource-split > .resource-open:hover > span { color: var(--accent-text); }
 .resource-split > .resource-count small { color: var(--muted); font-size: 10px; }
-/* P13: the client row's More menu (Activity, Forget) and its activity list */
+/* P13: the client row's More menu (Activity, Delete) and its activity list */
 .row-menu { position: relative; flex: none; }
 .row-menu .icon-button { min-width: 24px; min-height: 24px; }
 .row-menu-items { position: absolute; right: 0; top: calc(100% + 4px); z-index: 5; display: flex; flex-direction: column; min-width: 140px; padding: 4px; border: 1px solid var(--line-soft); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow); }
 .row-menu-items button { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border: 0; border-radius: 5px; background: transparent; color: inherit; text-align: left; cursor: pointer; }
 .row-menu-items button:hover, .row-menu-items button:focus-visible { background: var(--surface-hover); }
 .row-menu-items button.danger { color: var(--danger); }
-.row-confirm { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .activity-dialog { width: min(640px, calc(100vw - 40px)); }
 .activity-frame { max-height: min(420px, 60vh); overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-soft); }
 .client-activity { width: 100%; border-collapse: collapse; font-size: 11px; }
@@ -613,7 +612,6 @@ button.row-disclosure:hover, button.row-disclosure:focus-visible { color: var(--
 .graph-relations small { display: block; color: var(--muted); }
 .graph-relations .graph-arrow { width: 1%; color: var(--muted); }
 .graph-relations .row-action { width: 1%; padding: 2px 6px; }
-.graph-relations .confirm-bar { margin: 0; }
 .graph-group { margin-top: 22px; }
 .graph-group .group-row { justify-content: flex-start; align-items: baseline; }
 .graph-group .group-row h3 { flex: 0 0 150px; color: var(--muted); }

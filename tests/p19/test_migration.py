@@ -17,7 +17,7 @@ from .conftest import BASE, FOLDERS, GRAPH, Graph, inside, ok, quoted, restore, 
 V16 = Path(__file__).parent / 'fixtures/v16.sql'
 SIX = {'graph_nodes', 'graph_papers', 'graph_identifiers', 'graph_relations', 'graph_attachments', 'graph_log'}  # status file, Design
 CLIP = 'the policy does not collapse into low entropy, which keeps exploration alive'
-EMPTY = {'directions': [], 'counts': dict.fromkeys(('direction', 'problem', 'technique', 'finding', 'paper'), 0), 'unsourced': 0}
+EMPTY = {'directions': [], 'counts': dict.fromkeys(('direction', 'problem', 'technique', 'finding', 'paper'), 0)}  # P20b: no unsourced count
 
 @contextmanager
 def opened(data_dir):
@@ -43,7 +43,7 @@ def test_a_schema_16_database_upgrades_to_17_keeps_its_data_and_takes_graph_writ
             g = Graph(active)
             if opening == 0:
                 assert g.read() == EMPTY and g.log() == {'items': [], 'next': None} and ok(active.get(GRAPH)) == EMPTY
-                t, p = g.node('technique', 'DAPO'), g.node('problem', 'Entropy collapse')
+                t, p = g.node('technique', 'DAPO'), g.node('problem', 'Entropy collapse', evidence=quoted('Docs', 'rl/dapo.md', CLIP, anchor='Clip-Higher'))  # P20b
                 g.relate(t, 'solves', p, evidence=quoted('Docs', 'rl/dapo.md', CLIP, anchor='Clip-Higher'))
                 assert 'not found' in g.refused('node', type='problem', name='Entropy drops early',
                                                 evidence=quoted('Docs', 'private/notes.md', 'Policy entropy drops sharply', anchor='Entropy'))
@@ -51,7 +51,7 @@ def test_a_schema_16_database_upgrades_to_17_keeps_its_data_and_takes_graph_writ
                 assert [(x['op'], x['kind']) for x in g.everything()] == [('create', 'relation'), ('create', 'node'), ('create', 'node')]
                 assert g.read()['counts'] == {**EMPTY['counts'], 'technique': 1, 'problem': 1}
     with closing(sqlite3.connect(database)) as db:
-        assert db.execute('PRAGMA user_version').fetchone() == (17,) and db.execute('PRAGMA integrity_check').fetchone() == ('ok',)
+        assert db.execute('PRAGMA user_version').fetchone() == (18,) and db.execute('PRAGMA integrity_check').fetchone() == ('ok',)
         assert SIX <= {name for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
 
 def test_a_backup_holds_the_graph_and_its_log_and_restoring_it_brings_both_back(data_dir, lib, tmp_path):
