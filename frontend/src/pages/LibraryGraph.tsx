@@ -1,13 +1,13 @@
-import { Fragment, useEffect, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { ChevronRight, History, LoaderCircle, Network, RefreshCw, Search, Trash2 } from 'lucide-react'
 import { EmptyState, IconButton, Modal, SearchField } from '../components'
 import { isObject } from '../api/api'
 import { displayError } from '../api/mcp'
 import { editorName } from '../api/memory'
-import { GraphError, graphAPI, graphKeys, nodeTypes, type Direction, type Evidence, type List, type Location, type LogItem, type NodeHead, type NodeType, type PaperHead, type Relation } from '../api/graph'
+import { GraphError, graphAPI, graphKeys, nodeTypes, type Evidence, type List, type Location, type LogItem, type MapRelation, type NodeHead, type NodeType, type PaperHead, type Relation } from '../api/graph'
 
-// P19 §6: the Graph view of the Library. Read-only apart from deleting a node or a relation; hidden items carry a Hidden badge.
+// P19 §6, P20 §3: the Graph view of the Library. Read-only apart from deleting a node or a relation; hidden items carry a Hidden badge.
 export type GraphTarget = { kind: 'node' | 'paper'; id: string }
 type Select = (target?: GraphTarget) => void
 type Open = (location: Location) => void
@@ -58,14 +58,17 @@ function Facts({ rows }: { rows: [string, ReactNode][] }) {
 function Row({ node, selected, onSelect }: { node: NodeHead; selected: boolean; onSelect: Select }) {
   return <button type="button" className={`collection-item ${selected ? 'selected' : ''} ${node.hidden ? 'agent-hidden' : ''}`} aria-pressed={selected} onClick={() => onSelect({ kind: 'node', id: node.id })}><span><strong>{node.name}</strong><small>{label(node.type)}</small></span><Hidden hidden={node.hidden} /></button>
 }
-function Tree({ items, depth, open, toggle, selected, onSelect }: { items: Direction[]; depth: number; open: Set<string>; toggle: (id: string) => void; selected?: string; onSelect: Select }) {
-  return <>{items.map(item => <Fragment key={item.id}>
-    <div className="graph-branch" style={{ paddingLeft: depth * 14 }}>
-      {item.children.length ? <button type="button" className="row-disclosure" aria-label={`Expand ${item.name}`} aria-expanded={open.has(item.id)} onClick={() => toggle(item.id)}><ChevronRight size={14} className={`collection-chevron ${open.has(item.id) ? 'open' : ''}`} /></button> : <span className="row-disclosure" />}
-      <Row node={item} selected={selected === item.id} onSelect={onSelect} />
-    </div>
-    {open.has(item.id) && <Tree items={item.children} depth={depth + 1} open={open} toggle={toggle} selected={selected} onSelect={onSelect} />}
-  </Fragment>)}</>
+// P20: a type's nodes nest under the same-type nodes they sit under (kids), opened level by level; a node with several such parents
+// shows under each.
+function Tree({ items, depth, kids, open, toggle, selected, onSelect }: { items: NodeHead[]; depth: number; kids: (id: string) => NodeHead[]; open: Set<string>; toggle: (id: string) => void; selected?: string; onSelect: Select }) {
+  return <>{items.map(item => { const children = kids(item.id)
+    return <Fragment key={item.id}>
+      <div className="graph-branch" style={{ paddingLeft: depth * 14 }}>
+        {children.length ? <button type="button" className="row-disclosure" aria-label={`Expand ${item.name}`} aria-expanded={open.has(item.id)} onClick={() => toggle(item.id)}><ChevronRight size={14} className={`collection-chevron ${open.has(item.id) ? 'open' : ''}`} /></button> : <span className="row-disclosure" />}
+        <Row node={item} selected={selected === item.id} onSelect={onSelect} />
+      </div>
+      {open.has(item.id) && <Tree items={children} depth={depth + 1} kids={kids} open={open} toggle={toggle} selected={selected} onSelect={onSelect} />}
+    </Fragment> })}</>
 }
 
 function NodeView({ id, onSelect, onOpen, onLog }: { id: string; onSelect: Select; onOpen: Open; onLog: (target: LogTarget) => void }) {
@@ -84,6 +87,7 @@ function NodeView({ id, onSelect, onOpen, onLog }: { id: string; onSelect: Selec
     <button type="button" className="button compact" onClick={() => setAsking(undefined)}>Cancel</button>
     <button type="button" className="button compact danger" disabled={removal.isPending} onClick={() => removal.mutate(target)}>{removal.isPending && <LoaderCircle size={13} className="spin" />}Delete</button></div>
   // A direction's members are listed by type below, so its incoming belongs_to relations are not repeated.
+  // P20 (user 2026-11-15): membership needs no source, so a belongs_to without one carries no Unsourced badge.
   const relations = [...outgoing.items.map(item => ({ item, out: true })), ...incoming.items.filter(item => node.type !== 'direction' || item.type !== 'belongs_to').map(item => ({ item, out: false }))]
   const groups = Object.entries(derived).filter(([, list]) => list.items.length || list.more)
   const relation = ({ item, out }: { item: Relation; out: boolean }) => {
@@ -92,7 +96,7 @@ function NodeView({ id, onSelect, onOpen, onLog }: { id: string; onSelect: Selec
       <td className="graph-arrow" title={about ? undefined : out ? 'Outgoing' : 'Incoming'}>{about ? '' : out ? '→' : '←'}</td>
       {about ? <td colSpan={2}><NodeLink node={item.source} onSelect={onSelect} /> {item.type.replace(/_/g, ' ')} <NodeLink node={item.target} onSelect={onSelect} />{item.condition && <small>{item.condition}</small>}</td>
         : <><td>{label(item.type)}{item.problem && <> on <NodeLink node={item.problem} onSelect={onSelect} /></>}{item.condition && <small>{item.condition}</small>}</td><td><NodeLink node={other} onSelect={onSelect} /></td></>}
-      <td><span className="graph-badge">{sourceText[item.source_status]}</span><Hidden hidden={item.hidden} /></td>
+      <td>{(item.type !== 'belongs_to' || item.source_status !== 'none') && <span className="graph-badge">{sourceText[item.source_status]}</span>}<Hidden hidden={item.hidden} /></td>
       <td title={item.evidence?.quote ?? undefined}>{item.evidence?.location ? <Place location={item.evidence.location} onOpen={onOpen} /> : item.evidence?.paper && <PaperLink paper={item.evidence.paper} onSelect={onSelect} />}</td>
       <td className="row-action"><IconButton label={`Delete relation ${label(item.type)} ${other.name}`} onClick={() => ask({ kind: 'relation', id: item.id })}><Trash2 size={14} /></IconButton></td>
     </tr>{asking?.kind === 'relation' && asking.id === item.id && <tr><td colSpan={6}>{confirm({ kind: 'relation', id: item.id }, 'Delete this relation?')}</td></tr>}</Fragment>
@@ -179,18 +183,136 @@ function LogTable({ item }: { item?: string }) {
   </>
 }
 
-export default function LibraryGraph({ tabs, selected, onSelect, onOpen }: { tabs: ReactNode; selected?: GraphTarget; onSelect: Select; onOpen: Open }) {
+// P20 §3: the map. Fruchterman–Reingold from a circle in the order the API gives, a fixed number of steps and no randomness, so the
+// same data always draws the same picture, turned to landscape; drawn in SVG so every node is an ordinary focusable button.
+type Point = [number, number]
+type Box = [number, number, number, number]
+const EDGE = 60, GRAVITY = 0.1, STEPS = 300
+function layout(nodes: NodeHead[], relations: MapRelation[]): Point[] {
+  const n = nodes.length, at = new Map(nodes.map((node, index) => [node.id, index])), spread = EDGE * Math.sqrt(n) / 2
+  const x = nodes.map((_, i) => spread * Math.cos(2 * Math.PI * i / n)), y = nodes.map((_, i) => spread * Math.sin(2 * Math.PI * i / n))
+  const links = relations.flatMap(r => { const a = at.get(r.source), b = at.get(r.target); return a === undefined || b === undefined || a === b ? [] : [[a, b]] })
+  for (let step = 0; step < STEPS; step++) {
+    const fx = new Array<number>(n).fill(0), fy = new Array<number>(n).fill(0), heat = EDGE * (1 - step / STEPS) + 1
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+      const dx = x[i] - x[j] || 0.01 * (j - i), dy = y[i] - y[j], force = EDGE * EDGE / Math.max(dx * dx + dy * dy, 1)
+      fx[i] += dx * force; fy[i] += dy * force; fx[j] -= dx * force; fy[j] -= dy * force
+    }
+    for (const [a, b] of links) {
+      const dx = x[a] - x[b], dy = y[a] - y[b], force = Math.hypot(dx, dy) / EDGE
+      fx[a] -= dx * force; fy[a] -= dy * force; fx[b] += dx * force; fy[b] += dy * force
+    }
+    for (let i = 0; i < n; i++) {
+      fx[i] -= x[i] * GRAVITY; fy[i] -= y[i] * GRAVITY
+      const length = Math.hypot(fx[i], fy[i]), move = length ? Math.min(length, heat) / length : 0
+      x[i] += fx[i] * move; y[i] += fy[i] * move
+    }
+  }
+  const tall = Math.max(...y) - Math.min(...y) > Math.max(...x) - Math.min(...x)
+  return nodes.map((_, i) => tall ? [y[i], x[i]] : [x[i], y[i]])
+}
+function bounds(points: Point[]): Box {
+  if (!points.length) return [-100, -100, 200, 200]
+  const xs = points.map(point => point[0]), ys = points.map(point => point[1]), left = Math.min(...xs) - 40, top = Math.min(...ys) - 30
+  return [left, top, Math.max(...xs) + 170 - left, Math.max(...ys) + 30 - top]
+}
+const radius = (node: NodeHead, center?: string) => node.id === center ? 9 : node.type === 'direction' ? 7 : 5
+type Pair = { a: number; b: number; forward: string[]; backward: string[]; member: boolean; hidden: boolean }
+
+function GraphMap({ center, onPick, onSelect }: { center?: string; onPick: (node: NodeHead) => void; onSelect: Select }) {
+  const map = useQuery({ queryKey: [...graphKeys.all, 'map', center ?? ''], queryFn: () => graphAPI.map(center), ...options, refetchOnMount: 'always' })
+  useGone(center ? map.error : null, onSelect)  // only a deleted centre is gone; a whole map that fails offers Retry instead of refetching
+  const points = useMemo(() => map.data ? layout(map.data.nodes, map.data.relations) : [], [map.data])
+  const fit = useMemo(() => bounds(points), [points])
+  const [box, setBox] = useState<Box>()
+  const svg = useRef<SVGSVGElement | null>(null), drag = useRef<{ x: number; y: number; box: Box }>(undefined), view = box ?? fit, current = useRef({ view, fit })
+  current.current = { view, fit }
+  const scale = ([, , w, h]: Box, rect: DOMRect) => Math.max(w / (rect.width || 1), h / (rect.height || 1))
+  // A native wheel listener on whichever svg is mounted (React's is passive, so the pane would scroll); zoom stays within 1/20–4 times the fit.
+  const attach = useCallback((element: SVGSVGElement | null) => {
+    svg.current = element
+    if (!element) return
+    const wheel = (event: WheelEvent) => {
+      event.preventDefault()
+      const { view: [x, y, w, h], fit: [, , fw] } = current.current, rect = element.getBoundingClientRect(), s = scale(current.current.view, rect)
+      const factor = Math.min(Math.max(w * Math.exp(event.deltaY * 0.002), fw / 20), fw * 4) / w
+      const px = x + w / 2 + (event.clientX - rect.left - rect.width / 2) * s, py = y + h / 2 + (event.clientY - rect.top - rect.height / 2) * s
+      setBox([px - (px - x) * factor, py - (py - y) * factor, w * factor, h * factor])
+    }
+    element.addEventListener('wheel', wheel, { passive: false })
+    return () => { element.removeEventListener('wheel', wheel); svg.current = null }
+  }, [])
+  if (map.isPending) return loading
+  if (map.isError) return <Failed error={map.error} retry={() => { void map.refetch() }} />
+  const { nodes, relations, more } = map.data
+  if (!nodes.length) return <EmptyState title="No graph yet" detail="Agents add to it with library_graph_write." icon={Network} />
+  const index = new Map(nodes.map((node, i) => [node.id, i])), pairs = new Map<string, Pair>()
+  for (const r of relations) {  // one line per pair of nodes with an arrowhead at each end a relation points to; its tooltip lists them
+    const source = index.get(r.source), target = index.get(r.target)
+    if (source === undefined || target === undefined || source === target) continue
+    const [a, b] = source < target ? [source, target] : [target, source], pair = pairs.get(`${a}-${b}`) ?? { a, b, forward: [], backward: [], member: true, hidden: false }
+    ;(source === a ? pair.forward : pair.backward).push(label(r.type).toLowerCase()); pair.member &&= r.type === 'belongs_to'; pair.hidden ||= !!r.hidden
+    pairs.set(`${a}-${b}`, pair)
+  }
+  const said = ({ a, b, forward, backward }: Pair) => [forward.length ? `${nodes[a].name} ${forward.join(', ')} ${nodes[b].name}` : '', backward.length ? `${nodes[b].name} ${backward.join(', ')} ${nodes[a].name}` : ''].filter(Boolean).join('; ')
+  const ends = ({ a, b }: Pair) => {
+    const [x1, y1] = points[a], [x2, y2] = points[b], d = Math.hypot(x2 - x1, y2 - y1) || 1, ra = radius(nodes[a], center) + 2, rb = radius(nodes[b], center) + 2
+    return { x1: x1 + (x2 - x1) / d * ra, y1: y1 + (y2 - y1) / d * ra, x2: x2 - (x2 - x1) / d * rb, y2: y2 - (y2 - y1) / d * rb }
+  }
+  const down = (event: PointerEvent<SVGSVGElement>) => {
+    if ((event.target as Element).closest('.map-node')) return
+    drag.current = { x: event.clientX, y: event.clientY, box: view }
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+  }
+  const move = (event: PointerEvent<SVGSVGElement>) => {
+    const start = drag.current
+    if (!start || !svg.current) return
+    const s = scale(start.box, svg.current.getBoundingClientRect()), [x, y, w, h] = start.box
+    setBox([x - (event.clientX - start.x) * s, y - (event.clientY - start.y) * s, w, h])
+  }
+  const up = () => { drag.current = undefined }
+  const middle = center ? nodes.find(node => node.id === center)?.name : undefined
+  return <div className="graph-map">
+    <div className="graph-map-bar">{more > 0 && <span>+{more} more</span>}<button type="button" className="button compact" onClick={() => setBox(undefined)}>Reset</button></div>
+    <svg ref={attach} viewBox={view.join(' ')} role="group" aria-label={middle ? `Map around ${middle}` : 'Graph map'} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+      <defs>{['line', 'member'].map(kind => <marker key={kind} id={`map-arrow-${kind}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" className={`map-arrow ${kind}`} /></marker>)}</defs>
+      {[...pairs.values()].map(pair => { const arrow = `url(#map-arrow-${pair.member ? 'member' : 'line'})`
+        return <g key={`${pair.a}-${pair.b}`} className={`map-edge${pair.member ? ' member' : ''}${pair.hidden ? ' hidden' : ''}`}>
+          <title>{said(pair)}</title><line className="hit" {...ends(pair)} /><line {...ends(pair)} markerEnd={pair.forward.length ? arrow : undefined} markerStart={pair.backward.length ? arrow : undefined} /></g> })}
+      {nodes.map((node, i) => <g key={node.id} className={`map-node ${node.type}${node.id === center ? ' center' : ''}${node.hidden ? ' hidden' : ''}`} transform={`translate(${points[i][0]} ${points[i][1]})`}
+        role="button" tabIndex={0} aria-label={`${label(node.type)} ${node.name}`} onClick={() => onPick(node)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onPick(node) } }}>
+        <title>{node.hidden ? `${node.name} (Hidden from Agents)` : node.name}</title><circle r={radius(node, center)} /><text x={radius(node, center) + 4} y={4}>{node.name.length > 40 ? `${node.name.slice(0, 39)}…` : node.name}</text></g>)}
+    </svg>
+    <div className="map-legend">{nodeTypes.map(type => <span key={type}><i className={`map-dot ${type}`} />{label(type)}</span>)}</div>
+  </div>
+}
+
+export default function LibraryGraph({ tabs, selected, onSelect, onOpen, mapped, onMapped }: { tabs: ReactNode; selected?: GraphTarget; onSelect: Select; onOpen: Open; mapped: boolean; onMapped: (mapped: boolean) => void }) {
   const [search, setSearch] = useState('')
   const [term, setTerm] = useState('')
   const [type, setType] = useState('')
   const [unsourced, setUnsourced] = useState(false)
   const [open, setOpen] = useState<Set<string>>(() => new Set())
   const [log, setLog] = useState<LogTarget>()
+  // §3 (user 2026-11-15): the right side keeps the Page or Map the user chose (Map first), so any selection recentres it; the sidebar's
+  // type groups start closed, a type filter opens its own.
+  const [groups, setGroups] = useState<Set<NodeType>>(() => new Set())
   useEffect(() => { const value = search.trim(); if (!value) return setTerm(''); const timer = setTimeout(() => setTerm(value), 300); return () => clearTimeout(timer) }, [search])
   const overview = useQuery({ queryKey: [...graphKeys.all, 'overview'], queryFn: () => graphAPI.overview(), ...options, refetchOnMount: 'always' })
+  // A node picked on the map opens its type group and every branch above it.
+  const pick = (node: NodeHead) => {
+    const up = new Map((listed.data?.[node.type]?.items ?? []).map(item => [item.id, item.parents])), above = new Set<string>(), queue = [...(up.get(node.id) ?? [])]
+    for (let id = queue.pop(); id !== undefined; id = queue.pop()) if (!above.has(id) && up.has(id)) { above.add(id); queue.push(...up.get(id)!) }
+    if (above.size) setOpen(previous => new Set([...previous, ...above]))
+    setGroups(previous => new Set(previous).add(node.type))
+    onMapped(true); onSelect({ kind: 'node', id: node.id })
+  }
   const results = useQuery({ queryKey: [...graphKeys.all, 'search', term], queryFn: () => graphAPI.search(term), enabled: !!term, ...options })
+  const listed = useQuery({ queryKey: [...graphKeys.all, 'nodes', type], queryFn: () => graphAPI.nodes(type ? type as NodeType : undefined), enabled: !term && !unsourced, ...options })
   const loose = useQuery({ queryKey: [...graphKeys.all, 'unsourced'], queryFn: graphAPI.unsourced, enabled: unsourced && !term, ...options })
   const toggle = (id: string) => setOpen(previous => { const next = new Set(previous); if (!next.delete(id)) next.add(id); return next })
+  const flip = (kind: NodeType) => setGroups(previous => { const next = new Set(previous); if (!next.delete(kind)) next.add(kind); return next })
+  const filter = (value: string) => { setType(value); if (value) setGroups(previous => new Set(previous).add(value as NodeType)) }
   const fits = (node: NodeHead) => !type || node.type === type
   const current = selected?.kind === 'node' ? selected.id : undefined
   const searching = !!search.trim()
@@ -210,28 +332,42 @@ export default function LibraryGraph({ tabs, selected, onSelect, onOpen }: { tab
     body = count ? <>{nodes.map(row)}{relations.map(item => <button key={item.id} type="button" className={`collection-item ${item.hidden ? 'agent-hidden' : ''}`} onClick={() => onSelect({ kind: 'node', id: item.source.id })}>
       <span><strong>{item.source.name} → {item.target.name}</strong><small>{label(item.type)}</small></span><Hidden hidden={item.hidden} /></button>)}{more > 0 && <p className="field-help">+{more} more</p>}</> : <EmptyState title="Nothing unsourced" icon={Network} />
   } else if (overview.data) {
-    const { directions, counts } = overview.data, other = type && type !== 'direction' ? type as NodeType : undefined
-    if (other) { heading = `${label(other)}s`; count = counts[other] } else count = counts.direction
-    body = other ? <EmptyState title="Search to list them" icon={Search} />
-      : directions.length ? <Tree items={directions} depth={0} open={open} toggle={toggle} selected={current} onSelect={onSelect} />
-      : <EmptyState title={Object.values(counts).some(Boolean) ? 'No directions yet' : 'No graph yet'} detail="Agents add to it with library_graph_write." icon={Network} />
+    // §3 (user 2026-11-15): one expandable group per type (only the filtered one under a type filter); a group opens to its top level
+    // by name, and a node opens to the same-type nodes under it (subdirections, based_on) as the graph has them; otherwise it stays flat.
+    const { counts } = overview.data, kinds = type ? [type as NodeType] : [...nodeTypes]
+    const total = (kind: NodeType) => { const found = listed.data?.[kind]; return found ? found.items.length + found.more : counts[kind] }
+    heading = type ? `${label(type)}s` : 'All types'; count = kinds.reduce((sum, kind) => sum + total(kind), 0)
+    const members = (kind: NodeType) => { const found = listed.data?.[kind]
+      if (listed.isError) return <Failed error={listed.error} retry={() => { void listed.refetch() }} />
+      if (!found) return loading
+      const ids = new Set(found.items.map(item => item.id)), under = new Map<string, NodeHead[]>()
+      for (const item of found.items) for (const parent of item.parents) if (ids.has(parent)) under.set(parent, [...(under.get(parent) ?? []), item])
+      const tops = found.items.filter(item => !item.parents.some(parent => ids.has(parent)))
+      return <><Tree items={tops} depth={1} kids={id => under.get(id) ?? []} open={open} toggle={toggle} selected={current} onSelect={onSelect} />{found.more > 0 && <p className="field-help">+{found.more} more</p>}</>
+    }
+    body = !nodeTypes.some(kind => counts[kind]) ? <EmptyState title={counts.paper ? 'No nodes yet' : 'No graph yet'} detail="Agents add to it with library_graph_write." icon={Network} />
+      : kinds.map(kind => <Fragment key={kind}><div className="graph-branch"><button type="button" className="graph-type" aria-expanded={groups.has(kind)} onClick={() => flip(kind)}>
+          <ChevronRight size={14} className={`collection-chevron ${groups.has(kind) ? 'open' : ''}`} /><strong>{`${label(kind)}s`}</strong><small>{total(kind)}</small></button></div>
+        {groups.has(kind) && members(kind)}</Fragment>)
   }
   const counts = overview.data?.counts
   return <div className="split-view">
     <aside className="collection-list" aria-label="Graph browser">
       {tabs}
       <div className="list-search"><SearchField value={search} onChange={setSearch} placeholder="Search graph…" label="Search graph" />
-        <div className="graph-filters"><select className="scope-filter" aria-label="Node type" value={type} onChange={event => setType(event.target.value)}><option value="">All types</option>{nodeTypes.map(item => <option key={item} value={item}>{label(item)}</option>)}</select>
+        <div className="graph-filters"><select className="scope-filter" aria-label="Node type" value={type} onChange={event => filter(event.target.value)}><option value="">All types</option>{nodeTypes.map(item => <option key={item} value={item}>{label(item)}</option>)}</select>
           <div className="filter-tabs"><button type="button" className={unsourced && !searching ? 'active' : ''} aria-pressed={unsourced && !searching} disabled={searching} onClick={() => setUnsourced(value => !value)}>Unsourced</button></div></div></div>
       <div className="list-section-heading"><span>{heading}</span><span>{count ?? '—'}</span></div>
       <div className="list-items">{body}</div>
       <div className="list-bottom graph-bottom"><Network size={14} />{counts ? `${counts.direction + counts.problem + counts.technique + counts.finding} nodes · ${counts.paper} papers` : 'Graph'}
         <button type="button" className="button compact" onClick={() => setLog({ name: '' })}><History size={13} />Log</button></div>
     </aside>
-    <article className="reader-pane" aria-label="Graph page">
-      {selected?.kind === 'node' ? <NodeView key={selected.id} id={selected.id} onSelect={onSelect} onOpen={onOpen} onLog={setLog} />
+    <article className={`reader-pane${!selected || (selected.kind === 'node' && mapped) ? ' map-pane' : ''}`} aria-label="Graph page">
+      {selected?.kind === 'node' ? <>
+          <div className="filter-tabs graph-modes" role="group" aria-label="View">{(['Map', 'Details'] as const).map(mode => <button key={mode} type="button" className={(mode === 'Map') === mapped ? 'active' : ''} aria-pressed={(mode === 'Map') === mapped} onClick={() => onMapped(mode === 'Map')}>{mode}</button>)}</div>
+          {mapped ? <GraphMap key={selected.id} center={selected.id} onPick={pick} onSelect={onSelect} /> : <NodeView key={selected.id} id={selected.id} onSelect={onSelect} onOpen={onOpen} onLog={setLog} />}</>
         : selected?.kind === 'paper' ? <PaperView key={selected.id} id={selected.id} onSelect={onSelect} onOpen={onOpen} />
-        : <EmptyState title="Select a node" icon={Network} />}
+        : <GraphMap onPick={pick} onSelect={onSelect} />}
     </article>
     <Modal open={!!log} onOpenChange={value => { if (!value) setLog(undefined) }} title="Log" description={log?.name ?? ''} className="activity-dialog">{log && <LogTable item={log.item} />}</Modal>
   </div>

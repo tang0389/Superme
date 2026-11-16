@@ -272,7 +272,7 @@ LIBRARY_TOOLS = {
 _ID = {"type": "string", "description": "An id from library_graph_read."}
 LIBRARY_TOOLS["library_graph_read"] = ({"type": "object", "properties": {
     "search": {"type": "string", "description": "Text in node names, aliases or descriptions, or paper titles and ids."},
-    "node": _ID, "paper": _ID, "unsourced": {"type": "boolean", "description": "Relations and nodes without a source."},
+    "node": _ID, "paper": _ID, "unsourced": {"type": "boolean", "description": "Nodes and relations (not belongs_to) without a source."},
     "log": {"type": "boolean", "description": "The edit log, newest first (with item, before)."},
     "item": {"type": "string", "description": "With log: only entries about this id."},
     "before": {"type": "integer", "description": "With log: entries older than this log id."},

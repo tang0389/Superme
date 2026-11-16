@@ -31,7 +31,7 @@ RELATIONS = {"belongs_to": (TYPES, ("direction",)), "solves": (("technique",), (
              "outperforms": (("technique",), ("technique",)), "inspires": (("finding",), ("technique",)),
              "reveals": (("finding",), ("problem",))}
 ROLES, FINDING_ROLES = ("proposes", "improves", "surveys", "evaluates", "applies"), ("supports", "refutes")
-LIMIT, SEARCH_LIMIT, LOG_PAGE = 50, 20, 50
+LIMIT, SEARCH_LIMIT, LOG_PAGE, MAP_LIMIT, LIST_LIMIT = 50, 20, 50, 100, 200
 _SQUASH = re.compile(r"[\s\-‐­]+")  # whitespace and hyphens, both sides of a quote check (pypdf breaks both)
 _ARXIV = re.compile(r"(\d{4}\.\d{4,5}|[a-z][a-z\-]*(\.[A-Z]{2})?/\d{7})")
 
@@ -404,6 +404,12 @@ def _new_places(fields: dict) -> list[dict]:
     return found + ([_location(evidence["location"])] if isinstance(evidence, dict) and isinstance(evidence.get("location"), dict) else [])
 
 
+def _depth(value) -> int:
+    if type(value) is not int or not 1 <= value <= 4:
+        raise invalid("depth is 1-4.")
+    return value
+
+
 def capped(items: list) -> dict:
     kept = [item for item in items if item is not None]
     return {"items": kept[:LIMIT], "more": max(0, len(kept) - LIMIT)}
@@ -438,9 +444,7 @@ class Graph:
         allowed = {"search", "node", "paper", "unsourced", "log", "item", "before", "depth"}
         if not isinstance(arguments, dict) or not arguments.keys() <= allowed:
             raise invalid("library_graph_read takes one of search, node, paper, unsourced or log (with item, before, depth).")
-        depth = arguments.get("depth", 2)
-        if type(depth) is not int or not 1 <= depth <= 4:
-            raise invalid("depth is 1-4.")
+        depth = _depth(arguments.get("depth", 2))
         if arguments.get("log"):
             return self.log(arguments.get("item"), arguments.get("before"), agents=agents)
         with self.store.transaction() as connection:
@@ -455,9 +459,60 @@ class Graph:
             nodes = [view.head(key) for key in view.visible_nodes() if view.nodes[key]["type"] in ("problem", "finding")
                      and status(view.nodes[key]["evidence"]) == "none"]
             result = {"nodes": capped(nodes), "relations": capped([view.relation(key) for key, r in view.relations.items()
-                                                                   if status(r["evidence"]) == "none"])}
+                                                                   if status(r["evidence"]) == "none" and r["type"] != "belongs_to"])}
         else:
             result = self._overview(view, depth)
+        self._settle(view)
+        return result
+
+    def listing(self, kind: str | None) -> dict:
+        """P20: the user's lists by type (hidden items marked), names in order, at most LIST_LIMIT each, the rest counted in more."""
+        if kind is not None and kind not in TYPES:
+            raise invalid("type is direction, problem, technique or finding.")
+        with self.store.transaction() as connection:
+            view = self._view(connection, False)
+        result = {}
+        for name in (kind,) if kind else TYPES:
+            keys = sorted((key for key, n in view.nodes.items() if n["type"] == name), key=lambda key: (view.nodes[key]["name"].lower(), key))
+            up: dict[str, list[str]] = {}  # the same-type relations that nest: subdirections (belongs_to) and lineage (based_on), both acyclic
+            for r in view.relations.values():
+                if r["type"] == {"direction": "belongs_to", "technique": "based_on"}.get(name) and view.nodes[r["target"]]["type"] == name:
+                    up.setdefault(r["source"], []).append(r["target"])
+            result[name] = {"items": [dict(view.head(key), parents=sorted(up.get(key, []))) for key in keys[:LIST_LIMIT]],
+                            "more": max(0, len(keys) - LIST_LIMIT)}
+        self._settle(view)
+        return result
+
+    def map(self, node_id: str | None, depth: int) -> dict:
+        """P20: the user's map, hidden items marked. Nodes within depth of node_id, or the whole graph layered out from the
+        top-level directions (unconnected nodes last); directions then names order each layer (user 2026-11-15: top first);
+        at most MAP_LIMIT nodes, the rest counted in more."""
+        depth = _depth(depth)
+        with self.store.transaction() as connection:
+            view = self._view(connection, False)
+        if node_id is not None and node_id not in view.nodes:
+            raise missing("Node")
+        near: dict[str, set[str]] = {}
+        for r in view.relations.values():
+            near.setdefault(r["source"], set()).add(r["target"])
+            near.setdefault(r["target"], set()).add(r["source"])
+        name = lambda key: (view.nodes[key]["type"] != "direction", view.nodes[key]["name"].lower(), key)  # noqa: E731
+        parents = {r["source"] for r in view.edges("belongs_to") if view.nodes[r["source"]]["type"] == view.nodes[r["target"]]["type"] == "direction"}
+        layer = [node_id] if node_id is not None else sorted((key for key, n in view.nodes.items() if n["type"] == "direction"
+                                                              and key not in parents), key=name)
+        order, seen = [], set(layer)
+        for _ in range(depth + 1 if node_id is not None else len(view.nodes)):
+            if not layer:
+                break
+            order += layer
+            layer = sorted({key for item in layer for key in near.get(item, ()) if key not in seen}, key=name)
+            seen.update(layer)
+        if node_id is None:
+            order += sorted((key for key in view.nodes if key not in seen), key=name)
+        kept = set(order[:MAP_LIMIT])
+        relations = [view._keep(view.relation_hidden(r), {"id": r["id"], "type": r["type"], "source": r["source"], "target": r["target"]})
+                     for r in view.relations.values() if r["source"] in kept and r["target"] in kept]
+        result = {"nodes": [view.head(key) for key in order[:MAP_LIMIT]], "relations": relations, "more": max(0, len(order) - MAP_LIMIT)}
         self._settle(view)
         return result
 
@@ -476,7 +531,8 @@ class Graph:
         counts["paper"] = sum(1 for key in view.papers if view.paper_head(key) is not None)
         unsourced = sum(1 for key in visible if view.nodes[key]["type"] in ("problem", "finding")
                         and status(view.nodes[key]["evidence"]) == "none")
-        unsourced += sum(1 for key, r in view.relations.items() if view.relation(key) is not None and status(r["evidence"]) == "none")
+        unsourced += sum(1 for key, r in view.relations.items() if r["type"] != "belongs_to" and view.relation(key) is not None
+                         and status(r["evidence"]) == "none")  # P20: membership needs no source
         return {"directions": [tree(key, 1) for key in tops], "counts": counts, "unsourced": unsourced}
 
     def _search(self, view: View, text: str) -> dict:

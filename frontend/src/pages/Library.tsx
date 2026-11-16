@@ -202,6 +202,7 @@ export default function LibraryPage() {
   // P19: the Graph view sits next to the folder view; a graph location opens here in the reader.
   const [view, setView] = useState<'files' | 'graph'>('files')
   const [graphAt, setGraphAt] = useState<GraphTarget>()
+  const [graphMapped, setGraphMapped] = useState(true)  // P20: the Graph view's Page or Map, kept while the reader is open
   // Focus mode: the reader covers the whole window until toggled off or Escape.
   const [focused, setFocused] = useState(false)
   useEffect(() => {
@@ -271,7 +272,7 @@ export default function LibraryPage() {
 
   return <section className="page collection-page" aria-labelledby="library-title">
     <div className="page-heading"><div><h1 id="library-title">Library</h1><p>Read your local folders in one place.</p></div><button type="button" className="button primary" onClick={() => openDialog('add')}><Plus size={16} />Add folder</button></div>
-    {view === 'graph' ? <LibraryGraph tabs={tabs} selected={graphAt} onSelect={setGraphAt} onOpen={jump} /> : <div className="split-view">
+    {view === 'graph' ? <LibraryGraph tabs={tabs} selected={graphAt} onSelect={setGraphAt} onOpen={jump} mapped={graphMapped} onMapped={setGraphMapped} /> : <div className="split-view">
       <aside className="collection-list" aria-label="Library browser">
         {tabs}
         <div className="list-search"><SearchField value={search} onChange={setSearch} placeholder={folder ? `Search ${folder.name}…` : 'Search all folders…'} label="Search library" /></div>

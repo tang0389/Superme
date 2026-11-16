@@ -69,6 +69,9 @@ function mockGraph() {
       const q = (query.q ?? '').toLowerCase()
       return reply({ nodes: Object.values(N).filter(n => n.name.toLowerCase().includes(q) && !state.deleted.has(n.id)), papers: [dapoPaper, entropyPaper].filter(p => p.title.toLowerCase().includes(q)) })
     }
+    if (method === 'GET' && path === `${graph}/nodes`) return reply(Object.fromEntries((query.type ? [query.type] : ['direction', 'problem', 'technique', 'finding']).map(kind => [kind, list(Object.values(N).filter(n => n.type === kind && !state.deleted.has(n.id)).sort((a, b) => a.name.localeCompare(b.name))
+      .map(n => ({ ...n, parents: n.id === N.po.id ? [N.root.id] : n.id === N.dapo.id ? [N.grpo.id] : [] })))])))  // P20: lists by type with same-type parents
+    if (method === 'GET' && path === `${graph}/map`) return reply({ nodes: Object.values(N).filter(n => !state.deleted.has(n.id)), relations: [], more: 0 })  // P20: the map shows when nothing is selected
     if (method === 'GET' && path === `${graph}/unsourced`) return reply({ nodes: list([N.length]), relations: list(relations.filter(r => r.source_status === 'none' && !state.deleted.has(r.id))) })
     if (method === 'GET' && path === `${graph}/log`) {
       if (query.item) return reply({ items: nodeLog.filter(row => row.item === query.item), next: null })
@@ -96,11 +99,16 @@ const section = (name: string) => within(page().getByRole('region', { name }))
 const names = (scope: ReturnType<typeof within>) => scope.getAllByRole('button').map((button: HTMLElement) => button.textContent)
 const writes = () => state.calls.filter(call => call.method !== 'GET').map(call => `${call.method} ${call.path}`)
 const graphReads = () => [...new Set(state.calls.filter(call => call.method === 'GET' && call.path.startsWith(graph)).map(call => call.path.slice(graph.length) + new URLSearchParams(call.query).toString().replace(/^./, s => `?${s}`)))]
+// P20 (user 2026-11-15): the sidebar starts with closed type groups and the right side shows the Map until Details is chosen.
+const directionsGroup = async (user: ReturnType<typeof userEvent.setup>) => user.click(await side().findByRole('button', { name: /^Directions/ }))
+const toDetails = async (user: ReturnType<typeof userEvent.setup>) => user.click(await page().findByRole('button', { name: 'Details' }))
 async function openDapo(user: ReturnType<typeof userEvent.setup>) {
   render(<App />)
   await user.click(await screen.findByRole('button', { name: 'Graph' }))
+  await directionsGroup(user)
   await user.click(await side().findByRole('button', { name: 'Expand Reinforcement learning for LLMs' }))
   await user.click(await side().findByRole('button', { name: /^Policy optimization/ }))
+  await toDetails(user)
   expect(await page().findByRole('heading', { name: 'Policy optimization' })).toBeVisible()
   await user.click(section('Techniques').getByRole('button', { name: 'DAPO' }))
   expect(await page().findByRole('heading', { name: 'DAPO' })).toBeVisible()
@@ -111,12 +119,15 @@ describe('P19 Library Graph view (contract §6)', () => {
     const user = userEvent.setup()
     render(<App />)
     await user.click(await screen.findByRole('button', { name: 'Graph' }))
+    await directionsGroup(user)
     expect(await side().findByRole('button', { name: /^Reinforcement learning for LLMs/ })).toBeVisible()
     expect(side().queryByRole('button', { name: /^Policy optimization/ })).toBeNull()
     expect(side().getByText('10 nodes · 2 papers')).toBeVisible()
     await user.click(side().getByRole('button', { name: 'Expand Reinforcement learning for LLMs' }))
     await user.click(await side().findByRole('button', { name: /^Policy optimization/ }))
+    await toDetails(user)
     expect(await page().findByRole('heading', { name: 'Policy optimization' })).toBeVisible()
+    expect(within(page().getByRole('table', { name: 'Relations' })).queryByText('Unsourced')).toBeNull()  // P20 (user 2026-11-15): its belongs_to has no source and no badge
     expect([names(section('Techniques')), names(section('Problems')), names(section('Foundations'))]).toEqual([['DAPO', 'GRPO', 'PPO'], ['Entropy collapse', 'Length bias'], ['PPO']])
     await user.click(section('Techniques').getByRole('button', { name: 'DAPO' }))
     expect(await page().findByRole('heading', { name: 'DAPO' })).toBeVisible()
@@ -131,7 +142,7 @@ describe('P19 Library Graph view (contract §6)', () => {
     expect([names(section('Alternatives')), names(section('Foundations'))]).toEqual([['Clip-Cov'], ['GRPO', 'PPO']])
     expect(page().queryByRole('region', { name: 'Follow-ups' })).toBeNull()
     expect(writes()).toEqual([])
-    expect(graphReads()).toEqual(['?depth=4', '/nodes/n-po', '/nodes/n-dapo'])  // adapted: the overview asks for the default depth explicitly
+    expect(graphReads().filter(read => !read.startsWith('/map') && read !== '/nodes')).toEqual(['?depth=4', '/nodes/n-po', '/nodes/n-dapo'])  // adapted: the overview asks for the default depth explicitly; P20: the map before a selection and the lists by type
   })
 
   it('searches with the node type filter and lists Unsourced nodes and relations', async () => {
@@ -139,10 +150,10 @@ describe('P19 Library Graph view (contract §6)', () => {
     render(<App />)
     await user.click(await screen.findByRole('button', { name: 'Graph' }))
     await user.type(await side().findByRole('searchbox', { name: 'Search graph' }), 'entropy')
-    expect(await side().findByRole('button', { name: /^Entropy collapse/ })).toBeVisible()
+    expect(await side().findByRole('button', { name: /^The Entropy Mechanism/ })).toBeVisible()  // P20: wait for the search; the lists by type already show the problems
+    expect(side().getByRole('button', { name: /^Entropy collapse/ })).toBeVisible()
     const hiddenRow = side().getByRole('button', { name: /^Entropy drops early/ })
     expect(within(hiddenRow).getByText('Hidden')).toBeVisible()
-    expect(side().getByRole('button', { name: /^The Entropy Mechanism/ })).toBeVisible()
     expect(state.calls.filter(call => call.path === `${graph}/search`).at(-1)?.query).toEqual({ q: 'entropy' })
     await user.selectOptions(side().getByRole('combobox', { name: 'Node type' }), 'problem')
     expect(side().queryByRole('button', { name: /^The Entropy Mechanism/ })).toBeNull()
@@ -176,7 +187,7 @@ describe('P19 Library Graph view (contract §6)', () => {
     await user.click(page().getByRole('button', { name: 'Delete DAPO' }))
     expect(page().getByText('Delete this node with its relations and attachments?')).toBeVisible()
     await user.click(page().getByRole('button', { name: 'Delete' }))
-    expect(await page().findByRole('heading', { name: 'Select a node' })).toBeVisible()
+    expect(await page().findByRole('group', { name: 'Graph map' })).toBeVisible()  // P20: the whole map replaces "Select a node"
     expect(writes()).toEqual([`DELETE ${graph}/relations/r-based`, `DELETE ${graph}/nodes/n-dapo`])
   })
 
@@ -225,8 +236,10 @@ describe('P19 Library Graph view (contract §6)', () => {
     expect(await screen.findByTitle('dapo.pdf')).toHaveAttribute('src', 'blob:superme/p19#page=2')
     expect(state.calls.some(call => call.path.endsWith('/file') && call.query.path === 'papers/dapo.pdf')).toBe(true)
     await user.click(screen.getByRole('button', { name: 'Graph' }))
+    await directionsGroup(user)
     await user.click(await side().findByRole('button', { name: 'Expand Reinforcement learning for LLMs' }))
     await user.click(await side().findByRole('button', { name: /^Policy optimization/ }))
+    await toDetails(user)
     const places = await waitFor(() => section('Pages').getAllByRole('listitem'))
     expect(within(places[0]).getByRole('button', { name: 'Wiki / rl/grpo.md' })).toBeVisible()
     expect(within(places[1]).queryByRole('button')).toBeNull()

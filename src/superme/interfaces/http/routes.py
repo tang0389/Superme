@@ -532,6 +532,16 @@ async def graph_overview(request: Request, depth: int = 2):
     return await run_in_threadpool(ready_graph(request).query, {"depth": depth}, agents=False)
 
 
+@router.get("/api/v1/library/graph/nodes")
+async def graph_nodes(request: Request, kind: Annotated[str | None, Query(alias="type")] = None):
+    return await run_in_threadpool(ready_graph(request).listing, kind)
+
+
+@router.get("/api/v1/library/graph/map")
+async def graph_map(request: Request, node: str | None = None, depth: int = 2):
+    return await run_in_threadpool(ready_graph(request).map, node, depth)
+
+
 @router.get("/api/v1/library/graph/search")
 async def graph_search(request: Request, q: str = ""):
     return await run_in_threadpool(ready_graph(request).query, {"search": q}, agents=False)

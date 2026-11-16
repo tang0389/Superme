@@ -1,4 +1,4 @@
-// P19 §5/§6: the Library graph over HTTP. Hidden items come with `hidden: true`; only nodes and relations can be deleted here.
+// P19 §5/§6, P20 §2: the Library graph over HTTP. Hidden items come with `hidden: true`; only nodes and relations can be deleted here.
 import { isObject } from './api'
 import { MCPError } from './mcp'
 import { authHeaders, tokenRequired } from './token'
@@ -23,6 +23,10 @@ export interface PaperPage { paper: Paper; attachments: List<{ attachment: strin
 export interface Unsourced { nodes: List<NodeHead>; relations: List<Relation> }
 export interface LogItem { id: number; time: string; client: string; op: 'create' | 'update' | 'delete'; kind: string; item: string; before: unknown; after: unknown; cascade: unknown; hidden?: boolean }
 export interface LogPage { items: LogItem[]; next: number | null }
+export interface MapRelation { id: string; type: string; source: string; target: string; hidden?: boolean }
+export interface GraphMap { nodes: NodeHead[]; relations: MapRelation[]; more: number }
+export interface Listed extends NodeHead { parents: string[] }  // P20: same-type nodes it sits under (subdirections, based_on)
+export type Listing = Partial<Record<NodeType, List<Listed>>>
 export class GraphError extends MCPError {}
 
 type Check = (value: unknown) => boolean
@@ -47,6 +51,9 @@ const isPaperPage: Check = value => isObject(value) && isPaperHead(value.paper) 
 const isUnsourced: Check = value => isObject(value) && list(isNodeHead)(value.nodes) && list(isRelation)(value.relations)
 const isLog: Check = value => isObject(value) && maybe(Number.isInteger)(value.next) && every(value.items, item => isObject(item) && Number.isInteger(item.id) && text(item.time) && text(item.client)
   && ['create', 'update', 'delete'].includes(item.op as string) && text(item.kind) && text(item.item))
+const isMap: Check = value => isObject(value) && every(value.nodes, isNodeHead) && Number.isInteger(value.more)
+  && every(value.relations, item => isObject(item) && text(item.id) && text(item.type) && text(item.source) && text(item.target))
+const isListing: Check = value => isObject(value) && Object.entries(value).every(([key, found]) => nodeTypes.includes(key as NodeType) && list(item => isNodeHead(item) && isObject(item) && every(item.parents, text))(found))
 const as = <T>(check: Check) => (value: unknown): T => { if (!check(value)) throw new Error('invalid_response'); return value as T }
 
 // Fixed texts: the status alone picks the message.
@@ -79,6 +86,8 @@ export const graphAPI = {
   node: (id: string) => call(`/nodes/${at(id)}`, as<NodePage>(isNodePage)),
   paper: (id: string) => call(`/papers/${at(id)}`, as<PaperPage>(isPaperPage)),
   unsourced: () => call('/unsourced', as<Unsourced>(isUnsourced)),
+  map: (node?: string) => call(`/map${query({ node })}`, as<GraphMap>(isMap)),
+  nodes: (type?: NodeType) => call(`/nodes${query({ type })}`, as<Listing>(isListing)),
   log: (options: { before?: number; item?: string }) => call(`/log${query(options)}`, as<LogPage>(isLog)),
   removeNode: (id: string) => call<void>(`/nodes/${at(id)}`, null, 'DELETE'),
   removeRelation: (id: string) => call<void>(`/relations/${at(id)}`, null, 'DELETE'),
