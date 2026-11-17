@@ -26,7 +26,8 @@ DAILY, KEEP = re.compile(r"superme\.sqlite\.bak\.(\d{8})(\.partial)?"), 7  # P18
 DAILY_ZIP = re.compile(r"superme-backup-(\d{8})\.zip(\.partial)?")  # P18d: one backup per local day, the newest KEEP kept
 # P18d (user 2026-11-14): a backup holds memory and Library only; resources and clients stay out (their settings are private).
 KEPT = ("memory_entries", "memory_history", "memory_details", "memory_topics", "memory_topic_entries", "library_folders",
-        "graph_nodes", "graph_papers", "graph_identifiers", "graph_relations", "graph_attachments", "graph_log")  # P19: the graph
+        "graph_nodes", "graph_papers", "graph_identifiers", "graph_relations", "graph_attachments", "graph_records",
+        "graph_record_links", "graph_results", "graph_log")  # P19: the graph; P21: its records and results, parents first
 CHECKLIST, GROUPS = "resources.html", (("mcp", "MCP servers"), ("api", "API connections"), ("skill", "Skills"), ("tool", "Tools"))
 PENDING, SQLITE, UPLOAD_LIMIT = "restore-pending", b"SQLite format 3\x00", 256 << 20  # P18c
 CACHES = ("skill_downloads", "tool_caches", "old_logs", "restore_leftovers")  # P18c: what Clear cache may remove

@@ -29,7 +29,7 @@ def test_health_readiness_and_factory_does_not_acquire_lock(app_factory, data_di
         assert ready.status_code == 200
         assert ready.json() == {
             "status": "ready", "instance_id": first.state.runtime.instance_id,
-            "schema_version": 18,
+            "schema_version": 19,
         }
         request_id(ready)
         assert first.state.runtime.started
@@ -160,7 +160,7 @@ def test_http_persists_to_real_sqlite_across_app_instances(app_factory, data_dir
     database = data_dir / "state/superme.sqlite"
     assert database.read_bytes().startswith(b"SQLite format 3\x00")
     with sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone() == (18,)
+        assert connection.execute("PRAGMA user_version").fetchone() == (19,)
         assert connection.execute("PRAGMA integrity_check").fetchone() == ("ok",)
         # Discover tables; do not couple tests to implementation table/column names.
         tables = connection.execute(

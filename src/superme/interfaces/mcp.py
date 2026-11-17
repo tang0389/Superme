@@ -116,7 +116,7 @@ INSTRUCTIONS = (
     "nor pinned as hints.\n\n"
     "Library tools (library_browse, library_read, library_search) read the user's own folders, which are read-only. "
     "library_graph_read and library_graph_write keep a concept graph over that literature (directions, problems, techniques, "
-    "findings, with papers attached). "
+    "findings, with papers, training data and evaluations attached and results recorded). "
     "Skill tools (skill_list, skill_read) return reusable instructions for kinds of tasks.")
 MEMORY_FIELDS_ERROR = ("Invalid memory fields: title 1-120, approach 1-4000, outcome up to 4000, scope 1-200 characters, "
                        "tags up to 10 of 32 characters; no raw conversations.")
@@ -263,33 +263,41 @@ LIBRARY_TOOLS = {
 }
 _ID = {"type": "string", "description": "An id from library_graph_read."}
 LIBRARY_TOOLS["library_graph_read"] = ({"type": "object", "properties": {
-    "search": {"type": "string", "description": "Text in node names, aliases or descriptions, or paper titles and ids."},
-    "node": _ID, "paper": _ID,
+    "search": {"type": "string", "description": "Text in node or record names, aliases or descriptions, or paper titles and ids."},
+    "node": _ID, "paper": _ID, "record": {"type": "string"},
     "log": {"type": "boolean", "description": "The edit log, newest first (with item, before)."},
     "item": {"type": "string", "description": "With log: only entries about this id."},
     "before": {"type": "integer", "description": "With log: entries older than this log id."},
     "depth": {"type": "integer", "minimum": 1, "maximum": 4, "description": "Overview and lineage depth (default 2)."}}},
     "Read the Library knowledge graph: no arguments gives the direction tree with counts; node gives a node page with its "
-    "papers, relations and derived lists (alternatives, foundations, follow-ups, team follow-ups; a direction's members and "
-    "foundations); paper, search and log as named. Nodes are concepts and papers attach to them. Items whose "
+    "papers, records, results, relations and derived lists (alternatives, foundations, follow-ups, team follow-ups, spawned "
+    "directions; a direction's members and foundations); record gives its nodes, lineage and results by metric (50 each); paper, "
+    "search and log as named. Nodes are concepts and papers attach to them. Items whose "
     "source sits in a path hidden from Agents are not shown.")
 _TEXT, _LIST, _PLACES = {"type": "string"}, {"type": "array", "items": {"type": "string"}}, {"type": "array", "items": {"type": "object"}}
 LIBRARY_TOOLS["library_graph_write"] = ({"type": "object", "required": ["op"], "properties": {  # typed, or clients send lists as text
-    "op": {"type": "string", "enum": ["node", "relation", "paper", "attach", "delete"]},
+    "op": {"type": "string", "enum": ["node", "relation", "paper", "record", "attach", "result", "delete"]},
     **dict.fromkeys(("id", "type", "name", "description", "kind", "stage", "condition", "source", "target", "problem", "title",
-                     "venue", "paper", "node", "role"), _TEXT),
-    "aliases": _LIST, "authors": _LIST, "pages": _PLACES, "locations": _PLACES, "identifiers": _PLACES,
-    "evidence": {"type": "object"}, "year": {"type": "integer"}, "allow_similar": {"type": "boolean"}}},
+                     "venue", "paper", "record", "node", "role", "technique", "evaluation", "metric", "unit"), _TEXT),
+    "aliases": _LIST, "authors": _LIST, "derived_from": _LIST, "overlaps": _LIST, "adopts": _LIST, "pages": _PLACES, "locations": _PLACES,
+    "identifiers": _PLACES, "evidence": {"type": "object"}, "setting": {"type": "object"}, "year": {"type": "integer"},
+    "value": {"type": "number"}, "allow_similar": {"type": "boolean"}, "lower_is_better": {"type": "boolean"}}},
     "Write one item of the Library knowledge graph; it takes effect at once and is logged. node {id?, type direction|problem|"
     "technique|finding, name, aliases?, description?, kind? method|model|system and stage? for a technique, condition (finding), "
     "pages? [{folder, path, anchor?}] (direction), evidence (problem, finding), allow_similar?}: near names return 'similar' "
     "first. relation {source, type, target, evidence?}: belongs_to any->direction; solves, causes technique->problem; based_on, "
     "uses technique->technique; outperforms technique->technique with condition and problem; inspires finding->technique; "
     "reveals finding->problem. paper {id?, title, authors?, year?, venue?, identifiers? [{type arxiv|doi|url, value}], "
-    "locations? [{folder, path, anchor?, pages?}], allow_similar?, node and role (a new or existing paper is attached to its node)}; a paper "
-    "no node or relation uses any more is deleted; find metadata with the arxiv tools. attach {paper, node, "
-    "role proposes|improves|surveys|evaluates|applies, or supports|refutes for a finding}. delete {kind, id}; deleting a paper also deletes the items it was the only source of and nothing else links. Problem, finding "
-    "and every relation except belongs_to need evidence with a paper or a quote. evidence is {paper?, location?, quote?}: a quote is optional, but when given it must be copied word for word from that location "
+    "locations? [{folder, path, anchor?, pages?}], allow_similar?, node and role (a new or existing paper is attached to its node)}; "
+    "find metadata with the arxiv tools. record {id?, type training_data|evaluation, kind dataset|feedback_loop or benchmark|suite|"
+    "metric|protocol, name, aliases?, description?, derived_from?, overlaps?, adopts? [record ids], allow_similar?, node, role, "
+    "evidence}: training data shaped the model (dev sets too), test-time fixes are techniques; a new record is attached to its node. "
+    "attach {paper or record, node, role, evidence (record)}: paper proposes|improves|surveys|evaluates|applies, or supports|refutes "
+    "(finding); training data pretraining|continued_pretraining|sft|preference|rl|builds (technique); evaluation evaluated_on "
+    "(technique) or measures (direction). result {id?, technique, evaluation, metric, value, unit?, lower_is_better?, setting? "
+    "{model, hardware, scale, budget, seeds, note}, evidence whose quote holds value}. A paper or record nothing uses is deleted. "
+    "delete {kind, id}; deleting a paper also deletes the items it was the only source of and nothing else links. Problem, finding "
+    "and every relation except belongs_to need evidence with a paper or a quote. evidence is {paper?, location?, quote?}: a quote (a result needs one) must be copied word for word from that location "
     "(anchor section or PDF pages) or the write is refused.")
 LIBRARY_ERROR = "Invalid library arguments."
 

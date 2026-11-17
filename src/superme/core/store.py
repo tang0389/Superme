@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from typing import Iterator
 
 from sqlalchemy import (
-    JSON, Boolean, CheckConstraint, Column, ForeignKey, Integer, MetaData, PrimaryKeyConstraint, String, Table,
+    JSON, Boolean, CheckConstraint, Column, Float, ForeignKey, Integer, MetaData, PrimaryKeyConstraint, String, Table,
     Text, UniqueConstraint, create_engine, event, select,
 )
 from sqlalchemy.engine import Connection, URL
@@ -18,7 +18,7 @@ from .errors import HubError
 from .paths import RuntimePaths
 
 
-SCHEMA_VERSION = 18
+SCHEMA_VERSION = 19
 metadata = MetaData()
 resources = Table(
     "resources", metadata,
@@ -280,7 +280,47 @@ graph_log = Table(
     Column("after", JSON, nullable=True),
     Column("cascade", JSON, nullable=True),
 )
-GRAPH_TABLES = (graph_nodes, graph_papers, graph_identifiers, graph_relations, graph_attachments, graph_log)
+# P21 (user 2026-11-17): training data and evaluations are records like papers, attached to nodes (never nodes themselves); a result is
+# a technique's value on an evaluation record under a setting, with its quote.
+graph_records = Table(
+    "graph_records", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("type", String(16), nullable=False),
+    Column("kind", String(16), nullable=False),
+    Column("name", String(120), nullable=False),
+    Column("name_key", String(120), nullable=False),
+    Column("aliases", JSON, nullable=False),
+    Column("description", Text, nullable=False),
+    Column("derived_from", JSON, nullable=False),
+    Column("overlaps", JSON, nullable=False),
+    Column("adopts", JSON, nullable=False),
+    *(Column(name, String(64 if name.endswith("_by") else 32), nullable=name.endswith("_by")) for name in _STAMPS),
+)
+graph_record_links = Table(
+    "graph_record_links", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("record_id", String(36), ForeignKey("graph_records.id", ondelete="CASCADE"), nullable=False),
+    Column("node_id", String(36), ForeignKey("graph_nodes.id", ondelete="CASCADE"), nullable=False),
+    Column("role", String(24), nullable=False),
+    Column("evidence", JSON, nullable=False),
+    *(Column(name, String(64 if name.endswith("_by") else 32), nullable=name.endswith("_by")) for name in _STAMPS),
+    UniqueConstraint("record_id", "node_id", "role"),
+)
+graph_results = Table(
+    "graph_results", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("technique", String(36), ForeignKey("graph_nodes.id", ondelete="CASCADE"), nullable=False),
+    Column("evaluation", String(36), ForeignKey("graph_records.id", ondelete="CASCADE"), nullable=False),
+    Column("metric", String(80), nullable=False),
+    Column("value", Float, nullable=False),
+    Column("unit", String(16), nullable=True),
+    Column("lower_is_better", Boolean, nullable=False),
+    Column("setting", JSON, nullable=False),
+    Column("evidence", JSON, nullable=False),
+    *(Column(name, String(64 if name.endswith("_by") else 32), nullable=name.endswith("_by")) for name in _STAMPS),
+)
+RECORD_TABLES = (graph_records, graph_record_links, graph_results)
+GRAPH_TABLES = (graph_nodes, graph_papers, graph_identifiers, graph_relations, graph_attachments, graph_log, *RECORD_TABLES)
 
 # Fixed gateway tool names of the memory and library modules; MCP tools and API endpoints never take them.
 RESERVED_GATEWAY_NAMES = frozenset({"memory_remember", "memory_recall", "memory_update", "memory_topic", "library_browse", "library_read",
@@ -445,9 +485,15 @@ def _migration_18(connection: Connection) -> None:
         connection.exec_driver_sql("ALTER TABLE memory_entries DROP COLUMN " + column)
 
 
+def _migration_19(connection: Connection) -> None:
+    # P21: training data and evaluation records, their attachments, and results. Migration 17 already makes them on a new database.
+    for table in RECORD_TABLES:
+        table.create(connection, checkfirst=True)
+
+
 MIGRATIONS = ((1, _migration_1), (2, _migration_2), (3, _migration_3), (4, _migration_4), (5, _migration_5),
               (6, _migration_6), (7, _migration_7), (8, _migration_8), (9, _migration_9), (10, _migration_10),
-              (11, _migration_11), (12, _migration_12), (13, _migration_13), (14, _migration_14), (15, _migration_15), (16, _migration_16), (17, _migration_17), (18, _migration_18))
+              (11, _migration_11), (12, _migration_12), (13, _migration_13), (14, _migration_14), (15, _migration_15), (16, _migration_16), (17, _migration_17), (18, _migration_18), (19, _migration_19))
 
 
 class SQLiteStore:

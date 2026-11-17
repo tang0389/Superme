@@ -666,3 +666,10 @@ button.row-disclosure:hover, button.row-disclosure:focus-visible { color: var(--
 .graph-paper-detail .detail-facts { margin: 0; }
 .graph-paper-detail .detail-facts > div > span { flex: none; }
 .graph-paper-detail .detail-facts strong { display: block; flex: 1; text-align: right; overflow-wrap: break-word; }
+/* P21: results of a technique, with the ranking on one evaluation and metric */
+.graph-results .graph-value, .graph-ranking .graph-value { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.graph-results .graph-quote { display: block; margin-top: 4px; }
+.graph-ranking { margin: 4px 0 4px 22px; padding-left: 18px; font-size: 12px; }
+.graph-ranking li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.graph-ranking li.current { font-weight: 600; }
+.graph-ranking small { color: var(--muted); font-weight: 400; }

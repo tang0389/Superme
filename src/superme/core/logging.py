@@ -45,7 +45,7 @@ _ROUTES = {
     "/api/v1/library/folders/{id}/read", "/api/v1/library/folders/{id}/file", "/api/v1/library/search",
     "/api/v1/tools", "/api/v1/tools/functions", "/api/v1/tools/{id}", "/api/v1/tools/{id}/test", "/api/v1/tools/{id}/enabled",
     "/api/v1/library/graph", "/api/v1/library/graph/map", "/api/v1/library/graph/nodes", "/api/v1/library/graph/search", "/api/v1/library/graph/nodes/{id}", "/api/v1/library/graph/papers",
-    "/api/v1/library/graph/attachments/{id}",
+    "/api/v1/library/graph/attachments/{id}", "/api/v1/library/graph/records/{id}", "/api/v1/library/graph/results/{id}",
     "/api/v1/library/graph/log", "/api/v1/library/graph/relations/{id}",
     "/api/v1/backup", "/api/v1/backup/restore", "/api/v1/storage", "/api/v1/storage/clear", "/api/v1/shutdown", "/{path:path}",
 }

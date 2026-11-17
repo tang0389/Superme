@@ -552,6 +552,12 @@ async def graph_node(request: Request, id: str, depth: int = 2):
     return await run_in_threadpool(ready_graph(request).query, {"node": id, "depth": depth}, agents=False)
 
 
+@router.get("/api/v1/library/graph/records/{id}")
+async def graph_record(request: Request, id: str):
+    # P21 (user 2026-11-17): a record shows inside node details (a result row's ranking, a record row's details), never as a page.
+    return await run_in_threadpool(ready_graph(request).query, {"record": id}, agents=False)
+
+
 @router.get("/api/v1/library/graph/papers")
 async def graph_papers(request: Request, folder: str | None = None, path: str | None = None):
     return await run_in_threadpool(ready_graph(request).papers_at, folder, path)  # P20c: Show in graph for one file
@@ -578,6 +584,13 @@ async def graph_delete_relation(request: Request, id: str):
 async def graph_delete_attachment(request: Request, id: str):
     # P20c (user 2026-11-16): the user takes a paper off a node; a paper nothing uses any more goes with it, its file stays.
     await run_in_threadpool(ready_graph(request).remove, "attachment", id)
+    return Response(status_code=204)
+
+
+@router.delete("/api/v1/library/graph/results/{id}", status_code=204)
+async def graph_delete_result(request: Request, id: str):
+    # P21: the user deletes one result; a record or paper nothing uses any more goes with it.
+    await run_in_threadpool(ready_graph(request).remove, "result", id)
     return Response(status_code=204)
 
 

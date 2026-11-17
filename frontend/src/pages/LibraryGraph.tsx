@@ -5,18 +5,23 @@ import { EmptyState, IconButton, Modal, SearchField } from '../components'
 import { isObject } from '../api/api'
 import { displayError } from '../api/mcp'
 import { editorName } from '../api/memory'
-import { GraphError, graphAPI, graphKeys, nodeTypes, type Evidence, type List, type Location, type LogItem, type MapRelation, type NodeHead, type NodeType, type PaperHead, type PaperInfo, type Relation, type SourceStatus } from '../api/graph'
+import { GraphError, graphAPI, graphKeys, nodeTypes, type Evidence, type List, type Location, type LogItem, type MapRelation, type NodeHead, type NodeType, type PaperHead, type PaperInfo, type RecordHead, type RecordLink, type Relation, type Result, type SourceStatus } from '../api/graph'
 
-// P19 §6, P20 §3, P20c: the Graph view of the Library: the map, and one kind of page, a node's details, in a dialog (user 2026-11-16).
-// Read-only apart from deleting a node, a relation or a paper record; hidden items carry a Hidden badge.
+// P19 §6, P20 §3, P20c, P21: the Graph view of the Library: the map, and one kind of page, a node's details, in a dialog (user 2026-11-16).
+// Read-only apart from deleting a node, a relation or a result and taking a paper or record off a node; hidden items carry a Hidden badge.
 type Select = (node?: string, replace?: boolean) => void
 type Open = (location: Location) => void
 type Pick = (node: NodeHead) => void
 type LogTarget = { item?: string; name: string }
-type Removal = { kind: 'node' | 'relation'; id: string; name: string }
+type Removal = { kind: 'node' | 'relation' | 'result'; id: string; name: string }
 
 const label = (text: string) => text.charAt(0).toUpperCase() + text.slice(1).replace(/_/g, ' ')
 const derivedText: Record<string, string> = { children: 'Subdirections', followups: 'Follow-ups', team_followups: 'Same-team follow-ups' }
+const roleText: Record<string, string> = { sft: 'SFT', rl: 'RL', evaluated_on: 'Evaluated on' }  // P21: record roles
+const roleLabel = (role: string) => roleText[role] ?? label(role)
+const amount = (result: Result) => result.unit === '%' ? `${result.value}%` : result.unit ? `${result.value} ${result.unit}` : String(result.value)
+const settingText = (result: Result) => Object.entries(result.setting).map(([key, value]) => ['model', 'note'].includes(key) ? String(value) : `${label(key)} ${value}`).join(' · ')
+const recordNames = (list?: RecordHead[]) => list?.length ? list.map(item => item.name).join(', ') : null
 const sourceText: Record<SourceStatus, string> = { quote: 'Quote', paper: 'Paper', none: 'Missing' }  // P20b: no Unsourced list; a missing source is tagged
 const ids = (paper: PaperHead) => paper.identifiers.map(item => `${item.type}:${item.value}`).join(' · ')
 const isPaper = (item: NodeHead | PaperHead): item is PaperHead => 'title' in item
@@ -39,9 +44,9 @@ function NodeLink({ node, onNode }: { node: NodeHead; onNode: Pick }) {
 }
 const PaperName = ({ paper }: { paper: PaperHead }) => <><span className="graph-paper-title">{paper.title}</span>{paper.year !== null && <small>{paper.year}</small>}<Hidden hidden={paper.hidden} /></>
 // A Library location opens the reader at its file and anchor or page; a location in an unregistered folder cannot open.
-function Place({ location, onOpen }: { location: Location; onOpen: Open }) {
+function Place({ location, onOpen, bare }: { location: Location; onOpen: Open; bare?: boolean }) {
   const text = `${location.folder} / ${location.path}${location.anchor ? ` #${location.anchor}` : ''}${location.pages ? ` p. ${location.pages}` : ''}`
-  return <>{location.missing ? <><span className="graph-missing">{text}</span><span className="graph-badge">Unavailable</span></> : <button type="button" className="link-button" onClick={() => onOpen(location)}>{text}</button>}<Hidden hidden={location.hidden} /></>
+  return <>{location.missing ? <><span className="graph-missing">{text}</span>{!bare && <span className="graph-badge">Unavailable</span>}</> : <button type="button" className="link-button" onClick={() => onOpen(location)}>{text}</button>}<Hidden hidden={location.hidden} /></>
 }
 function Source({ evidence, onOpen }: { evidence: Evidence | null; onOpen: Open }) {
   if (!evidence || (!evidence.paper && !evidence.location)) return null
@@ -94,18 +99,68 @@ function PaperItem({ paper, role, attachment, node, onOpen }: { paper: PaperInfo
   </li>
 }
 
+// P21 (user 2026-11-17): a training data or evaluation record is material of nodes like a paper: its row opens to its details and it can be
+// taken off this node (a record nothing uses any more then goes).
+function RecordItem({ link, node, onOpen }: { link: RecordLink; node: string; onOpen: Open }) {
+  const client = useQueryClient()
+  const [open, setOpen] = useState(false), [asking, setAsking] = useState(false)
+  const page = useQuery({ queryKey: [...graphKeys.all, 'record', link.record.id], queryFn: () => graphAPI.record(link.record.id), enabled: open, ...options })
+  const removal = useMutation({ ...options, mutationFn: (id: string) => graphAPI.removeAttachment(id), onSuccess: () => setAsking(false),
+    onSettled: async () => { await client.invalidateQueries({ queryKey: graphKeys.all }) } })
+  const { record } = link, detail = page.data
+  return <li className="graph-paper">
+    <button type="button" className="row-disclosure" aria-label={`Details of ${record.name}`} aria-expanded={open} onClick={() => setOpen(!open)}><ChevronRight size={13} className={`collection-chevron ${open ? 'open' : ''}`} /></button>
+    <span className="graph-paper-title">{record.name}</span><small>{label(record.kind)}</small><small>{roleLabel(link.role)}</small>
+    <span className="graph-badge">{sourceText[link.source_status]}</span><Hidden hidden={link.hidden || record.hidden} />
+    {link.evidence?.location && <span><Place location={link.evidence.location} onOpen={onOpen} /></span>}
+    {open && <div className="graph-paper-detail">{page.isError ? <Failed error={page.error} retry={() => { void page.refetch() }} /> : !detail ? loading
+      : <Facts rows={[['Description', detail.record.description], ['Aliases', record.aliases.join(', ')], ['Derived from', recordNames(detail.record.derived_from)],
+        ['Derived data', recordNames(detail.downstream)], ['Overlaps', recordNames(detail.record.overlaps)], ['Overlapped by', recordNames(detail.overlapped_by)],
+        ['Adopts', recordNames(detail.record.adopts)], ['Adopted by', recordNames(detail.adopted_by)]]} />}
+      <IconButton label={`Remove ${record.name} from ${node}`} className="delete-action" onClick={() => { removal.reset(); setAsking(true) }}><Trash2 size={15} /></IconButton></div>}
+    <DeleteDialog title={asking ? 'Remove this record from the node?' : undefined} action="Remove" pending={removal.isPending} error={removal.isError ? removal.error : null} onCancel={() => setAsking(false)} onConfirm={() => removal.mutate(link.attachment)}
+      text={`"${record.name}" will no longer be attached to ${node}. If nothing else uses it, it goes.`} />
+  </li>
+}
+
+// P21: a result row opens to every technique's value on the same evaluation and metric, best first (from the evaluation's record).
+function Ranking({ result, onNode }: { result: Result; onNode: Pick }) {
+  const page = useQuery({ queryKey: [...graphKeys.all, 'record', result.evaluation.id], queryFn: () => graphAPI.record(result.evaluation.id), ...options })
+  if (page.isPending) return loading
+  if (page.isError) return <Failed error={page.error} retry={() => { void page.refetch() }} />
+  const group = page.data.comparison?.find(item => item.results.some(other => other.id === result.id))
+  return <ol className="graph-ranking" aria-label={`Ranking on ${result.evaluation.name} ${result.metric}`}>{group?.results.map(item =>
+    <li key={item.id} className={item.id === result.id ? 'current' : undefined}><NodeLink node={item.technique} onNode={onNode} /><span className="graph-value">{amount(item)}</span>
+      {settingText(item) && <small>{settingText(item)}</small>}<Hidden hidden={item.hidden} /></li>)}</ol>
+}
+function ResultTable({ results, onNode, onOpen, onDelete }: { results: Result[]; onNode: Pick; onOpen: Open; onDelete: (result: Result) => void }) {
+  const [open, setOpen] = useState<string>()
+  return <div className="activity-frame"><table className="client-activity graph-relations graph-results" aria-label="Results">
+    <thead><tr><th scope="col">Evaluation</th><th scope="col">Metric</th><th scope="col">Value</th><th scope="col">Setting</th><th scope="col">Source</th><th scope="col"><span className="sr-only">Action</span></th></tr></thead>
+    <tbody>{results.map(result => <Fragment key={result.id}><tr>
+      <td><button type="button" className="row-disclosure" aria-label={`Ranking of ${result.evaluation.name} ${result.metric}`} aria-expanded={open === result.id} onClick={() => setOpen(open === result.id ? undefined : result.id)}><ChevronRight size={13} className={`collection-chevron ${open === result.id ? 'open' : ''}`} /></button>{result.evaluation.name}</td>
+      <td>{result.metric}{result.lower_is_better && <small>Lower is better</small>}</td><td className="graph-value">{amount(result)}</td><td>{settingText(result)}</td>
+      <td><span className="graph-badge">{result.evidence?.location?.missing ? 'Missing' : sourceText[result.source_status]}</span><Hidden hidden={result.hidden} />
+        {result.evidence?.location && <small><Place location={result.evidence.location} onOpen={onOpen} bare /></small>}{result.evidence?.quote && <q className="graph-quote">{result.evidence.quote}</q>}</td>
+      <td className="row-action"><IconButton label={`Delete result ${result.evaluation.name} ${result.metric}`} className="delete-action" onClick={() => onDelete(result)}><Trash2 size={14} /></IconButton></td></tr>
+      {open === result.id && <tr><td colSpan={6}><Ranking result={result} onNode={onNode} /></td></tr>}</Fragment>)}</tbody></table></div>
+}
+
 // A node's details (P19 §6): the page the map's Details button and Files' Show in graph open in a dialog.
 function NodeView({ id, onNode, onGone, onOpen, onLog }: { id: string; onNode: Pick; onGone: () => void; onOpen: Open; onLog?: (target: LogTarget) => void }) {
   const client = useQueryClient()
   const page = useQuery({ queryKey: [...graphKeys.all, 'node', id], queryFn: () => graphAPI.node(id), ...options })
   const [asking, setAsking] = useState<Removal>()
-  const removal = useMutation({ ...options, mutationFn: (target: Removal) => target.kind === 'node' ? graphAPI.removeNode(target.id) : graphAPI.removeRelation(target.id),
+  const removal = useMutation({ ...options, mutationFn: (target: Removal) => ({ node: graphAPI.removeNode, relation: graphAPI.removeRelation, result: graphAPI.removeResult })[target.kind](target.id),
     onSuccess: (_, target) => { setAsking(undefined); if (target.kind === 'node') onGone() },
     onSettled: async () => { await client.invalidateQueries({ queryKey: graphKeys.all }) } })
   useGone(page.error, onGone)
   if (page.isPending) return loading
   if (page.isError) return <Failed error={page.error} retry={() => { void page.refetch() }} />
-  const { node, papers, cited = [], outgoing, incoming, derived } = page.data
+  const { node, papers, cited = [], outgoing, incoming, derived, records = { items: [], more: 0 }, results = [] } = page.data
+  // the backend caps a node's records at 50 (training data listed first); the rest are counted under the last section shown
+  const last: RecordHead['type'] = records.items.some(item => item.record.type === 'evaluation') ? 'evaluation' : 'training_data'
+  const recordsOf = (type: RecordHead['type']) => ({ items: records.items.filter(item => item.record.type === type), more: type === last ? records.more : 0 })
   const ask = (target: Removal) => { removal.reset(); setAsking(target) }
   const attached = new Set(papers.items.map(item => item.paper.id))
   const material: { key: string; role: string; paper: PaperInfo; attachment?: string }[] = [...papers.items.map(({ attachment, role, paper }) => ({ key: attachment, role: label(role), paper, attachment })),
@@ -129,18 +184,21 @@ function NodeView({ id, onNode, onGone, onOpen, onLog }: { id: string; onNode: P
       <span className="reader-actions"><Hidden hidden={node.hidden} />{onLog && <button type="button" className="button compact" aria-label={`Log of ${node.name}`} onClick={() => onLog({ item: node.id, name: node.name })}><History size={13} />Log</button>}
         <IconButton label={`Delete ${node.name}`} className="delete-action" onClick={() => ask({ kind: 'node', id: node.id, name: node.name })}><Trash2 size={16} /></IconButton></span></div>
     <h2>{node.name}</h2>
-    <DeleteDialog title={asking && (asking.kind === 'node' ? 'Delete this node?' : 'Delete this relation?')} pending={removal.isPending} error={removal.isError ? removal.error : null}
-      text={asking ? `"${asking.name}" will be deleted${asking.kind === 'node' ? ' with its relations and attachments' : ''}.` : ''} onCancel={() => setAsking(undefined)} onConfirm={() => { if (asking) removal.mutate(asking) }} />
+    <DeleteDialog title={asking && `Delete this ${asking.kind}?`} pending={removal.isPending} error={removal.isError ? removal.error : null}
+      text={asking ? `"${asking.name}" will be deleted${asking.kind === 'node' ? ` with its relations and attachments${node.type === 'technique' ? ', and its results' : ''}` : ''}.` : ''} onCancel={() => setAsking(undefined)} onConfirm={() => { if (asking) removal.mutate(asking) }} />
     {node.description && <p className="detail-copy">{node.description}</p>}
     <Facts rows={[['Kind', node.kind && label(node.kind)], ['Stage', node.stage && label(node.stage)], ['Condition', node.condition], ['Source', node.source && sourceText[node.source]], ['Updated', stamp(node.updated_at, node.updated_by)]]} />
     <Section title="Evidence" counted={false} list={{ items: node.evidence?.location || node.evidence?.paper ? [node.evidence] : [], more: 0 }}><Source evidence={node.evidence} onOpen={onOpen} /></Section>
     <Section title="Pages" list={{ items: node.pages ?? [], more: 0 }}><ul className="memory-graph">{node.pages?.map((location, index) => <li key={index}><Place location={location} onOpen={onOpen} /></li>)}</ul></Section>
     <Section title="Papers" list={{ items: material, more: papers.more }}><ul className="memory-graph">{material.map(item => <PaperItem key={item.key} paper={item.paper} role={item.role} attachment={item.attachment} node={node.name} onOpen={onOpen} />)}</ul></Section>
+    {(['training_data', 'evaluation'] as const).map(type => <Section key={type} title={type === 'training_data' ? 'Training data' : 'Evaluations'} list={recordsOf(type)}>
+      <ul className="memory-graph">{recordsOf(type).items.map(link => <RecordItem key={link.attachment} link={link} node={node.name} onOpen={onOpen} />)}</ul></Section>)}
+    <Section title="Results" list={{ items: results, more: 0 }}><ResultTable results={results} onNode={onNode} onOpen={onOpen} onDelete={result => ask({ kind: 'result', id: result.id, name: `${result.evaluation.name} ${result.metric}` })} /></Section>
     <Section title="Relations" list={{ items: relations, more: outgoing.more + incoming.more }}><div className="activity-frame"><table className="client-activity graph-relations" aria-label="Relations">
       <thead><tr><th scope="col"><span className="sr-only">Direction</span></th><th scope="col">Type</th><th scope="col">Node</th><th scope="col">Source</th><th scope="col">Location</th><th scope="col"><span className="sr-only">Action</span></th></tr></thead>
       <tbody>{relations.map(relation)}</tbody></table></div></Section>
     {groups.length > 0 && <div className="settings-group graph-group">{groups.map(([key, list]) => <section key={key} className="group-row" aria-label={derivedText[key] ?? label(key)}><h3>{derivedText[key] ?? label(key)}</h3>
-      <span className="graph-links">{list.items.map(item => <span key={item.id}>{isPaper(item) ? <PaperName paper={item} /> : <NodeLink node={item} onNode={onNode} />}</span>)}{list.more > 0 && <small>+{list.more} more</small>}</span></section>)}</div>}
+      <span className="graph-links">{list.items.map(item => <span key={item.id}>{isPaper(item) ? <PaperName paper={item} /> : <><NodeLink node={item} onNode={onNode} />{item.count !== undefined && <small>{item.count}</small>}</>}</span>)}{list.more > 0 && <small>+{list.more} more</small>}</span></section>)}</div>}
   </>
 }
 
@@ -151,7 +209,7 @@ export function ShowInGraph({ folder, path, onOpen, onPick }: { folder: string; 
   const [open, setOpen] = useState(false), [shut, setShut] = useState<Set<string>>(new Set()), [focus, setFocus] = useState<NodeHead>(), [log, setLog] = useState<LogTarget>()
   const uses = new Map<string, { node: NodeHead; via: string[] }>()
   for (const { uses: list } of found.data?.items ?? []) for (const use of list) {
-    const via = use.role ? label(use.role) : use.relation ? `Source of ${use.relation.source.name} ${use.relation.type.replace(/_/g, ' ')} ${use.relation.target.name}` : 'Source'
+    const via = use.role ? label(use.role) : use.record ? `Source of ${use.record.name}` : use.result ? `Source of ${use.result.evaluation.name} ${use.result.metric}` : use.relation ? `Source of ${use.relation.source.name} ${use.relation.type.replace(/_/g, ' ')} ${use.relation.target.name}` : 'Source'
     const at = uses.get(use.node.id) ?? { node: use.node, via: [] }
     if (!at.via.includes(via)) at.via.push(via)
     uses.set(use.node.id, at)
@@ -183,7 +241,8 @@ function itemText(row: LogItem, names: Record<string, string>) {
   if (!record) return ''
   const end = (value: unknown) => typeof value === 'string' ? names[value] : named(value), type = typeof record.type === 'string' ? record.type : ''
   if (row.kind === 'relation') return end(record.source) && end(record.target) ? `${end(record.source)} ${type.replace(/_/g, ' ')} ${end(record.target)}` : label(type)
-  return row.kind === 'attachment' ? label(typeof record.role === 'string' ? record.role : '') : named(record) ?? ''
+  if (row.kind === 'result') return [end(record.technique), record.metric, end(record.evaluation) && `on ${end(record.evaluation)}`].filter(Boolean).join(' ')  // P21
+  return row.kind === 'attachment' ? roleLabel(typeof record.role === 'string' ? record.role : '') : named(record) ?? ''
 }
 function changes(row: LogItem): [string, unknown][] {
   if (row.op !== 'update') return [row.op === 'create' ? ['After', row.after] : ['Before', row.before]]
@@ -192,7 +251,7 @@ function changes(row: LogItem): [string, unknown][] {
   return [['Before', Object.fromEntries(keys.map(key => [key, before[key]]))], ['After', Object.fromEntries(keys.map(key => [key, after[key]]))]]
 }
 // P20b: a paper delete also lists the items that only lost their reference to it (kind source); they are not deleted
-const cascaded = (value: unknown, lost = false): number => Array.isArray(value) ? value.filter(item => (isObject(item) && item.kind === 'source') === lost).length : 0
+const cascaded = (value: unknown, lost = false): number => Array.isArray(value) ? value.filter(item => isObject(item) && item.kind !== 'reference' && (item.kind === 'source') === lost).length : 0  // P21: a reference is only unlinked
 // Names of every node already loaded in this view, so a relation's ends can be named when the log stores only ids.
 function known(client: QueryClient) {
   const names: Record<string, string> = {}

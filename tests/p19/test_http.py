@@ -56,15 +56,15 @@ def test_graph_routes_need_the_token_and_the_tools_are_listed_and_described(sand
     with TestClient(create_app(data_dir=inside(data_dir), keyring=MemoryKeyring(), enable_new_clients=True), base_url=BASE) as active:
         token = (data_dir / 'config/token').read_text().strip()
         assert active.get(GRAPH).status_code == 401 and active.delete(f'{GRAPH}/nodes/x').status_code == 401
-        assert active.get(GRAPH, headers={'Authorization': f'Bearer {token}'}).json()['counts'] == dict.fromkeys(('direction', 'problem', 'technique', 'finding', 'paper'), 0)
+        assert active.get(GRAPH, headers={'Authorization': f'Bearer {token}'}).json()['counts'] == dict.fromkeys(('direction', 'problem', 'technique', 'finding', 'paper', 'training_data', 'evaluation', 'result'), 0)  # P21
     from p11.conftest import Agent
     with TestClient(create_app(data_dir=inside(data_dir), require_token=False, keyring=MemoryKeyring(), enable_new_clients=True), base_url=BASE) as active:
         agent = Agent(active)
         tools, instructions = agent.tools(), agent.initialized['instructions']
     assert instructions[:250] == OPENING and 'graph' in instructions.lower()
     read, write = tools['library_graph_read'], tools['library_graph_write']
-    assert {'search', 'node', 'paper', 'log', 'item', 'before', 'depth'} == set(read['inputSchema']['properties']), read  # P20b: no unsourced
-    assert write['inputSchema']['required'] == ['op'] and write['inputSchema']['properties']['op']['enum'] == ['node', 'relation', 'paper', 'attach', 'delete']
+    assert {'search', 'node', 'paper', 'record', 'log', 'item', 'before', 'depth'} == set(read['inputSchema']['properties']), read  # P20b: no unsourced  # P21
+    assert write['inputSchema']['required'] == ['op'] and write['inputSchema']['properties']['op']['enum'] == ['node', 'relation', 'paper', 'record', 'attach', 'result', 'delete']  # P21
     text = (read['description'] + ' ' + write['description']).lower()  # adapted: the write fields are spelled out in the description, not the schema
     for field in ('aliases', 'kind', 'stage', 'condition', 'pages', 'evidence', 'allow_similar', 'source', 'target', 'identifiers', 'locations', 'role'):
         assert field in text, field

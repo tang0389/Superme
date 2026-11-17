@@ -16,7 +16,7 @@ A, B, C, D = ('db89affc-2917-4c18-8f02-cc0003d36c82', 'e76a8094-88ef-4086-abbd-0
               'e18e73f9-ce13-4917-8fff-fac2ecbf30a6')  # kept, superseded by A, disabled, pinned and superseded
 PAPER, PROBLEM, LENGTH = '9a5fc0ed-83ee-4572-9c08-14497cb7dbd5', 'd778b45d-bfe9-4db0-941d-7a55f0a136f9', 'f54c62ad-fd96-4c34-931d-df2a31a00be6'
 SOLVES, REVEALS = 'fbf97fa9-f1dd-46a1-aa54-c658f768ffc3', 'b2f81951-7b9d-4952-bba4-c745a362750d'  # unsourced at schema 17
-COUNTS = {'direction': 1, 'problem': 2, 'technique': 1, 'finding': 1, 'paper': 1}
+COUNTS = {'direction': 1, 'problem': 2, 'technique': 1, 'finding': 1, 'paper': 1, 'training_data': 0, 'evaluation': 0, 'result': 0}  # P21
 
 def listed(active, **params):
     return [bare(item)['id'] for item in ok(active.get(MEMORY, params=params))['items']]
@@ -51,7 +51,7 @@ def test_a_schema_17_database_turns_superseded_into_disabled_and_keeps_its_unsou
                 assert agent.do('memory_update', id=A, version=1, outcome='No lock errors after close().')['entry']['version'] == 2
                 assert g.write('delete', kind='paper', id=PAPER)['status'] == 'deleted' and 'not found' in g.missing(node=LENGTH)
     with closing(sqlite3.connect(database)) as db:
-        assert db.execute('PRAGMA user_version').fetchone() == (18,) and db.execute('PRAGMA integrity_check').fetchone() == ('ok',)
+        assert db.execute('PRAGMA user_version').fetchone() == (19,) and db.execute('PRAGMA integrity_check').fetchone() == ('ok',)
         assert not {'superseded', 'superseded_reason', 'superseded_by'} & {row[1] for row in db.execute('PRAGMA table_info(memory_entries)')}
         assert db.execute('SELECT COUNT(*) FROM memory_entries').fetchone() == (4,)
 

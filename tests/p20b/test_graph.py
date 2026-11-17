@@ -54,7 +54,7 @@ def test_deleting_a_paper_takes_what_only_it_sourced_and_unsourced_is_gone(clien
     assert len(log) == count + 1 and (log[0]['op'], log[0]['kind'], log[0]['item']) == ('delete', 'paper', pa), log[0]
     gone = {x['id'] for x in log[0]['cascade'] if x['kind'] != 'source'}
     assert {noise, cited} <= gone and not {fi, inspired} & gone, log[0]['cascade']
-    assert g.read() == {'directions': [], 'counts': {'direction': 0, 'problem': 1, 'technique': 3, 'finding': 1, 'paper': 1}}  # P20c: and the holder
+    assert g.read() == {'directions': [], 'counts': {'direction': 0, 'problem': 1, 'technique': 3, 'finding': 1, 'paper': 1, 'training_data': 0, 'evaluation': 0, 'result': 0}}  # P20c: and the holder  # P21
     assert set(ok(client.get(GRAPH))) == {'directions', 'counts'} and client.get(f'{GRAPH}/unsourced').status_code == 404
     assert g.call('library_graph_read', {'unsourced': True})[0]
     pc, pe = g.made('paper', title='A note on early entropy'), g.made('paper', title='Early entropy, revisited')  # supervisor (review pre-pass): an Agent never deletes what it cannot see

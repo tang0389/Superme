@@ -28,10 +28,10 @@ def test_hidden_locations_are_filtered_for_agents_and_marked_for_the_ui(client, 
     g.made('attach', paper=pa_hid, node=a, role='proposes')
     g.made('attach', paper=pb_mix, node=a, role='improves')
     everything = g.everything()
-    assert g.read()['counts'] == {'direction': 1, 'problem': 2, 'technique': 3, 'finding': 1, 'paper': 3}  # P20b: plus the fixture source; P20c: and holder
+    assert g.read()['counts'] == {'direction': 1, 'problem': 2, 'technique': 3, 'finding': 1, 'paper': 3, 'training_data': 0, 'evaluation': 0, 'result': 0}  # P20b: plus the fixture source; P20c: and holder  # P21
     hide(client, folders['Wiki'], 'private')
     seen = [g.read(), g.read(search='entropy'), g.read(search='private'), g.read(search='2501.00001'), g.everything()]  # P20b: no unsourced read
-    assert seen[0]['counts'] == {'direction': 1, 'problem': 1, 'technique': 3, 'finding': 0, 'paper': 2}, seen[0]  # P20b: plus the fixture source; P20c: and holder
+    assert seen[0]['counts'] == {'direction': 1, 'problem': 1, 'technique': 3, 'finding': 0, 'paper': 2, 'training_data': 0, 'evaluation': 0, 'result': 0}, seen[0]  # P20b: plus the fixture source; P20c: and holder  # P21
     assert [x['id'] for x in items(seen[1]['nodes'])] == [p_vis] and items(seen[2]['papers']) == items(seen[3]['papers']) == []
     for key, value in (('node', p_hid), ('node', f_hid), ('paper', pa_hid)):
         assert 'not found' in g.missing(**{key: value})
@@ -47,7 +47,7 @@ def test_hidden_locations_are_filtered_for_agents_and_marked_for_the_ui(client, 
     assert {a, b, p_vis, r_vis} <= shown and not {d, p_hid, f_hid, r_hid, pa_hid, pb_mix} & shown, seen[4]
     assert 'private/' not in json.dumps(seen, ensure_ascii=False) and 'hidden' not in json.dumps(seen)
     ui = ok(client.get(GRAPH))
-    assert ui['counts'] == {'direction': 1, 'problem': 2, 'technique': 3, 'finding': 1, 'paper': 3}, ui  # P20b: plus the fixture source; P20c: and holder
+    assert ui['counts'] == {'direction': 1, 'problem': 2, 'technique': 3, 'finding': 1, 'paper': 3, 'training_data': 0, 'evaluation': 0, 'result': 0}, ui  # P20b: plus the fixture source; P20c: and holder  # P21
     assert ok(client.get(f'{GRAPH}/nodes/{p_hid}'))['node']['hidden'] is True  # P20c: no paper page; the user's node details mark the paper
     assert {x['paper']['id']: x['paper'].get('hidden', False) for x in items(ok(client.get(f'{GRAPH}/nodes/{a}'))['papers'])} == {pa_hid: True, pb_mix: False}
     assert [(x['path'], x.get('hidden', False)) for x in ok(client.get(f'{GRAPH}/nodes/{d}'))['node']['pages']] == [('rl/grpo.md', False), ('private/notes.md', True)]
@@ -71,7 +71,7 @@ def test_unreadable_locations_are_hidden_from_agents_and_listed_for_the_ui(clien
     hide(client, folders['Wiki'], 'private')
     (lib / 'Wiki/private/notes.md').unlink()  # the link now dangles
     seen = [g.read(), g.read(search='survey'), g.read(node=d), g.read(node=p), g.everything(), g.write('relation', source=a, type='solves', target=p, evidence=g.source())]  # P20b: with a source
-    assert seen[0]['counts'] == {'direction': 1, 'problem': 1, 'technique': 2, 'finding': 0, 'paper': 1} and items(seen[1]['papers']) == []  # P20b: the fixture source; P20c: holder
+    assert seen[0]['counts'] == {'direction': 1, 'problem': 1, 'technique': 2, 'finding': 0, 'paper': 1, 'training_data': 0, 'evaluation': 0, 'result': 0} and items(seen[1]['papers']) == []  # P20b: the fixture source; P20c: holder  # P21
     assert [(x['folder'], x['path']) for x in seen[2]['node']['pages']] == [('Wiki', 'rl/grpo.md')] and items(seen[3]['incoming']) == []
     shown = {x['item'] for x in seen[4]}
     assert {a, p} <= shown and not {d, r, pa, f} & shown, seen[4]

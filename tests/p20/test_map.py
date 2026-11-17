@@ -77,8 +77,8 @@ def test_belongs_to_needs_no_source_and_the_agent_tools_stay_the_same(client, fo
     assert client.get(f'{GRAPH}/unsourced').status_code == 404 and 'unsourced' not in g.read() and 'unsourced' not in ok(client.get(GRAPH))
     assert {r['id']: r['source_status'] for r in items(g.read(node=d)['incoming'])}[cited] == 'paper'
     tools = g.agent.tools()
-    assert set(tools) == BUILTIN and set(tools['library_graph_read']['inputSchema']['properties']) == {'search', 'node', 'paper', 'log', 'item', 'before', 'depth'}
-    assert tools['library_graph_write']['inputSchema']['properties']['op']['enum'] == ['node', 'relation', 'paper', 'attach', 'delete']
+    assert set(tools) == BUILTIN and set(tools['library_graph_read']['inputSchema']['properties']) == {'search', 'node', 'paper', 'record', 'log', 'item', 'before', 'depth'}  # P21
+    assert tools['library_graph_write']['inputSchema']['properties']['op']['enum'] == ['node', 'relation', 'paper', 'record', 'attach', 'result', 'delete']  # P21
     from fastapi.testclient import TestClient
     from superme.app import create_app
     from superme.core.credentials import MemoryKeyring

@@ -36,7 +36,7 @@ def build(g):
 
 def derived(g, node, **arguments):
     page = g.read(node=node, **arguments)
-    assert set(page) == {'node', 'papers', 'outgoing', 'incoming', 'derived'}, page
+    assert set(page) == {'node', 'papers', 'records', 'outgoing', 'incoming', 'derived'} | ({'results'} if page['node']['type'] == 'technique' else set()), page  # P21
     return {key: sorted(x['id'] for x in items(value)) for key, value in page['derived'].items()}
 
 def ids(n, *keys):
@@ -46,7 +46,7 @@ def test_technique_pages_derive_alternatives_foundations_followups_and_team_foll
     g = Graph(client)
     n = build(g)
     dapo, drgrpo, grpo = derived(g, n['dapo']), derived(g, n['drgrpo']), derived(g, n['grpo'])
-    assert set(dapo) == {'alternatives', 'foundations', 'followups', 'team_followups'}, dapo
+    assert set(dapo) == {'alternatives', 'foundations', 'followups', 'team_followups', 'spawned_directions'}, dapo  # P21
     assert (dapo['alternatives'], drgrpo['alternatives'], derived(g, n['clipcov'])['alternatives']) == (ids(n, 'clipcov', 'drgrpo'), ids(n, 'dapo'), ids(n, 'dapo'))
     assert dapo['foundations'] == ids(n, 'grpo', 'ppo') and drgrpo['foundations'] == ids(n, 'grpo', 'ppo')
     for depth in (3, 4):
@@ -72,7 +72,7 @@ def test_direction_problem_and_finding_pages_the_overview_tree_and_search(client
     assert derived(g, n['finding']) == {'inspires': ids(n, 'drgrpo'), 'supported_by': ids(n, 'drp'), 'refuted_by': ids(n, 'rebut')}
     tree = lambda node: [node['id'], sorted((tree(child) for child in node.get('children') or []), key=str)]  # noqa: E731
     view = g.read()
-    assert view['counts'] == {'direction': 6, 'problem': 2, 'technique': 8, 'finding': 1, 'paper': 6}, view['counts']  # P20b: plus the fixture source; P20c: and holder
+    assert view['counts'] == {'direction': 6, 'problem': 2, 'technique': 8, 'finding': 1, 'paper': 6, 'training_data': 0, 'evaluation': 0, 'result': 0}, view['counts']  # P20b: plus the fixture source; P20c: and holder  # P21
     assert sorted((tree(d) for d in view['directions']), key=str) == sorted([[n['root'], [[n['po'], []]]], [n['agents'], []]], key=str), view['directions']
     deep = [n['root'], [[n['po'], [[n['clip'], [[n['asym'], []]]]]]]]
     assert sorted((tree(d) for d in g.read(depth=4)['directions']), key=str) == sorted([deep, [n['agents'], []]], key=str)

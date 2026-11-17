@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from .conftest import Graph, items
 
-COUNTS = {'direction', 'problem', 'technique', 'finding', 'paper'}
+COUNTS = {'direction', 'problem', 'technique', 'finding', 'paper', 'training_data', 'evaluation', 'result'}  # P21
 MISSING = '00000000-0000-4000-8000-000000000000'
 
 def state(g):
