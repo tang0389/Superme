@@ -18,7 +18,7 @@ from .errors import HubError
 from .paths import RuntimePaths
 
 
-SCHEMA_VERSION = 19
+SCHEMA_VERSION = 20
 metadata = MetaData()
 resources = Table(
     "resources", metadata,
@@ -39,6 +39,13 @@ resources = Table(
     CheckConstraint("status = 'unconfigured'", name="unconfigured_status"),
     CheckConstraint("length(name) BETWEEN 1 AND 80", name="name_length"),
     CheckConstraint("length(description) <= 500", name="description_length"),
+)
+# v0.30.2 (user 2026-11-19): the order the Resources page shows a list in, for display only: every list Superme returns, Agents' included,
+# keeps the order resources were added in. A list is mcp, api, skill or tool (resource ids) or endpoints:<connection id> (endpoint names).
+ui_order = Table(
+    "ui_order", metadata,
+    Column("list", String(48), primary_key=True),
+    Column("keys", JSON, nullable=False),
 )
 
 mcp_servers = Table(
@@ -491,9 +498,15 @@ def _migration_19(connection: Connection) -> None:
         table.create(connection, checkfirst=True)
 
 
+def _migration_20(connection: Connection) -> None:
+    # v0.30.2: the order the Resources page shows its lists in.
+    ui_order.create(connection, checkfirst=False)
+
+
 MIGRATIONS = ((1, _migration_1), (2, _migration_2), (3, _migration_3), (4, _migration_4), (5, _migration_5),
               (6, _migration_6), (7, _migration_7), (8, _migration_8), (9, _migration_9), (10, _migration_10),
-              (11, _migration_11), (12, _migration_12), (13, _migration_13), (14, _migration_14), (15, _migration_15), (16, _migration_16), (17, _migration_17), (18, _migration_18), (19, _migration_19))
+              (11, _migration_11), (12, _migration_12), (13, _migration_13), (14, _migration_14), (15, _migration_15), (16, _migration_16), (17, _migration_17), (18, _migration_18), (19, _migration_19),
+              (20, _migration_20))
 
 
 class SQLiteStore:
@@ -540,7 +553,7 @@ class SQLiteStore:
                         current = version
                 # Detect a version marker without its expected table/columns.
                 connection.execute(resources.select().limit(0))
-                for table in (mcp_servers, credentials, api_connections, skills, memory_entries, clients, library_folders, tools,
+                for table in (mcp_servers, credentials, api_connections, skills, memory_entries, clients, library_folders, tools, ui_order,
                               memory_history, memory_retrieval, memory_index_state, memory_details, memory_topics,
                               memory_topic_entries, *GRAPH_TABLES):
                     connection.execute(table.select().limit(0))

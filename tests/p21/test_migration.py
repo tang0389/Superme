@@ -54,8 +54,8 @@ def test_a_schema_18_database_upgrades_to_19_and_backups_carry_records_and_resul
                 saved, response = view(), active.get('/api/v1/backup')
                 assert response.status_code == 200 and active.delete(f'{GRAPH}/nodes/{DAPO}').status_code == 204 and 'not found' in g.missing(record=mix)
     with closing(sqlite3.connect(database)) as db:
-        assert db.execute('PRAGMA user_version').fetchone() == (19,) and db.execute('PRAGMA integrity_check').fetchone() == ('ok',)
-    added = set(tables(database)) - before
+        assert db.execute('PRAGMA user_version').fetchone() == (20,) and db.execute('PRAGMA integrity_check').fetchone() == ('ok',)
+    added = set(tables(database)) - before - {'ui_order'}  # v0.30.2's display order is not part of backups
     (snapshot := tmp_path / 'snapshot.sqlite').write_bytes(zipfile.ZipFile(io.BytesIO(response.content)).read('state/superme.sqlite'))
     assert len(added) == 3 and all(tables(snapshot)[name] > 0 for name in added), (added, tables(snapshot))
     (archive := tmp_path / 'backup.zip').write_bytes(response.content)

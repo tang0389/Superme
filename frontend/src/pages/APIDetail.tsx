@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { useIsMutating, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, ChevronRight, LoaderCircle, PenLine, RefreshCw, Trash2, X } from 'lucide-react'
 import { EmptyState, Modal, ResourceIcon, siteIcon } from '../components'
@@ -6,7 +6,8 @@ import { APIError, authLabel, connectionKeys, connectionStatus, connectionsAPI, 
 import { displayError } from '../api/mcp'
 import { APIForm } from './APIForms'
 
-export function APIRow({ connection, onOpen, onOpenEndpoint, stale }: { connection: APIConnection; onOpen: () => void; onOpenEndpoint?: (name: string) => void; stale: boolean }) {
+// v0.30.2: endpointList lays out the folded endpoint rows (the Resources page shows them in the user's display order).
+export function APIRow({ connection, onOpen, onOpenEndpoint, endpointList, stale }: { connection: APIConnection; onOpen: () => void; onOpenEndpoint?: (name: string) => void; endpointList?: (rows: { key: string; node: React.ReactNode }[]) => React.ReactNode; stale: boolean }) {
   const toggle = useConnectionMutation(connection.id, (enabled: boolean) => connectionsAPI.enabled(connection.id, connection.version, enabled))
   const client = useQueryClient()
   const [refreshError, setRefreshError] = useState('')
@@ -35,7 +36,7 @@ export function APIRow({ connection, onOpen, onOpenEndpoint, stale }: { connecti
     {grouped ? <div className="resource-name resource-split"><button type="button" className="resource-open" aria-label={connection.name} onClick={onOpen}><span>{connection.name}</span></button><button type="button" className="resource-count" aria-expanded={open} aria-controls={panel} onClick={() => setOpen(!open)}><small>{connectionStatus(connection)} · {exposed} of {connection.endpoints.length} endpoints enabled</small></button></div>
       : <button type="button" className="resource-name" aria-label={connection.name} onClick={onOpen}><span>{connection.name}</span><small>{connectionStatus(connection)}</small></button>}
     <button type="button" role="switch" aria-checked={connection.enabled} aria-label={`Enable ${connection.name}`} aria-describedby={reason ? `api-enable-${connection.id}` : undefined} title={reason || undefined} disabled={!!reason || toggle.isPending || stale || uncertain} className={`switch ${connection.enabled ? 'checked' : ''}`} onClick={() => toggle.mutate(!connection.enabled)}><span /></button></div>
-    {grouped && open && <div className="endpoint-rows" id={panel}>{connection.endpoints.map(endpoint => <div className="endpoint-row" key={endpoint.name}><button type="button" className="endpoint-open" onClick={() => (onOpenEndpoint ? onOpenEndpoint(endpoint.name) : onOpen())}><strong>{endpoint.name}</strong><small>{endpoint.capability ?? `${endpoint.method} ${endpoint.path}`}</small></button><button type="button" role="switch" aria-checked={endpoint.enabled} aria-label={`Expose ${endpoint.name} to Agents`} disabled={exposure.isPending || stale} className={`switch ${endpoint.enabled ? 'checked' : ''}`} onClick={() => exposure.mutate(endpoint.name)}><span /></button></div>)}</div>}
+    {grouped && open && <div className="endpoint-rows" id={panel}>{(endpointList ?? (rows => rows.map(row => <Fragment key={row.key}>{row.node}</Fragment>)))(connection.endpoints.map(endpoint => ({ key: endpoint.name, node: <div className="endpoint-row"><button type="button" className="endpoint-open" onClick={() => (onOpenEndpoint ? onOpenEndpoint(endpoint.name) : onOpen())}><strong>{endpoint.name}</strong><small>{endpoint.capability ?? `${endpoint.method} ${endpoint.path}`}</small></button><button type="button" role="switch" aria-checked={endpoint.enabled} aria-label={`Expose ${endpoint.name} to Agents`} disabled={exposure.isPending || stale} className={`switch ${endpoint.enabled ? 'checked' : ''}`} onClick={() => exposure.mutate(endpoint.name)}><span /></button></div> })))}</div>}
     {reason && <p id={`api-enable-${connection.id}`} className="row-help">{reason}</p>}{toggle.isPending && <p className="row-help" role="status">Saving switch…</p>}{toggle.isError && <div className="row-error"><p role="alert">{displayError(toggle.error)}</p>{uncertain && <button type="button" className="text-button" onClick={() => { void refresh() }}>Refresh connection state</button>}</div>}{refreshError && <p className="row-error" role="alert">{refreshError}</p>}</div>
 }
 

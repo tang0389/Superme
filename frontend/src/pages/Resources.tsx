@@ -1,10 +1,11 @@
-import { useEffect, useId, useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useEffect, useId, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, Download, Layers3, LoaderCircle, Plus, RefreshCw, Search, Server, Sparkles, Wrench, type LucideIcon } from 'lucide-react'
 import { EmptyState, Modal, ResourceIcon, SearchField } from '../components'
 import { resourceKinds, type ResourceKind } from '../data'
 import { displayError, useMCPServers, type MCPServer } from '../api/mcp'
 import { useConnections, type APIConnection } from '../api/api'
+import { authHeaders } from '../api/token'
 import { skillKeys, skillsAPI, useSkills, type Skill } from '../api/skills'
 import MCPDetail, { MCPRow } from './MCPDetail'
 import { MCPForm, MCPImportForm } from './MCPForms'
@@ -36,6 +37,100 @@ function SkillCollection({ name, icon, forced, count, control, children }: { nam
     {shown && <div className="skill-collection-rows" id={panel}>{children}</div>}</div>
 }
 
+// v0.30.2 (user 2026-11-19): the order the page shows each list in is a display preference kept by Superme; every list Superme returns,
+// the one Agents see included, keeps the order resources were added in. A list is mcp, api, skill, tool or endpoints:<connection id>.
+type Lists = Record<string, string[]>
+const orderKey = ['resource-order'] as const
+async function orderRequest(body?: { name: string; keys: string[] }): Promise<Lists> {
+  const response = await fetch('/backend/api/v1/resource-order', { method: body ? 'PUT' : 'GET', body: body && JSON.stringify(body), headers: body ? { ...authHeaders(), 'Content-Type': 'application/json' } : authHeaders(), credentials: 'omit', cache: 'no-store' })
+  if (!response.ok) throw new Error()
+  if (body) return {}
+  const lists: unknown = ((await response.json()) as { lists?: unknown } | null)?.lists
+  if (!lists || typeof lists !== 'object') throw new Error()
+  return Object.fromEntries(Object.entries(lists).filter(([, keys]) => Array.isArray(keys) && keys.every(key => typeof key === 'string')))
+}
+/** Rows in the saved order; rows never moved follow in the order Superme lists them. */
+function arrange<T>(items: T[], key: (item: T) => string, saved: string[] | undefined): T[] {
+  if (!saved?.length) return items
+  const rank = new Map(saved.map((item, index) => [item, index]))
+  return items.map((item, index) => ({ item, index, rank: rank.get(key(item)) ?? Infinity }))
+    .sort((a, b) => (a.rank - b.rank) || (a.index - b.index)).map(entry => entry.item)
+}
+
+const HOLD_MS = 500, SLOP = 6
+const claimed = new WeakSet<Event>()  // the innermost list under the pointer owns a press
+type Sortable = { key: string; node: React.ReactNode }
+
+// v0.30.2 (user 2026-11-19): hold a row for half a second, then drag it among the rows of its own list: a skill collection's
+// skills and an API connection's endpoints are lists of their own, and the collection or connection moves as one row. A click, and
+// a press that moves at once, behave as before. The four groups themselves do not move.
+function Reorderable({ items, enabled, onMove }: { items: Sortable[]; enabled: boolean; onMove: (keys: string[]) => void }) {
+  const list = useId()
+  // While dragging, and after a drop until the list itself changes, the rows follow the local order (no flash of the old one).
+  const [order, setOrder] = useState<{ keys: string[]; from: string } | null>(null)
+  const [lifted, setLifted] = useState<string | null>(null)
+  const end = useRef<(() => void) | null>(null)
+  useEffect(() => () => end.current?.(), [])
+  const nodes = new Map(items.map(item => [item.key, item.node]))
+  const now = items.map(item => item.key).join()
+  useEffect(() => { if (order && lifted === null && now !== order.from) setOrder(null) })
+  const keys = order && order.keys.length === items.length && order.keys.every(key => nodes.has(key)) ? order.keys : items.map(item => item.key)
+  function down(event: React.PointerEvent, key: string) {
+    if (claimed.has(event.nativeEvent)) return
+    claimed.add(event.nativeEvent)
+    if (!enabled || event.button !== 0 || end.current) return
+    const start = { x: event.clientX, y: event.clientY }, original = items.map(item => item.key)
+    let current = original, armed = false, last: string | null = null
+    const swallow = (other: Event) => { other.preventDefault(); other.stopPropagation() }
+    const timer = window.setTimeout(() => {
+      armed = true
+      window.getSelection()?.removeAllRanges()
+      document.body.classList.add('reordering')
+      document.addEventListener('selectstart', swallow, true)
+      document.addEventListener('dragstart', swallow, true)
+      setOrder({ keys: original, from: original.join() }); setLifted(key)
+    }, HOLD_MS)
+    const move = (other: PointerEvent) => {
+      if (!armed) { if (Math.hypot(other.clientX - start.x, other.clientY - start.y) > SLOP) finish(false); return }
+      const at = document.elementFromPoint?.(other.clientX, other.clientY) ?? other.target
+      let row = at instanceof Element ? at.closest('[data-sort-key]') : null
+      while (row && row.getAttribute('data-sort-list') !== list) row = row.parentElement?.closest('[data-sort-key]') ?? null
+      const over = row?.getAttribute('data-sort-key') ?? null
+      if (!over || over === last) return
+      last = over
+      if (over === key) return
+      const next = current.filter(item => item !== key)
+      next.splice(current.indexOf(over), 0, key)
+      current = next; setOrder({ keys: next, from: original.join() })
+    }
+    const up = () => finish(true), cancel = () => finish(false)
+    const escape = (other: KeyboardEvent) => {  // Esc puts the row back; the release that follows still opens nothing
+      if (!armed || other.key !== 'Escape') return
+      swallow(other)
+      window.removeEventListener('pointermove', move)
+      current = original; setOrder(null); setLifted(null)
+    }
+    function finish(drop: boolean) {
+      window.clearTimeout(timer)
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', cancel)
+      window.removeEventListener('keydown', escape, true); window.removeEventListener('blur', cancel)
+      document.removeEventListener('selectstart', swallow, true); document.removeEventListener('dragstart', swallow, true)
+      document.body.classList.remove('reordering')
+      end.current = null
+      if (!armed) return
+      window.addEventListener('click', swallow, { capture: true, once: true })  // the release opens nothing and flips no switch
+      window.setTimeout(() => window.removeEventListener('click', swallow, true), 0)
+      setLifted(null)
+      if (drop && current.join() !== original.join()) onMove(current)
+      else setOrder(null)
+    }
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', cancel)
+    window.addEventListener('keydown', escape, true); window.addEventListener('blur', cancel)
+    end.current = () => finish(false)
+  }
+  return <>{keys.map(key => <div key={key} className={key === lifted ? 'sort-row lifted' : 'sort-row'} data-sort-key={key} data-sort-list={list} onPointerDown={event => down(event, key)}>{nodes.get(key)}</div>)}</>
+}
+
 export default function ResourcesPage() {
   const servers = useMCPServers()
   const connections = useConnections()
@@ -63,10 +158,12 @@ export default function ResourcesPage() {
   function openSkill(skill: Skill) { setNotice(''); setSelectedSkill({ id: skill.id, name: skill.name }) }
   function openTool(tool: Tool) { setNotice(''); setSelectedTool({ id: tool.id, name: tool.name }) }
   const matches = (name: string) => name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
-  const filteredMCP = (servers.data ?? []).filter(server => matches(server.name))
-  const filteredAPI = (connections.data ?? []).filter(connection => matches(connection.name))
-  const filteredSkills = (skills.data ?? []).filter(skill => matches(skill.name))
-  const filteredTools = (tools.data ?? []).filter(tool => matches(tool.name))
+  const order = useQuery({ queryKey: orderKey, queryFn: () => orderRequest(), networkMode: 'always', retry: false, refetchOnMount: 'always' })
+  const saved = order.data ?? {}
+  const filteredMCP = arrange(servers.data ?? [], server => server.id, saved.mcp).filter(server => matches(server.name))
+  const filteredAPI = arrange(connections.data ?? [], connection => connection.id, saved.api).filter(connection => matches(connection.name))
+  const filteredSkills = arrange(skills.data ?? [], skill => skill.id, saved.skill).filter(skill => matches(skill.name))
+  const filteredTools = arrange(tools.data ?? [], tool => tool.id, saved.tool).filter(tool => matches(tool.name))
   const live = { MCP: { query: servers, count: filteredMCP.length }, API: { query: connections, count: filteredAPI.length }, Skills: { query: skills, count: filteredSkills.length }, Tools: { query: tools, count: filteredTools.length } }
   function added(name: string, hint: string) { setAdding(null); setSearch(''); setKind('All'); setNotice(`"${name}" saved. ${hint}`) }
   // P9: skills from one batch import (a folder or owner/repo) fold into one row; searching opens the groups.
@@ -81,20 +178,35 @@ export default function ResourcesPage() {
     if (failed) setNotice(`${failed} skill${failed === 1 ? '' : 's'} in ${name} could not be switched. Refresh and retry.`)
     setSwitchingGroup(null)
   }
-  function skillRows() {
+  // v0.30.2: a list is ordered only while it shows every row and it and its saved order are current.
+  const sortable = (type: ResourceKind) => !search.trim() && live[type].query.isSuccess && !live[type].query.isFetching && order.isSuccess && !order.isFetching
+  async function reorder(name: string, keys: string[]) {
+    setNotice('')
+    client.setQueryData<Lists>(orderKey, old => ({ ...old, [name]: keys }))
+    try { await orderRequest({ name, keys }) } catch {
+      setNotice('The new order could not be saved. Refresh and try again.')
+      await client.invalidateQueries({ queryKey: orderKey })
+    }
+  }
+  function skillRows(): { items: Sortable[]; save: (keys: string[]) => void } {
     const row = (skill: Skill) => <SkillRow key={skill.id} skill={skill} stale={skills.isError || skills.isFetching} onOpen={() => openSkill(skill)} />
     const groups = new Map<string, Skill[]>()
     for (const skill of filteredSkills) { const key = skill.collection ? `group:${skill.collection}` : `one:${skill.id}`; groups.set(key, [...(groups.get(key) ?? []), skill]) }
-    return [...groups].map(([key, group]) => key.startsWith('one:') ? row(group[0]) : <SkillCollection key={key} name={group[0].collection!} icon={group[0].icon} forced={!!search.trim()}
+    const save = (keys: string[], members: Map<string, Skill[]> = groups) => void reorder('skill', keys.flatMap(key => members.get(key)!.map(skill => skill.id)))
+    const within = (key: string, ids: string[]) => save([...groups.keys()], new Map([...groups, [key, ids.map(id => groups.get(key)!.find(skill => skill.id === id)!)]]))
+    return { save, items: [...groups].map(([key, group]) => ({ key, node: key.startsWith('one:') ? row(group[0]) : <SkillCollection key={key} name={group[0].collection!} icon={group[0].icon} forced={!!search.trim()}
       count={<small>{group.filter(skill => skill.enabled).length} of {group.length} enabled</small>} control={(() => { const all = group.every(skill => skill.enabled), some = group.some(skill => skill.enabled)
-        return <button type="button" role="switch" aria-checked={all ? true : some ? 'mixed' : false} aria-label={`Enable all skills in ${group[0].collection}`} title={all ? 'Turn all off' : 'Turn all on'} disabled={switchingGroup !== null || skills.isFetching} className={`switch ${all ? 'checked' : some ? 'mixed' : ''}`} onClick={event => { event.preventDefault(); event.stopPropagation(); void switchGroup(group[0].collection!, group, !all) }}><span /></button> })()}>{group.map(row)}</SkillCollection>)
+        return <button type="button" role="switch" aria-checked={all ? true : some ? 'mixed' : false} aria-label={`Enable all skills in ${group[0].collection}`} title={all ? 'Turn all off' : 'Turn all on'} disabled={switchingGroup !== null || skills.isFetching} className={`switch ${all ? 'checked' : some ? 'mixed' : ''}`} onClick={event => { event.preventDefault(); event.stopPropagation(); void switchGroup(group[0].collection!, group, !all) }}><span /></button> })()}><Reorderable items={group.map(skill => ({ key: skill.id, node: row(skill) }))} enabled={sortable('Skills')} onMove={ids => within(key, ids)} /></SkillCollection> })) }
   }
   function liveList(type: ResourceKind) {
     const query = live[type].query
-    const rows = type === 'MCP' ? filteredMCP.map(server => <MCPRow key={server.id} server={server} stale={servers.isError || servers.isFetching} onOpen={() => openMCP(server)} />) : type === 'API' ? filteredAPI.map(connection => <APIRow key={connection.id} connection={connection} stale={connections.isError || connections.isFetching} onOpen={() => openAPI(connection)} onOpenEndpoint={name => { setNotice(''); setEditingEndpoint({ connection, endpoint: name }) }} />) : type === 'Tools' ? filteredTools.map(tool => <ToolRow key={tool.id} tool={tool} stale={tools.isError || tools.isFetching} onOpen={() => openTool(tool)} />) : skillRows()
+    const skillList = type === 'Skills' ? skillRows() : null
+    const rows: Sortable[] = type === 'MCP' ? filteredMCP.map(server => ({ key: server.id, node: <MCPRow server={server} stale={servers.isError || servers.isFetching} onOpen={() => openMCP(server)} /> })) : type === 'API' ? filteredAPI.map(connection => ({ key: connection.id, node: <APIRow connection={connection} stale={connections.isError || connections.isFetching} onOpen={() => openAPI(connection)} onOpenEndpoint={name => { setNotice(''); setEditingEndpoint({ connection, endpoint: name }) }}
+      endpointList={rows => <Reorderable items={arrange(rows, row => row.key, saved[`endpoints:${connection.id}`])} enabled={sortable('API')} onMove={keys => void reorder(`endpoints:${connection.id}`, keys)} />} /> })) : type === 'Tools' ? filteredTools.map(tool => ({ key: tool.id, node: <ToolRow tool={tool} stale={tools.isError || tools.isFetching} onOpen={() => openTool(tool)} /> })) : skillList!.items
+    const move = (keys: string[]) => type === 'Skills' ? skillList!.save(keys) : void reorder(type === 'MCP' ? 'mcp' : type === 'API' ? 'api' : 'tool', keys)
     return <div className="resource-list">{query.isPending ? <div className="mcp-loading" role="status"><LoaderCircle size={17} className="spin" />Loading {liveLabel[type]}…</div> : <>
       {query.isError && <div className="mcp-load-error"><p role="alert">{displayError(query.error)}</p>{query.data && <p className="field-help">Showing the last loaded data. Refresh before making changes.</p>}<button type="button" className="button compact" disabled={query.isFetching} onClick={() => { void query.refetch() }}><RefreshCw size={13} className={query.isFetching ? 'spin' : ''} />Retry</button></div>}
-      {rows}
+      <Reorderable items={rows} enabled={sortable(type)} onMove={move} />
       {!query.isError && !rows.length && <div className="mcp-empty"><EmptyState icon={search.trim() ? Search : groupIcons[type]} title={search.trim() ? `No ${liveLabel[type]} found` : `No ${liveLabel[type]} yet`} detail={search.trim() ? 'Try another name or clear the search.' : emptyHint[type]} />{!search.trim() && <button type="button" className="text-button" aria-label={`Add the first ${addLabel[type]}`} onClick={() => beginAdding(type)}>Add {addLabel[type]}</button>}</div>}
     </>}</div>
   }

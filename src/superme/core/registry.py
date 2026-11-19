@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from sqlalchemy import delete, select, update
 
 from .errors import HubError, validation_error
-from .store import SQLiteStore, api_connections, mcp_servers, resources, skills, tools
+from .store import SQLiteStore, api_connections, mcp_servers, resources, skills, tools, ui_order
 
 
 class ResourceCreate(BaseModel):
@@ -109,6 +109,29 @@ class ResourceRegistry:
         with self.store.transaction() as connection:
             rows = connection.execute(select(resources).order_by(resources.c.created_at, resources.c.id))
             return [self._project(connection, row) for row in rows.mappings()]
+
+    def display_order(self) -> dict:
+        """v0.30.2 (user 2026-11-19): the order the Resources page shows each list in. Display only: no list Superme returns follows it."""
+        with self.store.transaction() as connection:
+            return {row.list: row.keys for row in connection.execute(select(ui_order))}
+
+    def set_display_order(self, name: str, keys: list[str]) -> None:
+        """Every row of the list (resource ids of a type, or a connection's endpoint names), each once; a list that changed meanwhile
+        is refused. Nothing else changes, versions included; the endpoint orders of deleted connections go with any write."""
+        with self.store.transaction(write=True) as connection:
+            if name.startswith("endpoints:"):
+                row = connection.execute(select(api_connections.c.endpoints).where(api_connections.c.resource_id == name[10:])).first()
+                if row is None:
+                    raise HubError("not_found", "Resource was not found.", 404)
+                current = [endpoint["name"] for endpoint in row[0]]
+            else:
+                current = connection.execute(select(resources.c.id).where(resources.c.type == name)).scalars().all()
+            if len(keys) != len(current) or set(keys) != set(current):
+                raise HubError("order_conflict", "The list has changed. Refresh it and try again.", 409)
+            connection.execute(delete(ui_order).where(ui_order.c.list == name))
+            connection.execute(ui_order.insert().values(list=name, keys=keys))
+            kept = {f"endpoints:{key}" for key in connection.execute(select(api_connections.c.resource_id)).scalars()}
+            connection.execute(delete(ui_order).where(ui_order.c.list.like("endpoints:%"), ui_order.c.list.not_in(kept)))
 
     def get(self, resource_id: str) -> dict:
         resource_id = _id(resource_id)

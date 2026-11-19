@@ -91,6 +91,7 @@ export function mockHealth(body: unknown = { status: 'ok', instance_id: 'p1a-tes
       apiRequests.push([input, init])
       return Promise.resolve(healthResponse(url.pathname.endsWith('/onboarding') ? onboarding() : { items: [] }))
     }
+    if (url.pathname === '/backend/api/v1/resource-order') return Promise.resolve(healthResponse({ lists: {} }))  // v0.30.2: the Resources display order
     return fetchMock(input, init)
   })
   return Object.assign(fetchMock, { mcpRequests, apiRequests })

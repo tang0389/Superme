@@ -16,7 +16,7 @@ from superme.core.errors import HubError
 
 from .models import (APICreate, APIPatch, APITest, CredentialCreate, CredentialPatch, MCPCreate, MCPEnabled,
                      ClientEnabled, LibraryFolderCreate, LibraryFolderPatch, LibraryHidden, MCPImport, MCPPatch, MCPTools, MCPVersion, MemoryCreate, MemoryPatch, ExplainRequest, RankingConfig, SemanticConfig, TopicCreate, TopicPatch,
-                     QueryVersion, ResourceCreate, ResourcePatch, SkillCreate, ToolCreate, ToolFile)
+                     QueryVersion, ResourceCreate, DisplayOrder, ResourcePatch, SkillCreate, ToolCreate, ToolFile)
 
 
 router = APIRouter()
@@ -64,6 +64,17 @@ async def settings(request: Request):
 async def list_resources(request: Request):
     runtime = ready_runtime(request)
     return {"items": await run_in_threadpool(runtime.registry.list)}
+
+
+@router.get("/api/v1/resource-order")
+async def display_order(request: Request):
+    return {"lists": await run_in_threadpool(ready_runtime(request).registry.display_order)}
+
+
+@router.put("/api/v1/resource-order", status_code=204)
+async def set_display_order(request: Request, payload: DisplayOrder):
+    await run_in_threadpool(ready_runtime(request).registry.set_display_order, payload.name, payload.keys)
+    return Response(status_code=204)
 
 
 @router.post("/api/v1/resources", status_code=201)

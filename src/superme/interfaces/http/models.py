@@ -51,6 +51,14 @@ class ResourceChanges(TypedDict, total=False):
     credential_ref: CredentialReference | None
 
 
+class DisplayOrder(BaseModel):
+    """v0.30.2: the order the Resources page shows one list in (resource ids of a type, or a connection's endpoint names)."""
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    name: Annotated[str, StringConstraints(pattern=r"^(mcp|api|skill|tool|endpoints:[0-9a-f-]{36})$")]
+    keys: list[Annotated[str, StringConstraints(min_length=1, max_length=200)]] = Field(max_length=2000)
+
+
 class ResourcePatch(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
