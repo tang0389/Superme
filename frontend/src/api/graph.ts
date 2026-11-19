@@ -21,7 +21,7 @@ export interface Overview { directions: Direction[]; counts: Record<NodeType | '
 export interface RecordHead { id: string; type: 'training_data' | 'evaluation'; kind: string; name: string; aliases: string[]; hidden?: boolean }
 export interface RecordLink { attachment: string; role: string; record: RecordHead; evidence: Evidence | null; source_status: SourceStatus; hidden?: boolean }
 export interface Result extends Stamps { id: string; technique: NodeHead; evaluation: RecordHead; metric: string; value: number; unit: string | null; lower_is_better: boolean; setting: Record<string, string | number>; evidence: Evidence | null; source_status: SourceStatus; hidden?: boolean }
-export interface Comparison { metric: string; lower_is_better: boolean; results: Result[]; more: number }
+export interface Comparison { metric: string; unit?: string | null; lower_is_better: boolean; results: Result[]; more: number }
 export interface RecordPage { record: RecordHead & { description: string; derived_from?: RecordHead[]; overlaps?: RecordHead[]; adopts?: RecordHead[] }; upstream?: RecordHead[]; downstream?: RecordHead[]; adopted_by?: RecordHead[]; overlapped_by?: RecordHead[]; comparison?: Comparison[] }
 export interface SearchResult { nodes: NodeHead[]; papers: PaperHead[] }
 // P20c (user 2026-11-16): a paper is material of nodes, shown only in their details, attached (with a role) or cited as a source.
@@ -100,7 +100,7 @@ export const graphAPI = {
   overview: (depth = 4) => call(query({ depth }), as<Overview>(isOverview)),
   search: (q: string) => call(`/search${query({ q })}`, as<SearchResult>(isSearch)),
   node: (id: string) => call(`/nodes/${at(id)}`, as<NodePage>(isNodePage)),
-  map: (node?: string) => call(`/map${query({ node })}`, as<GraphMap>(isMap)),
+  map: (node: string) => call(`/map${query({ node })}`, as<GraphMap>(isMap)),
   nodes: (type?: NodeType) => call(`/nodes${query({ type })}`, as<Listing>(isListing)),
   log: (options: { before?: number; item?: string }) => call(`/log${query(options)}`, as<LogPage>(isLog)),
   removeNode: (id: string) => call<void>(`/nodes/${at(id)}`, null, 'DELETE'),

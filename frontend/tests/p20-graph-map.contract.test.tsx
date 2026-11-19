@@ -6,7 +6,7 @@ import { accessibleName, onboarding } from './contract-helpers'
 import { reply } from './p2a-mcp-fixture'
 import { folderDto, libraryRoot } from './p6-library-fixture'
 
-// P20 contract §3 over a strict fetch fixture (protocol simulation in jsdom): the whole map with nothing selected, the two layers around
+// P20 contract §3 over a strict fetch fixture (protocol simulation in jsdom): nothing with nothing selected (v0.30.1), the two layers around
 // a selected node, focusable "type name" node buttons that select on click or Enter, the legend, "+N more", hidden marks, and
 // the same positions for the same data. Adapted after reading the implementation: map names, hover texts, aria-pressed, transforms.
 // P20c (user 2026-11-16): the right side is always the map (no Map / Details switch, no paper page); a Details button opens the node's details.
@@ -45,7 +45,7 @@ function mockGraph() {
     const ids = new Set(around[query.node ?? ''])
     if (method === 'GET' && path === `${graph}/nodes`) return reply(Object.fromEntries((query.type ? [query.type] : ['direction', 'problem', 'technique', 'finding']).map(kind => [kind, list(Object.values(N).filter(n => n.type === kind).sort((a, b) => a.name.localeCompare(b.name))
       .map(n => ({ ...n, parents: R.filter(r => r.source === n.id && ['belongs_to', 'based_on'].includes(r.type) && N[r.target].type === kind).map(r => r.target) })))])))  // P20: lists by type with same-type parents
-    if (method === 'GET' && path === `${graph}/map`) return reply({ nodes: [...ids].map(key => N[key]), relations: R.filter(r => ids.has(r.source) && ids.has(r.target)), more: query.node ? 0 : 7 })
+    if (method === 'GET' && path === `${graph}/map`) return reply({ nodes: [...ids].map(key => N[key]), relations: R.filter(r => ids.has(r.source) && ids.has(r.target)), more: query.node === 'n-po' ? 7 : 0 })
     if (method === 'GET' && path === `${graph}/nodes/${id}` && N[id]) return reply({ node: { description: null, kind: null, stage: null, condition: null, pages: [], evidence: null, ...stamps, ...N[id] },
       papers: list([]), cited: [], outgoing: list([]), incoming: list([]), derived: Object.fromEntries(derived[N[id].type].map(key => [key, list([])])) })
     state.violations.push(`${method} ${path}`)
@@ -57,7 +57,7 @@ beforeEach(() => { window.history.replaceState({}, '', '/library'); mockGraph() 
 afterEach(() => expect(state.violations, 'The UI must only send P19 and P20 contract requests').toEqual([]))
 const page = () => within(screen.getByRole('article', { name: 'Graph page' }))
 const side = () => within(screen.getByRole('complementary', { name: 'Graph browser' }))
-const svg = () => screen.getByRole('group', { name: /^Graph map$|^Map around / })  // adapted: a centred map is named after its centre
+const svg = () => screen.getByRole('group', { name: /^Map around / })  // adapted: a centred map is named after its centre
 const map = () => within(svg())
 const tips = (el: Element) => [...el.querySelectorAll('title')].map(title => title.textContent ?? '')  // SVG hover texts
 const dot = (type: string, name: string) => map().getByRole('button', { name: new RegExp(`^${type}\\W*${name}$`, 'i') })
@@ -72,22 +72,29 @@ async function openGraph(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('P20 Library graph map (contract §3)', () => {
-  it('draws the whole map when nothing is selected: typed node buttons, hidden marks, the legend, "+N more" and the same positions twice', async () => {
+  it('draws nothing until a node is selected, then typed node buttons, hidden marks, the legend, "+N more" and the same positions twice', async () => {  // v0.30.1 (user 2026-11-18)
     const user = userEvent.setup()
+    const choose = async () => {
+      await user.click(await side().findByRole('button', { name: /^Directions/ }))
+      await user.click(side().getByRole('button', { name: 'Expand Reinforcement learning for LLMs' }))
+      await user.click(side().getByRole('button', { name: /^Policy optimization/ }))
+      await waitFor(() => expect(dots()).toHaveLength(7))
+    }
     const view = await openGraph(user)
-    await waitFor(() => expect(dots()).toHaveLength(8))
-    expect(maps().length > 0 && maps().every(query => !('node' in query))).toBe(true)
-    expect(screen.queryByRole('heading', { name: 'Select a node' })).toBeNull()
+    expect(await side().findByRole('button', { name: /^Directions/ })).toBeVisible()
+    expect([screen.queryByRole('group', { name: /^Map around / }), control('Details'), maps()]).toEqual([null, [], []])
+    await choose()
+    expect(maps().every(query => query.node === 'n-po')).toBe(true)
     expect(screen.getByText('+7 more')).toBeVisible()
     // adapted: the dash lives in styles.css, which jsdom does not apply (user terminal); the hover text carries the hidden mark here
     expect(['Entropy drops early', 'Entropy collapse'].map(name => tips(dot('problem', name)).some(tip => /hidden/i.test(tip)))).toEqual([true, false])
     expect(tips(svg()).filter(tip => /\bbased on\b/i.test(tip))).toHaveLength(1)  // a line's hover names its relation type
     for (const type of ['Direction', 'Problem', 'Technique', 'Finding']) expect(page().getByText(type)).toBeVisible()
     const first = spots()
-    expect([new Set(Object.values(first)).size, Object.values(first).every(s => /\d/.test(s) && !/NaN|Infinity/.test(s))]).toEqual([8, true])
+    expect([new Set(Object.values(first)).size, Object.values(first).every(s => /\d/.test(s) && !/NaN|Infinity/.test(s))]).toEqual([7, true])
     view.unmount()
     await openGraph(user)
-    await waitFor(() => expect(dots()).toHaveLength(8))
+    await choose()
     expect(spots()).toEqual(first)
   })
 
@@ -140,17 +147,21 @@ describe('P20 Library graph map (contract §3)', () => {
   it('selects a node by click or by Enter on its focused button: the tree follows and the map recentres on it', async () => {
     const user = userEvent.setup()
     await openGraph(user)
-    await user.click(await waitFor(() => dot('direction', 'Reinforcement learning for LLMs')))
+    await user.click(await side().findByRole('button', { name: /^Directions/ }))
+    await user.click(side().getByRole('button', { name: /^Reinforcement learning for LLMs/ }))
     await waitFor(() => expect(maps().at(-1)?.node).toBe('n-root'))
     await waitFor(() => expect(dots()).toHaveLength(5))
-    expect(side().getByRole('button', { name: /^Reinforcement learning for LLMs/ })).toHaveAttribute('aria-pressed', 'true')  // adapted: the tree marks the selection so
     const po = dot('direction', 'Policy optimization')
     act(() => po.focus())
     expect(po).toHaveFocus()
     await user.keyboard('{Enter}')
     await waitFor(() => expect(maps().at(-1)?.node).toBe('n-po'))
     expect(await waitFor(() => dot('problem', 'Entropy drops early'))).toBeVisible()
-    expect(maps().filter(query => query.node).map(query => query.depth ?? '2')).toEqual(['2', '2'])
+    expect(side().getByRole('button', { name: /^Policy optimization/ })).toHaveAttribute('aria-pressed', 'true')  // adapted: the tree marks the selection so
+    await user.click(dot('direction', 'Reinforcement learning for LLMs'))
+    await waitFor(() => expect(maps().at(-1)?.node).toBe('n-root'))
+    expect(side().getByRole('button', { name: /^Reinforcement learning for LLMs/ })).toHaveAttribute('aria-pressed', 'true')
+    expect(maps().filter(query => query.node).map(query => query.depth ?? '2')).toEqual(['2', '2', '2'])
     await user.click(side().getByRole('button', { name: /^Agentic RL/ }))  // user 2026-11-15 (supervisor): a sidebar selection recentres the map
     await waitFor(() => expect(maps().at(-1)?.node).toBe('n-agents'))
     expect(svg()).toHaveAccessibleName('Map around Agentic RL')

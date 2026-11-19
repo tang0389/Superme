@@ -41,6 +41,7 @@ export function mockLibrary(initial: { folders?: Folder[] } = {}) {
     const method = (init?.method ?? 'GET').toUpperCase()
     const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : null
     const path = url.pathname, query = Object.fromEntries(url.searchParams)
+    if (path === '/backend/api/v1/icons') return new Response(null, { status: 404 })  // v0.30.1: resource icons come from the image cache
     state.calls.push({ method, path, query, body })
     if (path === '/backend/health' && method === 'GET') return reply({ status: 'ok', instance_id: 'p6-independent-ui' })
     if (method === 'GET' && ['/backend/api/v1/tools', '/backend/api/v1/mcp/servers', '/backend/api/v1/api/connections', '/backend/api/v1/credentials', '/backend/api/v1/skills', '/backend/api/v1/clients', '/backend/api/v1/memory/entries'].includes(path)) return reply({ items: [] })

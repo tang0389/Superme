@@ -1,7 +1,8 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import * as Tooltip from '@radix-ui/react-tooltip'
 import { Search, X, Inbox, type LucideIcon } from 'lucide-react'
-import { useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { storageAPI } from './api/storage'
 
 // P9: a resource's logo when one was found (its own MCP icon or its publisher's), else a letter tile coloured from the name.
 const hue = (name: string) => [...name].reduce((sum, char) => (sum * 31 + char.codePointAt(0)!) % 360, 7)
@@ -14,9 +15,26 @@ export function siteIcon(address: string): string | null {
     return `https://${(labels.length > 2 && ['api', 'mcp', 'gateway'].includes(labels[0]) ? labels.slice(1) : labels).join('.')}/favicon.ico`
   } catch { return null }
 }
+// v0.30.1 (user 2026-11-18): https icons come from Superme's image cache, one request per icon per window.
+const images = new Map<string, Promise<string>>()
+function cachedImage(src: string): Promise<string> {
+  let image = images.get(src)
+  if (!image) { image = storageAPI.icon(src); images.set(src, image); image.catch(() => images.delete(src)) }
+  return image
+}
 export function ResourceIcon({ name, icon }: { name: string; icon?: string | null }) {
   const [broken, setBroken] = useState<string | null>(null)
-  if (icon && broken !== icon) return <span className="resource-icon logo" aria-hidden="true"><img src={icon} alt="" referrerPolicy="no-referrer" onError={() => setBroken(icon)} /></span>
+  const [loaded, setLoaded] = useState<{ src: string; url: string | null }>()
+  const remote = !!icon?.startsWith('https://')
+  useEffect(() => {
+    if (!icon || !remote) return
+    let live = true
+    cachedImage(icon).then(url => { if (live) setLoaded({ src: icon, url }) }, () => { if (live) setLoaded({ src: icon, url: null }) })
+    return () => { live = false }
+  }, [icon, remote])
+  const shown = !icon ? null : !remote ? icon : loaded?.src === icon ? loaded.url : undefined
+  if (shown === undefined) return <span className="resource-icon logo" aria-hidden="true" />
+  if (shown && broken !== shown) return <span className="resource-icon logo" aria-hidden="true"><img src={shown} alt="" onError={() => setBroken(shown)} /></span>
   return <span className="resource-icon monogram" style={{ '--hue': hue(name) } as CSSProperties} aria-hidden="true"><span className="mcp-monogram">{[...name.trim()][0]?.toLocaleUpperCase() ?? '?'}</span></span>
 }
 

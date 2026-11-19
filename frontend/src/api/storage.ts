@@ -4,7 +4,7 @@ import { ClientError } from './clients'
 import { authHeaders, tokenRequired } from './token'
 
 export interface BackupCopy { name: string; date: string; size: number }
-export const cacheKeys = ['skill_downloads', 'tool_caches', 'old_logs', 'restore_leftovers'] as const
+export const cacheKeys = ['skill_downloads', 'tool_caches', 'old_logs', 'cached_images'] as const
 export type CacheKey = typeof cacheKeys[number]
 export interface CacheItem { key: CacheKey; size: number }
 
@@ -55,7 +55,15 @@ async function restarted(previous: string | null): Promise<boolean> {
   return false
 }
 
+/** v0.30.1: a resource's official icon from Superme's image cache, as an object URL (Superme downloads it on first view). */
+async function icon(src: string): Promise<string> {
+  const response = await fetch(`/backend/api/v1/icons?src=${encodeURIComponent(src)}`, { headers: authHeaders(), credentials: 'omit' })
+  if (!response.ok) throw failure(response.status)
+  return URL.createObjectURL(await response.blob())
+}
+
 export const storageAPI = {
+  icon,
   copies: () => call('/backup/restore', copies),
   restore: async (source: { copy: string } | { file: File }) => {
     const before = await instance()

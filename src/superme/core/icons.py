@@ -7,7 +7,9 @@ its site. Every lookup is best effort with a short timeout; any failure means no
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -127,3 +129,83 @@ def skill_icon(source: Path, name: str) -> str | None:
     text = _read(source / "SKILL.md") + "\n" + _read(source / "README.md")
     owner = _owner(text, {name.lower(), source.name.lower()})
     return _organization_avatar(owner) if owner else None
+
+
+# v0.30.1 (user 2026-11-18): every official icon is downloaded once into <data>/image-cache and shown from there;
+# Settings' Clear cache (Cached images) removes them and the next view downloads them again.
+CACHE = "image-cache"
+MAX_IMAGE = 1_048_576
+_failed: set[str] = set()  # failed downloads are tried again after a restart or Clear cache
+
+
+def site_icon(address: str) -> str | None:
+    """The favicon URL the UI shows for an API connection (api.example.com -> example.com/favicon.ico)."""
+    parts = urlsplit(address)
+    host = parts.hostname or ""
+    if parts.scheme != "https" or "." not in host or re.fullmatch(r"[\d.]+", host):
+        return None
+    labels = host.split(".")
+    if len(labels) > 2 and labels[0] in {"api", "mcp", "gateway"}:
+        labels = labels[1:]
+    return f"https://{'.'.join(labels)}/favicon.ico"
+
+
+def _media(body: bytes) -> str | None:
+    if body.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if body.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if body[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
+    if body[:4] == b"RIFF" and body[8:12] == b"WEBP":
+        return "image/webp"
+    if body[:4] == b"\x00\x00\x01\x00":
+        return "image/x-icon"
+    head = body[:2048].lstrip().lower()
+    if head.startswith(b"<svg") or (head.startswith(b"<?xml") and b"<svg" in head):
+        return "image/svg+xml"
+    return None
+
+
+def cached(data: Path, src: str) -> tuple[bytes, str] | None:
+    """The image at an https src: from the cache, else downloaded (no credentials, at most 1 MiB) and kept."""
+    path = data / CACHE / hashlib.sha256(src.encode()).hexdigest()
+    try:
+        body = path.read_bytes()
+    except OSError:
+        body = b""
+    if (media := _media(body)) is not None:
+        return body, media
+    with _lock:
+        if src in _failed:
+            return None
+    try:
+        body = b""
+        with httpx2.Client(timeout=TIMEOUT, follow_redirects=True, max_redirects=3) as client, client.stream("GET", src) as response:
+            if response.status_code != 200 or not str(response.url).startswith("https://"):
+                raise ValueError
+            for chunk in response.iter_bytes():
+                body += chunk
+                if len(body) > MAX_IMAGE:
+                    raise ValueError
+        media = _media(body)
+        if media is None:
+            raise ValueError
+    except Exception:
+        with _lock:
+            _failed.add(src)
+        return None
+    try:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        part = path.with_name(f"{path.name}.{threading.get_ident()}.part")
+        part.write_bytes(body)
+        os.replace(part, path)
+    except OSError:
+        pass  # shown this time, downloaded again next time
+    return body, media
+
+
+def forget() -> None:
+    """After Clear cache: failed downloads are tried again at once."""
+    with _lock:
+        _failed.clear()

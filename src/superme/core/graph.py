@@ -36,7 +36,7 @@ ROLES, FINDING_ROLES = ("proposes", "improves", "surveys", "evaluates", "applies
 LIMIT, SEARCH_LIMIT, LOG_PAGE, MAP_LIMIT = 50, 20, 50, 100
 # P21 (user 2026-11-17): training data and evaluations are records attached to nodes, like papers.
 RECORD_KINDS = {"training_data": ("dataset", "feedback_loop"), "evaluation": ("benchmark", "suite", "metric", "protocol")}
-RECORD_ROLES = {("training_data", "technique"): ("pretraining", "continued_pretraining", "sft", "preference", "rl", "builds"),
+RECORD_ROLES = {("training_data", "technique"): ("pretraining", "continued_pretraining", "sft", "preference", "rl", "validation", "builds"),
                 ("evaluation", "technique"): ("evaluated_on",), ("evaluation", "direction"): ("measures",)}
 LISTS = {"derived_from": ("training_data", "training_data"), "overlaps": ("training_data", "evaluation"), "adopts": ("evaluation", "evaluation")}
 SETTING = {"model": 120, "hardware": 120, "scale": 120, "budget": 120, "note": 300}  # and seeds, 1-10000
@@ -55,6 +55,11 @@ def numbers(text: str) -> set[float]:
     read = lambda match: (-1 if match[1] else 1) * float(match[2].replace(",", ""))  # noqa: E731
     found = {read(match) for match in _THOUSANDS.finditer(text)}
     return found | {read(match) for match in _NUMBER.finditer(_THOUSANDS.sub(" ", text))}  # a 1,234.5 is not also a 234.5
+
+
+def _holds(value: float, unit: str | None, found: set[float]) -> bool:
+    """The value is a number of the text; a percentage may also be a fraction of the text times 100 (v0.30.1, user 2026-11-18)."""
+    return value in found or (unit == "%" and any(abs(n) <= 1 and math.isclose(value, 100 * n, rel_tol=1e-9, abs_tol=1e-9) for n in found))
 
 
 def stated(passage: str, quote: str) -> list[str]:
@@ -628,32 +633,26 @@ class Graph:
         self._settle(view)
         return {"items": items}
 
-    def map(self, node_id: str | None, depth: int) -> dict:
-        """P20: the user's map, hidden items marked. Nodes within depth of node_id, or the whole graph layered out from the
-        top-level directions (unconnected nodes last); directions then names order each layer (user 2026-11-15: top first);
-        at most MAP_LIMIT nodes, the rest counted in more."""
+    def map(self, node_id: str, depth: int) -> dict:
+        """P20: the user's map around a node, hidden items marked: nodes within depth of it, directions then names ordering each
+        layer; at most MAP_LIMIT nodes, the rest counted in more. v0.30.1 (user 2026-11-18): no whole-graph map."""
         depth = _depth(depth)
         with self.store.transaction() as connection:
             view = self._view(connection, False)
-        if node_id is not None and node_id not in view.nodes:
+        if node_id not in view.nodes:
             raise missing("Node")
         near: dict[str, set[str]] = {}
         for r in view.relations.values():
             near.setdefault(r["source"], set()).add(r["target"])
             near.setdefault(r["target"], set()).add(r["source"])
         name = lambda key: (view.nodes[key]["type"] != "direction", view.nodes[key]["name"].lower(), key)  # noqa: E731
-        parents = {r["source"] for r in view.edges("belongs_to") if view.nodes[r["source"]]["type"] == view.nodes[r["target"]]["type"] == "direction"}
-        layer = [node_id] if node_id is not None else sorted((key for key, n in view.nodes.items() if n["type"] == "direction"
-                                                              and key not in parents), key=name)
-        order, seen = [], set(layer)
-        for _ in range(depth + 1 if node_id is not None else len(view.nodes)):
+        layer, order, seen = [node_id], [], {node_id}
+        for _ in range(depth + 1):
             if not layer:
                 break
             order += layer
             layer = sorted({key for item in layer for key in near.get(item, ()) if key not in seen}, key=name)
             seen.update(layer)
-        if node_id is None:
-            order += sorted((key for key in view.nodes if key not in seen), key=name)
         kept = set(order[:MAP_LIMIT])
         relations = [view._keep(view.relation_hidden(r), {"id": r["id"], "type": r["type"], "source": r["source"], "target": r["target"]})
                      for r in view.relations.values() if r["source"] in kept and r["target"] in kept]
@@ -739,16 +738,17 @@ class Graph:
             page["upstream"], page["downstream"] = (heads(view.record_walk(record_id, up, depth)) for up in (True, False))
             return page
         page["adopted_by"], page["overlapped_by"] = heads(users("adopts")), heads(users("overlaps"))
-        groups: dict[str, list[dict]] = {}
+        groups: dict[tuple[str, str], list[dict]] = {}  # v0.30.1: by metric and unit, so 0.267 and 30.7% never rank together
         for key, r in view.results.items():
             if r["evaluation"] == record_id and (item := view.result(key)) is not None:
-                groups.setdefault(_key(item["metric"]), []).append(item)
+                groups.setdefault((_key(item["metric"]), item["unit"] or ""), []).append(item)
         page["comparison"] = []
         for key in sorted(groups):
             low = any(item["lower_is_better"] for item in groups[key])
             rows = sorted(groups[key], key=lambda item: (item["value"] if low else -item["value"], item["technique"]["name"].lower()))
             kept = rows[:LIMIT] if view.agents else rows  # user 2026-11-17: Agents get at most 50 per metric
-            page["comparison"].append({"metric": rows[0]["metric"], "lower_is_better": low, "results": kept, "more": len(rows) - len(kept)})
+            page["comparison"].append({"metric": rows[0]["metric"], "unit": rows[0]["unit"], "lower_is_better": low, "results": kept,
+                                       "more": len(rows) - len(kept)})
         return page
 
     def _paper_page(self, view: View, paper_id) -> dict:
@@ -1276,8 +1276,8 @@ class Graph:
             passage = getattr(view, "passages", {}).get(_spot(row["evidence"]["location"]))
             if passage is None:
                 raise invalid("The quoted text cannot be read.")
-            if row["value"] not in numbers(row["evidence"]["quote"]) or row["value"] not in {n for part in stated(passage, row["evidence"]["quote"])
-                                                                                          for n in numbers(part)}:
+            found = {n for part in stated(passage, row["evidence"]["quote"]) for n in numbers(part)}
+            if not _holds(row["value"], row["unit"], numbers(row["evidence"]["quote"])) or not _holds(row["value"], row["unit"], found):
                 raise invalid("The value is not in the quote.")  # user 2026-11-16: as the file states it
         same = (row["technique"], row["evaluation"], _key(row["metric"]), json.dumps(setting, sort_keys=True))
         for key, r in view.results.items():

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import App from '../src/App'
 import { entry } from './contract-helpers'
-import { E, N, browser, button, mockAll, side, state, svg, writes } from './p20c-fixture'
+import { E, N, blank, browser, button, mockAll, side, state, svg, writes } from './p20c-fixture'
 
 // P20c contract §4 over a strict fetch fixture (jsdom protocol simulation): Back and Forward (‹ ›) in the top bar and Cmd+[ / Cmd+] walk the
 // places visited (pages, Library folder, directory, file, Files / Graph, the selected Graph node, the selected Memory entry), restore each one,
@@ -36,7 +36,7 @@ describe('P20c Back and Forward (contract §4)', () => {
     expect(enabled()).toEqual([true, false])
     const back = async () => user.click(button('Back'))
     await back()
-    await waitFor(() => expect(svg()).toHaveAccessibleName('Graph map'))
+    await waitFor(() => expect(blank()).toBe(true))
     await back()
     expect(await within(await screen.findByRole('article', { name: 'Reader' })).findByRole('heading', { name: 'dapo.md' })).toBeVisible()
     await back()
@@ -83,8 +83,7 @@ describe('P20c Back and Forward (contract §4)', () => {
     quiet()
     await user.keyboard('{Meta>}[[{/Meta}')
     await user.keyboard('{Meta>}[[{/Meta}')
-    await waitFor(() => expect(svg()).toHaveAccessibleName('Graph map'))
-    expect(await screen.findByRole('button', { name: 'Details' })).toBeDisabled()
+    await waitFor(() => expect(blank()).toBe(true))
     quiet()
     await user.keyboard('{Meta>}]{/Meta}')
     expect(await screen.findByRole('complementary', { name: 'Memory list' })).toBeVisible()

@@ -50,7 +50,7 @@ def test_attaching_fits_the_role_to_both_types_needs_a_source_and_keeps_stages_a
     g.refused('attach', record=mix, node=v, role='sft')
     assert QUOTE_REFUSED in g.refused('attach', record=mix, node=v, role='sft', evidence=Q('AIME', 'On AIME 2024 DAPO reaches 60.0 avg@32'))
     assert len(g.everything()) == count
-    stages = ('pretraining', 'continued_pretraining', 'sft', 'preference', 'rl', 'builds')
+    stages = ('pretraining', 'continued_pretraining', 'sft', 'preference', 'rl', 'validation', 'builds')
     made = [g.made('attach', record=mix, node=u, role=role, evidence=AIME) for role in stages]
     made += [g.made('attach', record=aime, node=u, role='evaluated_on', evidence=AIME), g.made('attach', record=aime, node=d, role='measures', evidence=AIME)]
     by_paper = g.made('attach', record=mix, node=v, role='sft', evidence={'paper': p})
@@ -58,4 +58,4 @@ def test_attaching_fits_the_role_to_both_types_needs_a_source_and_keeps_stages_a
     assert recs(g.read(node=u)) == sorted([(mix, role, 'dataset') for role in stages] + [(aime, 'evaluated_on', 'benchmark')])
     assert recs(g.read(node=d)) == [(aime, 'measures', 'benchmark')] and p in strings(g.read(node=v)['records'])
     log = g.everything()
-    assert len(log) == count + 9 and [(x['op'], x['kind'], x['item']) for x in log[:9]] == [('create', 'attachment', i) for i in [*made, by_paper][::-1]], log[:9]
+    assert len(log) == count + 10 and [(x['op'], x['kind'], x['item']) for x in log[:10]] == [('create', 'attachment', i) for i in [*made, by_paper][::-1]], log[:10]

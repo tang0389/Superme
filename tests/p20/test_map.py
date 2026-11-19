@@ -1,9 +1,9 @@
-"""Contract §2 on graphs written through library_graph_write: GET /graph/map layers (centre or the top-level directions first, directions
-then names within a layer, unreached nodes last), depth 1-4, 100 nodes and `more`, relations with both ends kept, no papers, `hidden: true`, 404 / 422, the
+"""Contract §2 on graphs written through library_graph_write: GET /graph/map layers (the centre first, directions then names within a
+layer; v0.30.1: a centre is required, no whole-graph map), depth 1-4, 100 nodes and `more`, relations with both ends kept, no papers, `hidden: true`, 404 / 422, the
 token; belongs_to needs no source (P20b: the unsourced list is gone, other relations need one); the MCP tools stay as in P19 but unsourced."""
 from __future__ import annotations
 
-from p19.test_derived import EDGES, build
+from p19.test_derived import EDGES, NODES, build
 from p19.test_hidden import CLIP, PRIVATE
 
 from .conftest import BASE, GRAPH, Graph, error, hide, inside, items, ok, quoted, where
@@ -30,27 +30,22 @@ def test_a_node_map_walks_relations_both_ways_layer_by_layer(client):
         assert keys == ['dapo', *sum(layers, [])] and more == 0, (depth, keys)  # no paper, no unreachable 'agents'
         assert relations == {e for e in EDGES if {e[0], e[2]} <= set(keys)}, (depth, relations)
     error(client.get(MAP, params={'node': '00000000-0000-4000-8000-000000000000'}), 404, 'not_found')
+    error(client.get(MAP), 422, 'validation_error')  # v0.30.1 (user 2026-11-18): no whole-graph map
     for depth in (0, 5):
         error(client.get(MAP, params={'node': n['dapo'], 'depth': depth}), 422, 'validation_error')
 
-def test_the_whole_map_starts_from_the_top_level_directions_and_ends_with_nodes_no_direction_reaches(client):  # user 2026-11-15: top first
-    g = Graph(client)
-    n = build(g)
-    n['alpha'], n['beta'] = (g.node('technique', name, allow_similar=True) for name in ('Alpha island', 'Beta island'))
-    g.relate(n['alpha'], 'based_on', n['beta'])
-    keys, relations, more = seen(client, n)
-    assert keys[:-3] == ['agents', 'root', 'po', 'clip', 'clipcov', 'dapo', 'entropy', 'grpo', 'length', 'ppo', 'finding', 'asym', 'r1', 'drgrpo', 'reinforce', 'upper'], keys
-    assert set(keys[-3:]) == {'alpha', 'beta', g.holder} and more == 0 and relations == {*EDGES, ('alpha', 'based_on', 'beta')}  # P20c: the holder too
-
 def test_the_map_keeps_100_nodes_nearest_layers_first_and_counts_the_rest(client):  # user 2026-11-15: 300 -> 100
     g = Graph(client)
-    zones = [g.node('direction', f'Zone {i:03d}', allow_similar=True) for i in range(99)]
+    hub = g.node('direction', 'Hub', allow_similar=True)
+    zones = [g.node('direction', f'Zone {i:03d}', allow_similar=True) for i in range(98)]
+    for zone in zones:
+        g.relate(zone, 'belongs_to', hub)
     methods = [g.node('technique', f'Method {c}', allow_similar=True) for c in 'EDCBA']  # first by name, one layer further out
     for i, method in enumerate(methods):
         g.relate(method, 'belongs_to', zones[i])
-    body = ok(client.get(MAP))
-    assert [x['id'] for x in body['nodes']] == [*zones, methods[-1]] and body['more'] == 4
-    assert [(r['source'], r['type'], r['target']) for r in body['relations']] == [(methods[-1], 'belongs_to', zones[4])]
+    body = ok(client.get(MAP, params={'node': hub}))
+    assert [x['id'] for x in body['nodes']] == [hub, *zones, methods[-1]] and body['more'] == 4
+    assert {(r['source'], r['type'], r['target']) for r in body['relations']} == {*((zone, 'belongs_to', hub) for zone in zones), (methods[-1], 'belongs_to', zones[4])}
 
 def test_the_map_lists_items_hidden_from_agents_with_hidden_true(client, folders):
     g = Graph(client)
@@ -61,10 +56,9 @@ def test_the_map_lists_items_hidden_from_agents_with_hidden_true(client, folders
     for node in (a, b, p_vis, p_hid):
         g.relate(node, 'belongs_to', d)
     hide(client, folders['Wiki'], 'private')
-    for params in ({}, {'node': p_vis}):
-        body = ok(client.get(MAP, params=params))
-        marks = {x['id']: x.get('hidden', False) for x in body['nodes'] + body['relations']}
-        assert {k: marks[k] for k in (d, a, b, p_vis, p_hid, r_vis, r_hid)} == {d: False, a: False, b: False, p_vis: False, p_hid: True, r_vis: False, r_hid: True}, body
+    body = ok(client.get(MAP, params={'node': p_vis}))
+    marks = {x['id']: x.get('hidden', False) for x in body['nodes'] + body['relations']}
+    assert {k: marks[k] for k in (d, a, b, p_vis, p_hid, r_vis, r_hid)} == {d: False, a: False, b: False, p_vis: False, p_hid: True, r_vis: False, r_hid: True}, body
     assert [(x['id'], x.get('hidden')) for x in ok(client.get(MAP, params={'node': p_hid}))['nodes'][:1]] == [(p_hid, True)]
 
 def test_belongs_to_needs_no_source_and_the_agent_tools_stay_the_same(client, folders, sandbox):  # P20b (user 2026-11-16): rewritten
@@ -83,11 +77,17 @@ def test_belongs_to_needs_no_source_and_the_agent_tools_stay_the_same(client, fo
     from superme.app import create_app
     from superme.core.credentials import MemoryKeyring
     with TestClient(create_app(data_dir=inside(sandbox / 'tokened'), keyring=MemoryKeyring(), enable_new_clients=True), base_url=BASE) as active:
-        assert active.get(MAP).status_code == 401  # the P8b token, as every /api route
+        assert active.get(MAP, params={'node': d}).status_code == 401  # the P8b token, as every /api route
 
 def test_lists_by_type_hold_every_node_of_the_type_by_name_with_its_same_type_parents(client):  # user 2026-11-15 (supervisor): the sidebar
-    build(Graph(client))
-    whole = ok(client.get(MAP))
+    g = Graph(client)
+    n = build(g)
+    whole = {'nodes': {}, 'relations': {}}  # every node and relation: the union of the maps around each node
+    for key in [*(n[key] for key, *_ in NODES), *filter(None, [g.holder])]:  # n also holds the papers
+        body = ok(client.get(MAP, params={'node': key, 'depth': 4}))
+        whole['nodes'].update((x['id'], x) for x in body['nodes'])
+        whole['relations'].update((x['id'], x) for x in body['relations'])
+    whole = {kind: list(found.values()) for kind, found in whole.items()}
     kind_of = {x['id']: x['type'] for x in whole['nodes']}
     up = {}  # subdirections (belongs_to between directions) and lineage (based_on); nothing nests problems or findings
     for r in whole['relations']:

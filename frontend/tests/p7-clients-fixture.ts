@@ -29,6 +29,7 @@ export function mockClients(initial: { clients?: Client[]; skills?: string[] } =
     const rawBody = init?.body ?? (request ? await request.clone().text() : null)
     const body = rawBody ? JSON.parse(String(rawBody)) as Record<string, unknown> : null
     const path = url.pathname
+    if (path === '/backend/api/v1/icons') return new Response(null, { status: 404 })  // v0.30.1: resource icons come from the image cache
     state.calls.push({ method, path, body })
     if (path === '/backend/health' && method === 'GET') return reply({ status: 'ok', instance_id: 'p7-independent-ui' })
     // The MCP, API, credential, Skills and memory lists are real read-only lists elsewhere; they stay empty here.

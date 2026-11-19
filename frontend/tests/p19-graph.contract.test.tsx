@@ -74,7 +74,7 @@ function mockGraph() {
     }
     if (method === 'GET' && path === `${graph}/nodes`) return reply(Object.fromEntries((query.type ? [query.type] : ['direction', 'problem', 'technique', 'finding']).map(kind => [kind, list(Object.values(N).filter(n => n.type === kind && !state.deleted.has(n.id)).sort((a, b) => a.name.localeCompare(b.name))
       .map(n => ({ ...n, parents: n.id === N.po.id ? [N.root.id] : n.id === N.dapo.id ? [N.grpo.id] : [] })))])))  // P20: lists by type with same-type parents
-    if (method === 'GET' && path === `${graph}/map`) return reply({ nodes: Object.values(N).filter(n => !state.deleted.has(n.id)), relations: [], more: 0 })  // P20: the map shows when nothing is selected
+    if (method === 'GET' && path === `${graph}/map`) return reply({ nodes: Object.values(N).filter(n => !state.deleted.has(n.id)), relations: [], more: 0 })  // P20: the map around the selected node
     if (method === 'GET' && path === `${graph}/papers` && query.folder && query.path) return reply({ items: [] })  // P20c: Files' Show in graph for the open file
     if (method === 'GET' && path === `${graph}/log`) {
       if (query.item) return reply({ items: nodeLog.filter(row => row.item === query.item), next: null })
@@ -182,7 +182,7 @@ describe('P19 Library Graph view (contract §6)', () => {
     await user.click(details().getByRole('button', { name: 'Delete DAPO' }))
     expect(screen.getByRole('dialog', { name: 'Delete this node?' })).toHaveTextContent('with its relations and attachments')
     await user.click(screen.getByRole('button', { name: 'Confirm delete' }))
-    expect(await page().findByRole('group', { name: 'Graph map' })).toBeVisible()  // P20: the whole map replaces "Select a node"; P20c: the dialog closed
+    await waitFor(() => expect([!!screen.queryByRole('dialog', { name: 'Details' }), page().queryByRole('group', { name: /^Map around / })]).toEqual([false, null]))  // P20c: the dialog closed; v0.30.1: nothing on the right
     expect(writes()).toEqual([`DELETE ${graph}/relations/r-based`, `DELETE ${graph}/nodes/n-dapo`])
   })
 

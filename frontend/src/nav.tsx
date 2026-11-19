@@ -34,9 +34,10 @@ export function NavProvider({ children }: { children: ReactNode }) {
     const current = previous.entries[previous.index]
     return step(previous, { path: current.path, states: { ...current.states, [key]: next(current.states[key]) } }, replace)
   }), [])
-  // Cmd+[ and Cmd+] here and in a browser; the window's View menu sends the same as events. Not while a dialog is open over the page.
+  // Cmd+[ and Cmd+] here and in a browser; the window's View menu sends the same as events. Not while a dialog is open over the page,
+  // except a node's details (v0.30.1, user 2026-11-18): there they step through the nodes visited.
   useEffect(() => {
-    const free = () => !document.querySelector('[role="dialog"]')
+    const free = () => [...document.querySelectorAll('[role="dialog"]')].every(dialog => dialog.classList.contains('nav-through'))
     const key = (event: KeyboardEvent) => { if ((event.metaKey || event.ctrlKey) && !event.altKey && (event.key === '[' || event.key === ']')) { event.preventDefault(); if (free()) move(event.key === '[' ? -1 : 1) } }
     const back = () => { if (free()) move(-1) }, forward = () => { if (free()) move(1) }
     window.addEventListener('keydown', key); window.addEventListener('superme-back', back); window.addEventListener('superme-forward', forward)

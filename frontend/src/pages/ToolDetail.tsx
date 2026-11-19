@@ -18,7 +18,7 @@ function ToolSwitch({ tool, stale, children }: { tool: Tool; stale: boolean; chi
 }
 
 export function ToolRow({ tool, onOpen, stale }: { tool: Tool; onOpen: () => void; stale: boolean }) {
-  return <ToolSwitch tool={tool} stale={stale}><span className="row-disclosure" aria-hidden="true" /><ResourceIcon name={tool.name} /><button type="button" className="resource-name" aria-label={tool.name} onClick={onOpen}><span>{tool.name}</span><small>{toolStatus(tool)}</small></button></ToolSwitch>
+  return <ToolSwitch tool={tool} stale={stale}><span className="row-disclosure" aria-hidden="true" /><button type="button" className="resource-icon-open" tabIndex={-1} aria-hidden="true" onClick={onOpen}><ResourceIcon name={tool.name} /></button><button type="button" className="resource-name" aria-label={tool.name} onClick={onOpen}><span>{tool.name}</span><small>{toolStatus(tool)}</small></button></ToolSwitch>
 }
 
 export default function ToolDetail({ id, onDeleted, onRenamed }: { id: string; onDeleted: () => void; onRenamed: (tool: Tool) => void }) {

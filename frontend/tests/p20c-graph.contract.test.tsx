@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import App from '../src/App'
-import { N, P, browser, button, graph, mockAll, side, state, svg, wiki, writes } from './p20c-fixture'
+import { N, P, blank, browser, button, graph, mockAll, side, state, svg, wiki, writes } from './p20c-fixture'
 
 // P20c contract §2 over a strict fetch fixture (jsdom protocol simulation): the Graph keeps the map on the right with no Map / Details switch
 // and no Papers group; the Details icon button opens the node's details as a dialog whose papers expand, delete and open their file; Files has
@@ -17,9 +17,9 @@ describe('P20c node details dialog and Show in graph (contract §2)', () => {
     const user = userEvent.setup()
     render(<App />)
     await user.click(await screen.findByRole('button', { name: 'Graph' }))
-    await waitFor(() => expect(svg()).toHaveAccessibleName('Graph map'))
+    expect(await side().findByRole('button', { name: /^Techniques/ })).toBeVisible()
+    expect(blank()).toBe(true)
     expect(side().queryByRole('button', { name: /^Papers/ })).toBeNull()
-    expect(await details()).toBeDisabled()
     await user.type(side().getByRole('searchbox', { name: 'Search graph' }), 'entropy')
     expect(await side().findByRole('button', { name: /^Entropy collapse/ })).toBeVisible()
     expect(side().queryByRole('button', { name: /^The Entropy Mechanism/ })).toBeNull()  // the search answers a paper too; only nodes are listed

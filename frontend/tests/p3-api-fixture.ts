@@ -89,6 +89,7 @@ export function mockApi(initial: { connections?: Connection[]; credentials?: Cre
     const rawBody = init?.body ?? (request ? await request.clone().text() : null)
     const body = rawBody ? JSON.parse(String(rawBody)) as Record<string, unknown> : null
     const path = url.pathname
+    if (path === '/backend/api/v1/icons') return new Response(null, { status: 404 })  // v0.30.1: resource icons come from the image cache
     state.calls.push({ method, path, body })
     if (path === '/backend/health' && method === 'GET') return reply({ status: 'ok', instance_id: 'p3-independent-ui' })
     if (method === 'GET' && ['/backend/api/v1/tools', '/backend/api/v1/mcp/servers', '/backend/api/v1/skills', '/backend/api/v1/memory/entries', '/backend/api/v1/clients'].includes(path)) return reply({ items: [] })

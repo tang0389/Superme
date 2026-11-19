@@ -7,13 +7,13 @@ import { reply } from './p2a-mcp-fixture'
 
 // P18c contract §3 / §4: Settings → Backup has no restore command; Restore… lists the daily copies (date, size) and Choose file…, and after
 // a confirmation naming the backup posts the choice and shows Restarting… while the backend is down. Settings → Storage: Clear cache… ticks the first three
-// categories, leaves Restore leftovers unticked, clears only the ticked keys and shows the sizes the backend answers.
+// categories, all ticked (v0.30.1: Cached images replaced Restore leftovers), clears only the ticked keys and shows the sizes the backend answers.
 const TOKEN = 'b'.repeat(64)
 const RESTORE = '/backend/api/v1/backup/restore'
 const COPIES = [{ name: 'superme.sqlite.bak.20261114', date: '2026-11-14', size: 3 * 1024 * 1024 },
   { name: 'superme.sqlite.bak.20261113', date: '2026-11-13', size: 2 * 1024 * 1024 }]
-const KEYS = ['skill_downloads', 'tool_caches', 'old_logs', 'restore_leftovers']
-const LABELS = [/^Skill downloads/, /^Tool caches/, /^Older logs/, /^Restore leftovers/]  // §4 fixes only the last name
+const KEYS = ['skill_downloads', 'tool_caches', 'old_logs', 'cached_images']
+const LABELS = [/^Skill downloads/, /^Tool caches/, /^Older logs/, /^Cached images/]
 const SIZES = [5 * 1024 * 1024, 6 * 1024 * 1024, 7 * 1024 * 1024, 8 * 1024 * 1024]
 const shown = (bytes: number) => new RegExp(`(^|\\D)${bytes / 1024 / 1024}(\\.0)? ?MB`)  // how a size in MB reads
 beforeEach(() => { localStorage.clear(); localStorage.setItem('superme.token', TOKEN) })
@@ -48,7 +48,7 @@ function mockBackend() {
 
 // The Restore dialog of P18c was redesigned in P18d; its flows are covered by tests/p18d-restore.contract.test.tsx.
 describe('P18c Restore and Clear cache in Settings', () => {
-  it('Clear cache… ticks all but Restore leftovers, clears only the ticked keys and shows the new sizes', async () => {
+  it('Clear cache… ticks every category, clears only the ticked keys and shows the new sizes', async () => {
     const state = mockBackend()
     const user = userEvent.setup()
     window.history.replaceState({}, '', '/')
@@ -61,9 +61,9 @@ describe('P18c Restore and Clear cache in Settings', () => {
     expect(boxes).toHaveLength(4)
     boxes.forEach((box, i) => {
       expect(box).toHaveAccessibleName(LABELS[i])
-      if (i < 3) expect(box).toBeChecked()
-      else expect(box).not.toBeChecked()
+      expect(box).toBeChecked()
     })
+    await user.click(boxes[3])
     for (const size of SIZES) expect(dialog.getByText(shown(size))).toBeVisible()
     await user.click(dialog.getByRole('button', { name: 'Clear' }))
     await waitFor(() => expect(state.calls.filter((call) => call.method === 'POST')).toEqual([{ method: 'POST', path: '/backend/api/v1/storage/clear',

@@ -11,7 +11,7 @@ from pathlib import Path
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from superme.core import backup as backup_module, library as library_module, onboarding, tools as tools_module
+from superme.core import backup as backup_module, icons as icons_module, library as library_module, onboarding, tools as tools_module
 from superme.core.errors import HubError
 
 from .models import (APICreate, APIPatch, APITest, CredentialCreate, CredentialPatch, MCPCreate, MCPEnabled,
@@ -538,7 +538,7 @@ async def graph_nodes(request: Request, kind: Annotated[str | None, Query(alias=
 
 
 @router.get("/api/v1/library/graph/map")
-async def graph_map(request: Request, node: str | None = None, depth: int = 2):
+async def graph_map(request: Request, node: str, depth: int = 2):
     return await run_in_threadpool(ready_graph(request).map, node, depth)
 
 
@@ -666,6 +666,23 @@ async def clear_storage(request: Request):
             or not all(isinstance(key, str) for key in body["keys"]):
         raise HubError("validation_error", "Invalid resource fields.", 422)
     return {"items": await run_in_threadpool(backup_module.clear, runtime.paths, body["keys"])}
+
+
+@router.get("/api/v1/icons")
+async def resource_icon(request: Request, src: Annotated[str, Query(min_length=9, max_length=2048)]):
+    """v0.30.1 (user 2026-11-18): a resource's official icon from the image cache, downloaded on first view."""
+    runtime = ready_runtime(request)
+
+    def known() -> bool:  # only icons of the user's own resources
+        shown = {item.get("icon") for item in ready_manager(request).list()} | {item.get("icon") for item in ready_skills(request).list()}
+        return src in shown | {icons_module.site_icon(item.get("base_url") or "") for item in ready_gateway(request).list()}
+
+    found = await run_in_threadpool(icons_module.cached, runtime.paths.data, src) \
+        if src.startswith("https://") and await run_in_threadpool(known) else None
+    if found is None:
+        raise HubError("not_found", "Resource not found.", 404)
+    return Response(found[0], media_type=found[1], headers={
+        "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox", "Cache-Control": "no-store"})
 
 
 def ready_clients(request: Request):

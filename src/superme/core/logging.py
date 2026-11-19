@@ -47,7 +47,7 @@ _ROUTES = {
     "/api/v1/library/graph", "/api/v1/library/graph/map", "/api/v1/library/graph/nodes", "/api/v1/library/graph/search", "/api/v1/library/graph/nodes/{id}", "/api/v1/library/graph/papers",
     "/api/v1/library/graph/attachments/{id}", "/api/v1/library/graph/records/{id}", "/api/v1/library/graph/results/{id}",
     "/api/v1/library/graph/log", "/api/v1/library/graph/relations/{id}",
-    "/api/v1/backup", "/api/v1/backup/restore", "/api/v1/storage", "/api/v1/storage/clear", "/api/v1/shutdown", "/{path:path}",
+    "/api/v1/backup", "/api/v1/backup/restore", "/api/v1/storage", "/api/v1/storage/clear", "/api/v1/icons", "/api/v1/shutdown", "/{path:path}",
 }
 _LEVELS = {"DEBUG": 10, "INFO": 20, "WARNING": 30, "ERROR": 40, "CRITICAL": 50}
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,79}\Z")

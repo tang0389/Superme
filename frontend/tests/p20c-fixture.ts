@@ -91,6 +91,8 @@ export function mockAll() {
 
 export const side = () => within(screen.getByRole('complementary', { name: 'Graph browser' }))
 export const browser = () => within(screen.getByRole('complementary', { name: 'Library browser' }))
-export const svg = () => screen.getByRole('group', { name: /^Graph map$|^Map around /, hidden: true })  // also behind an open dialog
+export const svg = () => screen.getByRole('group', { name: /^Map around /, hidden: true })  // also behind an open dialog
+// v0.30.1 (user 2026-11-18): with nothing selected the Graph shows its browser and nothing on the right
+export const blank = () => !!screen.queryByRole('complementary', { name: 'Graph browser' }) && !screen.queryByRole('group', { name: /^Map around /, hidden: true }) && !screen.queryByRole('button', { name: 'Details' })
 export const button = (name: string | RegExp) => screen.getByRole('button', { name })
 export const writes = () => state.calls.filter(call => call.method !== 'GET').map(call => `${call.method} ${call.path}`)

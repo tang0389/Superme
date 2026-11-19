@@ -86,12 +86,12 @@ const cacheText: Record<CacheKey, [string, string]> = {
   skill_downloads: ['Skill downloads', 'Re-import from GitHub to update those skills.'],
   tool_caches: ['Tool caches', 'Rebuilt on the next run.'],
   old_logs: ['Older logs', 'Client Activity keeps only recent calls.'],
-  restore_leftovers: ['Restore leftovers', 'Data replaced by earlier restores. Cannot be recovered.'],
+  cached_images: ['Cached images', 'Downloaded again when shown.'],
 }
 function ClearDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const client = useQueryClient()
   const items = useQuery({ queryKey: ['storage'], queryFn: storageAPI.caches, enabled: open, networkMode: 'always', retry: false, refetchOnMount: 'always' })
-  const defaults: CacheKey[] = ['skill_downloads', 'tool_caches', 'old_logs']
+  const defaults: CacheKey[] = ['skill_downloads', 'tool_caches', 'old_logs', 'cached_images']
   const [chosen, setChosen] = useState<CacheKey[]>(defaults)
   const clearing = useMutation({ mutationFn: () => storageAPI.clear(chosen), networkMode: 'always', retry: false, onSuccess: data => client.setQueryData(['storage'], data) })
   const close = (next: boolean) => { onOpenChange(next); if (!next) { clearing.reset(); setChosen(defaults) } }

@@ -16,6 +16,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
+from . import icons
 from .errors import HubError
 from .locking import InstanceLock
 from .paths import RuntimePaths
@@ -30,7 +31,7 @@ KEPT = ("memory_entries", "memory_history", "memory_details", "memory_topics", "
         "graph_record_links", "graph_results", "graph_log")  # P19: the graph; P21: its records and results, parents first
 CHECKLIST, GROUPS = "resources.html", (("mcp", "MCP servers"), ("api", "API connections"), ("skill", "Skills"), ("tool", "Tools"))
 PENDING, SQLITE, UPLOAD_LIMIT = "restore-pending", b"SQLite format 3\x00", 256 << 20  # P18c
-CACHES = ("skill_downloads", "tool_caches", "old_logs", "restore_leftovers")  # P18c: what Clear cache may remove
+CACHES = ("skill_downloads", "tool_caches", "old_logs", "cached_images")  # P18c: what Clear cache may remove (v0.30.1: images, user 2026-11-18)
 DATABASE, SETTINGS, SKILLS = "state/superme.sqlite", "config/settings.yaml", "skills"
 COUNTED = (("memories", "SELECT COUNT(*) FROM memory_entries"), ("memory topics", "SELECT COUNT(*) FROM memory_topics"),
            ("library folders", "SELECT COUNT(*) FROM library_folders"))
@@ -314,7 +315,7 @@ def _cache_paths(paths: RuntimePaths, key: str) -> list[Path]:
         return [tool / part for tool in sorted((paths.data / "tools").glob("*")) for part in ("tmp", "cache")]
     if key == "old_logs":
         return sorted(paths.log.parent.glob(paths.log.name + ".*"))
-    return sorted((paths.data / "backups").glob("pre-restore-*"))
+    return [paths.data / icons.CACHE]
 
 
 def _size(path: Path) -> int:
@@ -345,6 +346,8 @@ def clear(paths: RuntimePaths, keys: list[str]) -> list[dict]:
                     path.unlink()
             elif path.is_dir():
                 shutil.rmtree(path, ignore_errors=True)
+    if "cached_images" in keys:
+        icons.forget()
     return storage(paths)
 
 

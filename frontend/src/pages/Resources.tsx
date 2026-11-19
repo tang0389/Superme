@@ -30,7 +30,7 @@ function SkillCollection({ name, icon, forced, count, control, children }: { nam
   const toggle = () => setOpen(!shown)
   return <div className="skill-collection"><div className="resource-row">
     <button type="button" className="row-disclosure" aria-expanded={shown} aria-controls={panel} aria-label={`Show skills in ${name}`} onClick={toggle}><ChevronRight className={`collection-chevron ${shown ? 'open' : ''}`} size={14} /></button>
-    <ResourceIcon name={name} icon={icon} />
+    <button type="button" className="resource-icon-open" tabIndex={-1} aria-hidden="true" onClick={toggle}><ResourceIcon name={name} icon={icon} /></button>
     <button type="button" className="resource-name" aria-expanded={shown} aria-controls={panel} onClick={toggle}><span>{name}</span>{count}</button>
     {control}</div>
     {shown && <div className="skill-collection-rows" id={panel}>{children}</div>}</div>

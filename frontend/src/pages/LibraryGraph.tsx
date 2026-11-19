@@ -318,9 +318,9 @@ function bounds(points: Point[]): Box {
 const radius = (node: NodeHead, center?: string) => node.id === center ? 9 : node.type === 'direction' ? 7 : 5
 type Pair = { a: number; b: number; forward: string[]; backward: string[]; member: boolean; hidden: boolean }
 
-function GraphMap({ center, onPick, onGone, onDetails }: { center?: string; onPick: Pick; onGone: () => void; onDetails?: () => void }) {
-  const map = useQuery({ queryKey: [...graphKeys.all, 'map', center ?? ''], queryFn: () => graphAPI.map(center), ...options, refetchOnMount: 'always' })
-  useGone(center ? map.error : null, onGone)  // only a deleted centre is gone; a whole map that fails offers Retry instead of refetching
+function GraphMap({ center, onPick, onGone, onDetails }: { center: string; onPick: Pick; onGone: () => void; onDetails: () => void }) {
+  const map = useQuery({ queryKey: [...graphKeys.all, 'map', center], queryFn: () => graphAPI.map(center), ...options, refetchOnMount: 'always' })
+  useGone(map.error, onGone)  // a deleted centre is gone; any other failure offers Retry
   const points = useMemo(() => map.data ? layout(map.data.nodes, map.data.relations) : [], [map.data])
   const fit = useMemo(() => bounds(points), [points])
   const [box, setBox] = useState<Box>()
@@ -344,7 +344,6 @@ function GraphMap({ center, onPick, onGone, onDetails }: { center?: string; onPi
   if (map.isPending) return loading
   if (map.isError) return <Failed error={map.error} retry={() => { void map.refetch() }} />
   const { nodes, relations, more } = map.data
-  if (!nodes.length) return <EmptyState title="No graph yet" detail="Agents add to it with library_graph_write." icon={Network} />
   const index = new Map(nodes.map((node, i) => [node.id, i])), pairs = new Map<string, Pair>()
   for (const r of relations) {  // one line per pair of nodes with an arrowhead at each end a relation points to; its tooltip lists them
     const source = index.get(r.source), target = index.get(r.target)
@@ -370,10 +369,10 @@ function GraphMap({ center, onPick, onGone, onDetails }: { center?: string; onPi
     setBox([x - (event.clientX - start.x) * s, y - (event.clientY - start.y) * s, w, h])
   }
   const up = () => { drag.current = undefined }
-  const middle = center ? nodes.find(node => node.id === center)?.name : undefined
+  const middle = nodes.find(node => node.id === center)?.name ?? ''
   return <div className="graph-map">
-    <div className="graph-map-bar">{more > 0 && <span>+{more} more</span>}<button type="button" className="button compact" disabled={!onDetails} onClick={onDetails}><FileText size={13} />Details</button><button type="button" className="button compact" onClick={() => setBox(undefined)}><RotateCcw size={13} />Reset</button></div>
-    <svg ref={attach} viewBox={view.join(' ')} role="group" aria-label={middle ? `Map around ${middle}` : 'Graph map'} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+    <div className="graph-map-bar">{more > 0 && <span>+{more} more</span>}<button type="button" className="button compact" onClick={onDetails}><FileText size={13} />Details</button><button type="button" className="button compact" onClick={() => setBox(undefined)}><RotateCcw size={13} />Reset</button></div>
+    <svg ref={attach} viewBox={view.join(' ')} role="group" aria-label={`Map around ${middle}`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
       <defs>{['line', 'member'].map(kind => <marker key={kind} id={`map-arrow-${kind}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" className={`map-arrow ${kind}`} /></marker>)}</defs>
       {[...pairs.values()].map(pair => { const arrow = `url(#map-arrow-${pair.member ? 'member' : 'line'})`
         return <g key={`${pair.a}-${pair.b}`} className={`map-edge${pair.member ? ' member' : ''}${pair.hidden ? ' hidden' : ''}`}>
@@ -393,8 +392,8 @@ export default function LibraryGraph({ tabs, selected, onSelect, onOpen }: { tab
   const [open, setOpen] = useState<Set<string>>(() => new Set())
   const [log, setLog] = useState<LogTarget>()
   const [details, setDetails] = useState(false)
-  // §3 (user 2026-11-15): the sidebar's type groups start closed, a type filter opens its own. P20c (user 2026-11-16): the right side is
-  // always the map, any selection recentres it, and its Details button opens the selected node's details in a dialog.
+  // §3 (user 2026-11-15): the sidebar's type groups start closed, a type filter opens its own. v0.30.1 (user 2026-11-18): the right side is
+  // empty until a node is selected, then the map around it; any selection recentres it, and Details opens its details in a dialog.
   const [groups, setGroups] = useState<Set<NodeType>>(() => new Set())
   useEffect(() => { const value = search.trim(); if (!value) return setTerm(''); const timer = setTimeout(() => setTerm(value), 300); return () => clearTimeout(timer) }, [search])
   const overview = useQuery({ queryKey: [...graphKeys.all, 'overview'], queryFn: () => graphAPI.overview(), ...options, refetchOnMount: 'always' })
@@ -452,9 +451,9 @@ export default function LibraryGraph({ tabs, selected, onSelect, onOpen }: { tab
         <button type="button" className="button compact" onClick={() => setLog({ name: '' })}><History size={13} />Log</button></div>
     </aside>
     <article className="reader-pane map-pane" aria-label="Graph page">
-      <GraphMap key={selected ?? ''} center={selected} onPick={pick} onGone={() => onSelect(undefined, true)} onDetails={selected ? () => setDetails(true) : undefined} />
+      {selected && <GraphMap key={selected} center={selected} onPick={pick} onGone={() => onSelect(undefined, true)} onDetails={() => setDetails(true)} />}
     </article>
-    <Modal open={details && !!selected} onOpenChange={setDetails} title="Details" description="" className="details-dialog">
+    <Modal open={details && !!selected} onOpenChange={setDetails} title="Details" description="" className="details-dialog nav-through">
       {selected && <NodeView key={selected} id={selected} onNode={node => onSelect(node.id)} onGone={() => { setDetails(false); onSelect(undefined, true) }}
         onOpen={location => { setDetails(false); onOpen(location) }} onLog={target => { setDetails(false); setLog(target) }} />}
     </Modal>
