@@ -46,6 +46,16 @@ OPENAI = [endpoint('embeddings', '/embeddings', 'embed', {'model': 'fixture-embe
 ODD = [endpoint('unreadable', '/odd', 'embed', {'input': 'hello', 'messages': [{'role': 'user', 'content': 'hi'}]}),  # answers an unknown shape
        endpoint('no_text', '/odd', 'generate', {'prompt': 'hello'})]  # sample has neither text / input nor messages
 CF_PATH = {'semantic': 'qwen3-embedding-0.6b'}
+# v0.30.3: local servers' formats — Ollama /api/embed, vLLM /v2/embed, llama.cpp's bare list of {index, embedding}, the documents /
+# results rerank of llama.cpp, vLLM, SGLang and OpenRouter, the texts / bare-list rerank of llama.cpp and SGLang — plus a rerank
+# whose reply holds no readable score.
+LOCAL_URL = 'http://127.0.0.1:1234'
+LOCAL = [endpoint('ollama', '/api/embed', 'embed', {'model': 'bge-m3', 'input': 'hello'}),
+         endpoint('vllm', '/v2/embed', 'embed', {'model': 'bge-m3', 'texts': ['hello']}),
+         endpoint('items', '/llama/embedding', 'embed', {'input': 'hello'}),
+         endpoint('documents', '/v1/rerank', 'rerank', {'model': 'bge-reranker-v2-m3', 'query': 'q', 'documents': ['a', 'b'], 'top_n': 1}),
+         endpoint('texts', '/rerank', 'rerank', {'query': 'q', 'texts': ['a', 'b']}),
+         endpoint('blank', '/v1/blank', 'rerank', {'query': 'q', 'documents': ['a']})]
 
 # Fixed concept vocabulary: a paraphrase sharing no keyword with an entry but the same concepts lands next to it (cosine 0.99);
 # 256 / 384 dimensions keep the hashed traces of unrelated texts apart (off-topic cosine <= 0.03).
@@ -108,6 +118,23 @@ class FakeAI:
         if path.endswith('/embeddings'):  # data in reverse order: a reader has to go by index
             data = [{'object': 'embedding', 'index': index, 'embedding': vector(text, 256)} for index, text in enumerate(texts('input'))]
             return httpx2.Response(200, json={'object': 'list', 'data': data[::-1], 'model': body.get('model'), 'usage': {'prompt_tokens': 1, 'total_tokens': 1}})
+        if path.endswith('/api/embed'):  # Ollama: a list of vectors under embeddings
+            return httpx2.Response(200, json={'model': body.get('model'), 'embeddings': [vector(text, 256) for text in texts('input')]})
+        if path.endswith('/v2/embed'):  # vLLM: embeddings.float
+            return httpx2.Response(200, json={'embeddings': {'float': [vector(text, 256) for text in texts('texts')]}})
+        if path.endswith('/llama/embedding'):  # a bare list of {index, embedding}, last first
+            return httpx2.Response(200, json=[{'index': index, 'embedding': vector(text, 256)} for index, text in enumerate(texts('input'))][::-1])
+        favour = lambda index, text: 7.5 if 'kingfisher' in text.lower() else -1.0 - index / 100
+        if path.endswith('/v1/rerank'):  # best first, cut to top_n
+            ranked = sorted(({'index': index, 'relevance_score': favour(index, text), 'document': {'text': text}}
+                             for index, text in enumerate(body.get('documents') or [])), key=lambda item: -item['relevance_score'])
+            return httpx2.Response(200, json={'model': body.get('model'), 'results': ranked[:body.get('top_n') or len(ranked)]})
+        if path.endswith('/rerank'):  # llama.cpp with texts, SGLang: a bare list of {index, score}, best first
+            ranked = sorted(({'index': index, 'score': favour(index, text)} for index, text in enumerate(body.get('texts') or [])),
+                            key=lambda item: -item['score'])
+            return httpx2.Response(200, json=ranked)
+        if path.endswith('/v1/blank'):
+            return httpx2.Response(200, json={'results': [{'position': 0, 'value': 1.0}]})
         if path.endswith('bge-reranker-base'):  # favours 'kingfisher'; unsorted, scores outside 0-1
             contexts = [item.get('text', '') if isinstance(item, dict) else '' for item in body.get('contexts') or []]
             scores = [{'id': index, 'score': 7.5 if 'kingfisher' in text.lower() else -1.0 - index / 100} for index, text in enumerate(contexts)]

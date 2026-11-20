@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import pytest
 
-from .conftest import (APIS, BODY, CF_PATH, CF_URL, CLOUDFLARE, MEMORY, OA_URL, ODD, ODD_URL, OPENAI, PARAPHRASE, QDRANT, RANKING, Agent,
+from .conftest import (APIS, BODY, CF_PATH, CF_URL, CLOUDFLARE, LOCAL, LOCAL_URL, MEMORY, OA_URL, ODD, ODD_URL, OPENAI, PARAPHRASE, QDRANT, RANKING, Agent,
                        connect, create, error, explain, get, ok, patch, put_layer, rank, reindex, retrieval, settle, turn_off, turn_on)
 
 DEPLOY = {'title': 'Deploy FastAPI behind nginx', 'approach': f'uvicorn behind an nginx server {BODY}', 'scope': 'superme'}
@@ -110,6 +110,26 @@ def test_rerank_reorders_and_falls_back_and_a_new_embedding_model_rebuilds(start
         assert all(item['title'] in rebuilt for item in (target, bird)) and not fake.bodies('qwen3-embedding-0.6b', seen)
         ids, semantic = agent.recall(query=PARAPHRASE)
         assert semantic and ids[:2] == [target['id'], bird['id']]
+
+@pytest.mark.parametrize('embedding, rerank', [('ollama', 'documents'), ('vllm', 'texts'), ('items', 'documents')])
+def test_local_servers_formats_work_and_an_unreadable_rerank_is_refused(start, fake, embedding, rerank):
+    """v0.30.3 (user 2026-11-20): no provider's format is assumed. Ollama and vLLM embeddings, llama.cpp's bare list of
+    {index, embedding}, and the documents (llama.cpp, vLLM, SGLang, OpenRouter) and texts (llama.cpp, SGLang) reranks work like
+    Cloudflare's; documents a reply leaves out (top_n) keep their fused order after the scored ones; a rerank whose reply holds
+    no readable score is refused when the layer is turned on."""
+    with start() as active:
+        target = create(active, **QDRANT)
+        bird = create(active, title='Kingfisher mutex guards the cache', approach=f'Take the mutex before writing cache files. {BODY}', scope='superme')
+        local = connect(active, 'local', LOCAL_URL, LOCAL)
+        error(put_layer(active, 'semantic', (local, embedding), rerank=(local, 'blank')), 422, 'memory_endpoint_format')
+        assert turn_on(active, 'semantic', (local, embedding), rerank=(local, rerank))['semantic']['dimension'] == 256
+        settle(active, semantic=2)
+        seen = len(fake.requests)
+        ids, semantic = Agent(active).recall(query=PARAPHRASE)
+        assert semantic and ids[:2] == [bird['id'], target['id']]  # bird scored, target left out by top_n or scored lower
+        [asked] = fake.bodies('rerank', seen)
+        documents = asked['documents' if rerank == 'documents' else 'texts']
+        assert asked['query'] == PARAPHRASE and len(documents) == 2 and all(isinstance(item, str) for item in documents)
 
 def test_near_duplicates_by_cosine_are_similar_and_off_then_on_reuses_vectors(start, fake):
     with start() as active:

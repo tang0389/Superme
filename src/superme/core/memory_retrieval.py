@@ -12,6 +12,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import math
 import threading
 import time
 from contextlib import nullcontext
@@ -64,25 +65,35 @@ def _pauses(exc: BaseException) -> bool:
     return isinstance(exc, HubError) and exc.status_code >= 500
 
 
-# ----- endpoint formats (Cloudflare Workers AI and OpenAI-compatible) -----
+# ----- endpoint formats: read from the shapes of the sample and the reply, no provider assumed (user 2026-11-20) -----
 
 def embed_request(sample, texts: list[str]) -> dict:
+    """The texts go under the key the sample uses: input (OpenAI-compatible: LM Studio, Ollama, llama.cpp, vLLM, SGLang,
+    OpenRouter), text (Cloudflare), texts (vLLM /v2/embed)."""
     if isinstance(sample, dict):
-        for key in ("text", "input"):
+        for key in ("input", "text", "texts"):
             if key in sample:
                 return dict(sample, **{key: texts})
     raise bad_format()
 
 
-def read_vectors(body, count: int) -> list[list[float]]:
-    data = None
+def _vectors(body):
+    """data (OpenAI-compatible), result.data (Cloudflare), embeddings (Ollama /api/embed; {"float": ...} from vLLM /v2/embed)
+    or a bare list (llama.cpp /embeddings); items given as {index, embedding} are put in index order."""
     if isinstance(body, dict):
         result = body.get("result")
-        if isinstance(result, dict) and isinstance(result.get("data"), list):
-            data = result["data"]
-        elif isinstance(body.get("data"), list) and all(isinstance(item, dict) for item in body["data"]):
-            items = sorted(body["data"], key=lambda item: item["index"] if type(item.get("index")) is int else 0)
-            data = [item.get("embedding") for item in items]
+        body = (result["data"] if isinstance(result, dict) and "data" in result
+                else body.get("data", body.get("embeddings")))
+        if isinstance(body, dict):
+            body = body.get("float")
+    if isinstance(body, list) and body and all(isinstance(item, dict) for item in body):
+        items = sorted(body, key=lambda item: item["index"] if type(item.get("index")) is int else 0)
+        return [item.get("embedding") for item in items]
+    return body
+
+
+def read_vectors(body, count: int) -> list[list[float]]:
+    data = _vectors(body)
     if (not isinstance(data, list) or len(data) != count
             or not all(isinstance(vector, list) and vector and all(isinstance(x, (int, float)) and not isinstance(x, bool)
                                                                 for x in vector) for vector in data)
@@ -92,22 +103,38 @@ def read_vectors(body, count: int) -> list[list[float]]:
 
 
 def rerank_request(sample, query: str, documents: list[str]) -> dict:
-    if isinstance(sample, dict) and "query" in sample and "contexts" in sample:
-        return dict(sample, query=query, contexts=[{"text": document} for document in documents])
+    """The documents go under the key the sample uses: documents (llama.cpp, vLLM, SGLang, OpenRouter), texts (llama.cpp),
+    contexts (Cloudflare), as strings or as {"text": ...} like its items."""
+    if isinstance(sample, dict) and "query" in sample:
+        for key in ("documents", "texts", "contexts"):
+            if isinstance(sample.get(key), list):
+                objects = bool(sample[key]) and isinstance(sample[key][0], dict)
+                return dict(sample, query=query, **{key: [{"text": document} if objects else document for document in documents]})
     raise bad_format()
 
 
-def read_scores(body, count: int) -> list[float]:
-    result = body.get("result") if isinstance(body, dict) else None
-    items = result.get("response") if isinstance(result, dict) else None
+def read_scores(body, count: int) -> dict[int, float]:
+    """Score per document index from results / data (index, relevance_score), result.response (Cloudflare: id, score) or a bare
+    list (SGLang, llama.cpp with texts: index, score), in any order; a reply may score only some documents (top_n). None readable is a format error."""
+    items = body
+    if isinstance(body, dict):
+        result = body.get("result")
+        items = next((body[key] for key in ("results", "data") if isinstance(body.get(key), list)),
+                     result.get("response") if isinstance(result, dict) else None)
     if not isinstance(items, list):
         raise bad_format()
-    scores = [float("-inf")] * count
+    scores = {}
     for item in items:
-        if (isinstance(item, dict) and type(item.get("id")) is int and 0 <= item["id"] < count
-                and isinstance(item.get("score"), (int, float)) and not isinstance(item["score"], bool)):
-            scores[item["id"]] = float(item["score"])
-    return scores
+        if not isinstance(item, dict):
+            continue
+        index = item.get("index", item.get("id"))
+        score = item.get("relevance_score", item.get("score"))
+        if (type(index) is int and 0 <= index < count and isinstance(score, (int, float)) and not isinstance(score, bool)
+                and math.isfinite(score)):
+            scores[index] = float(score)
+    if not scores:
+        raise bad_format()
+    return dict(sorted(scores.items()))
 
 
 def _json_or_text(text: str):
@@ -640,8 +667,8 @@ class MemoryRetrieval:
                                  len(ids))
         except Exception:
             return ids, {}
-        ordered = [item for _, item in sorted(zip(scores, ids), key=lambda pair: -pair[0])]
-        return ordered, dict(zip(ids, scores))
+        scored = {ids[index]: score for index, score in scores.items()}  # documents the reply left out keep their fused order after these
+        return sorted(scored, key=lambda item: -scored[item]) + [item for item in ids if item not in scored], scored
 
     def _candidates(self, args: dict, config: dict, vector, limit: int, allowed: set[str] | None) -> dict:
         """Weighted reciprocal rank fusion of the keyword and semantic lanes, times the recency factor; `allowed` filters both."""
