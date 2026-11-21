@@ -21,6 +21,8 @@
   --accent-soft: #eeebfb;
   --accent-text: #6b5dc5;
   --danger: #bf505a;
+  --ok: #2e7d4f;
+  --warn: #a86a12;
   --map-direction: #7163d4;
   --map-problem: #c9564c;
   --map-technique: #2f7bd0;
@@ -46,6 +48,8 @@
   --accent-soft: #302b47;
   --accent-text: #b3a7f4;
   --danger: #e2838d;
+  --ok: #6cc08b;
+  --warn: #e0b45a;
   --map-direction: #9b8cf1;
   --map-problem: #e58a80;
   --map-technique: #74a9ef;
@@ -454,6 +458,10 @@ select:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .dialog-heading h2 { overflow-wrap: anywhere; min-width: 0; }
 .detail-facts > div { gap: 15px; }
 .detail-facts strong { overflow-wrap: anywhere; min-width: 0; }
+.fact-action { padding: 0; margin-left: 4px; line-height: inherit; }
+.sign-state.ok { color: var(--ok); }
+.sign-state.warn { color: var(--warn); }
+.sign-state.wait { color: var(--accent-text); }
 @media (max-width: 820px) {
   .heading-actions { gap: 6px; }
   .heading-actions .button { font-size: 11px; padding: 6px 9px; }

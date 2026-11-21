@@ -216,6 +216,13 @@ fn window_action(app: &AppHandle, request: &Url) {
                 reveal_in_finder(&path);
             }
         }
+        // P22: an OAuth sign-in page opens in the default browser; https only.
+        Some("open-url") => {
+            let target = request.query_pairs().find(|(key, _)| key == "url").map(|(_, value)| value.into_owned());
+            if let Some(target) = target.filter(|url| Url::parse(url).map(|url| url.scheme() == "https").unwrap_or(false)) {
+                open_in_browser(&target);
+            }
+        }
         _ => {}
     }
 }

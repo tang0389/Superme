@@ -19,7 +19,7 @@ MAX_BYTES = 1024 * 1024
 BACKUP_COUNT = 3
 _EVENTS = {"runtime_started", "runtime_stopped", "startup_failed", "http_request", "http_error", "api_call", "memory_tool", "library_tool", "skill_tool", "tool_call", "backup_created",
            "shutdown_requested", "memory_index", "client_call", "tool_map_failed",
-           "clients_refresh_failed", "auto_backup_failed", "graph_tidy_failed"}
+           "clients_refresh_failed", "auto_backup_failed", "graph_tidy_failed", "mcp_oauth"}
 _METHODS = {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "CONNECT"}
 _ROUTES = {
     "/health", "/ready", "/api/v1/settings", "/api/v1/resources",
@@ -27,6 +27,7 @@ _ROUTES = {
     "/api/v1/mcp/servers", "/api/v1/mcp/servers/{id}", "/api/v1/mcp/import",
     "/api/v1/mcp/servers/{id}/test", "/api/v1/mcp/servers/{id}/tools",
     "/api/v1/mcp/servers/{id}/enabled", "/mcp",
+    "/api/v1/mcp/servers/{id}/oauth/start", "/api/v1/mcp/servers/{id}/oauth", "/api/v1/mcp/servers/{id}/oauth/pending", "/oauth/callback",
     "/api/v1/credentials", "/api/v1/credentials/{id}",
     "/api/v1/api/connections", "/api/v1/api/connections/{id}",
     "/api/v1/api/connections/{id}/test", "/api/v1/api/connections/{id}/enabled",
@@ -96,6 +97,9 @@ def _safe_fields(fields: dict) -> dict:
         value = fields.get(key)
         if isinstance(value, str) and 0 < len(value) <= maximum and value.isprintable():
             result[key] = value
+    step = fields.get("step")  # P22 mcp_oauth
+    if step in {"start", "callback", "refresh", "sign_out"}:
+        result["step"] = step
     layer = fields.get("layer")  # P11 memory_index
     if layer == "semantic":
         result["layer"] = layer

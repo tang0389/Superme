@@ -23,7 +23,9 @@ from sqlalchemy import delete, select, update
 
 from .errors import HubError, validation_error
 from . import icons
-from .mcp_config import credential_ids, import_document, metadata_fields, stored_names, text, validate_config
+from .mcp_config import _secret_items, credential_ids, import_document, metadata_fields, stored_names, text, validate_config
+from .mcp_oauth import (EXCHANGE_SECONDS, AuthorizationCodeResult, KeyringStorage, Provider, SignIns, oauth_key, provided_client,
+                        safe_error)
 from .registry import _id, _now, _version
 from .store import gateway_names, mcp_servers, resources
 
@@ -43,12 +45,18 @@ def denied() -> HubError:
     return HubError("tool_unavailable", "Tool is not currently available.", 409)
 
 
-def server_dto(resource: dict, server: dict) -> dict:
+def server_dto(resource: dict, server: dict, oauth: dict | None = None) -> dict:
     status = ("failed" if server["last_error"] else "unconfigured" if not server["tested"]
               else "ready" if resource["enabled"] else "stopped")
-    return dict(resource, status=status, icon=server.get("icon"), **{key: server[key] for key in (
+    return dict(resource, status=status, icon=server.get("icon"), oauth=oauth, **{key: server[key] for key in (
         "config", "tested", "last_test_at", "last_error", "tools"
     )})
+
+
+def _oauth_identity(config: dict) -> tuple:
+    """What a sign-in is bound to: the server URL and the client the user gave (P22)."""
+    auth = config.get("auth") or {}
+    return config.get("url"), bool(auth), auth.get("client_id"), json.dumps(auth.get("client_secret"), sort_keys=True)
 
 
 def server_icon(info) -> str | None:
@@ -145,10 +153,18 @@ async def _reject_redirect(response):
         raise HubError("upstream_auth_required", "The MCP server rejected the request as unauthorized; check its key or headers.", 502)
 
 
+async def _reject_redirect_only(response):
+    # P22: with OAuth the auth flow answers 401 and 403 itself; hooks run before it sees the response.
+    if 300 <= response.status_code < 400:
+        raise HubError("upstream_redirect", "MCP redirects are not supported.", 502)
+
+
 def _http_client(**kwargs):
+    auth = kwargs.get("auth")
     return httpx2.AsyncClient(
-        headers=kwargs.get("headers"), auth=None, trust_env=False, follow_redirects=False,
-        timeout=httpx2.Timeout(5.0, read=CALL_TIMEOUT), event_hooks={"response": [_reject_redirect]},
+        headers=kwargs.get("headers"), auth=auth, trust_env=False, follow_redirects=False,
+        timeout=httpx2.Timeout(5.0, read=CALL_TIMEOUT),
+        event_hooks={"response": [_reject_redirect if auth is None else _reject_redirect_only]},
     )
 
 
@@ -163,7 +179,7 @@ def _upstream_error(exc: BaseException) -> HubError:
         if id(current) in visited:
             continue
         visited.add(id(current))
-        if isinstance(current, HubError) and (current.code.startswith("upstream_") or current.code == "unsupported_launcher"):
+        if isinstance(current, HubError) and (current.code.startswith(("upstream_", "oauth_")) or current.code == "unsupported_launcher"):
             return current
         if isinstance(current, (TimeoutError, httpx2.TimeoutException)) or (isinstance(current, MCPError) and current.code == REQUEST_TIMEOUT):
             timeout = True
@@ -189,19 +205,26 @@ class SecretFields:
 
     def _keep_secrets(self, resource_id: str, config: dict, previous: dict) -> tuple[dict, bool]:
         """Writes secrets typed into the form to the keyring; returns the config to store and whether a value changed."""
-        field = "env" if "env" in config else "headers" if "headers" in config else None
-        if field is None:
-            return config, False
-        extras, kept, written = dict(config[field]), stored_names(previous), False
-        for name, item in extras.items():
+        kept, written = stored_names(previous), False
+
+        def keep(name, item):
+            nonlocal written
             if item == {"stored": True} and name not in kept:
                 raise validation_error()
             if isinstance(item, dict) and "secret" in item:
                 if self.credentials is None:
                     raise HubError("credential_store_unavailable", "Credential store did not keep the secret.", 500)
                 self.credentials.write_secret(f"{self.SECRET_PREFIX}:{resource_id}:{name}", item["secret"])
-                extras[name], written = {"stored": True}, True
-        return {**config, field: extras}, written
+                written = True
+                return {"stored": True}
+            return item
+
+        field = "env" if "env" in config else "headers" if "headers" in config else None
+        if field is not None:
+            config = {**config, field: {name: keep(name, item) for name, item in config[field].items()}}
+        if isinstance((config.get("auth") or {}).get("client_secret"), dict):  # P22
+            config = {**config, "auth": {**config["auth"], "client_secret": keep("oauth:client_secret", config["auth"]["client_secret"])}}
+        return config, written
 
     def _forget_secrets(self, resource_id: str, names) -> None:
         for name in names if self.credentials else ():
@@ -229,6 +252,10 @@ class MCPManager(SecretFields):
         self._pending = 0
         self._tasks: set[asyncio.Task] = set()
         self._closing = False
+        self.oauth = SignIns()  # P22: pending sign-ins, the providers sessions share, what the keyring holds per server
+        self._providers: dict[str, tuple] = {}
+        self._oauth_state: dict[str, dict] = {}
+        self._loop: asyncio.AbstractEventLoop | None = None
         # Dependency loggers may render upstream text and URLs; keep them out
         # of the process output. The business logger records fixed codes only.
         for namespace in ("fastmcp.client", "mcp.client", "httpx2", "httpcore2"):
@@ -269,7 +296,7 @@ class MCPManager(SecretFields):
         self._check_credentials(connection, config)
         now = _now()
         resource = dict(fields, id=str(uuid4()), version=1, status="unconfigured", created_at=now, updated_at=now)
-        typed = [name for name, item in (config.get("env") or config.get("headers") or {}).items() if isinstance(item, dict) and "secret" in item]
+        typed = [name for name, item in _secret_items(config).items() if isinstance(item, dict) and "secret" in item]
         try:
             config, _ = self._keep_secrets(resource["id"], config, {})
             server = {"resource_id": resource["id"], "config": config, "tested": False,
@@ -315,6 +342,7 @@ class MCPManager(SecretFields):
             fields = metadata_fields(changes.get("name", current["name"]), changes.get("description", current["description"]))
             values = {key: fields[key] for key in ("name", "description")}
             written = False
+            retyped = isinstance(((config or {}).get("auth") or {}).get("client_secret"), dict) and "secret" in config["auth"]["client_secret"]
             if config is not None:
                 self._check_credentials(connection, config)
                 config, written = self._keep_secrets(resource_id, config, previous)
@@ -325,6 +353,8 @@ class MCPManager(SecretFields):
             row = self._cas(connection, resource_id, expected_version, **values)
             connection.execute(update(mcp_servers).where(mcp_servers.c.resource_id == resource_id).values(**server))
         self._forget_secrets(resource_id, stored_names(previous) - stored_names(server["config"]))
+        if config is not None and (retyped or _oauth_identity(previous) != _oauth_identity(server["config"])):
+            self._forget_oauth(resource_id)  # P22: another server or client signs in again
         return server_dto(row, server)
 
     def select_tools(self, resource_id: str, expected_version: int, selected_tools: list[str]) -> dict:
@@ -366,6 +396,8 @@ class MCPManager(SecretFields):
                 raise conflict()
             connection.execute(delete(resources).where(resources.c.id == resource_id))
         self._forget_secrets(resource_id, stored_names(server["config"]))
+        if server["config"].get("auth"):
+            self._forget_oauth(resource_id)
 
     def _finish_test(self, snapshot: dict, tools: list[dict] | None, error: HubError | None, icon: str | None = None) -> dict:
         with self.store.transaction(write=True) as connection:
@@ -448,8 +480,9 @@ class MCPManager(SecretFields):
                                   auth=None, cache=False, log_handler=_ignore_log, progress_handler=_ignore_log) as client:
                     yield client
         else:
+            auth = await self._oauth_provider(server["id"], config) if config.get("auth") else None
             transport = StreamableHttpTransport(url=config["url"], headers=await self._resolve(server["id"], config.get("headers", {})),
-                                                auth=None, httpx_client_factory=_http_client)
+                                                auth=auth, httpx_client_factory=_http_client)
             async with Client(transport, name="superme-upstream", timeout=CALL_TIMEOUT, init_timeout=TEST_TIMEOUT,
                               auth=None, cache=False, log_handler=_ignore_log, progress_handler=_ignore_log) as client:
                 yield client
@@ -544,6 +577,138 @@ class MCPManager(SecretFields):
             raise
         except Exception as exc:
             raise _upstream_error(exc) from None
+
+    # ----- P22 OAuth sign-in -----
+
+    def with_oauth(self, dto: dict) -> dict:
+        """The DTO's `oauth` view; reads the keyring once per server and process (worker thread)."""
+        auth = (dto.get("config") or {}).get("auth")
+        if not auth:
+            return dto
+        state = self._oauth_state.get(dto["id"])
+        if state is None:
+            stored = KeyringStorage(self.credentials, dto["id"], None, None).read()
+            state = self._oauth_state[dto["id"]] = {"signed_in": isinstance(stored.get("tokens"), dict),
+                                                     "registered": isinstance(stored.get("client"), dict)}
+        client = "provided" if auth.get("client_id") else "registered" if state["registered"] else None
+        return {**dto, "oauth": {"signed_in": state["signed_in"], "pending": dto["id"] in self.oauth.pending, "client": client}}
+
+    def _forget_oauth(self, resource_id: str) -> None:
+        """Tokens and registration go (sign out, delete, a changed server or client); called from worker threads."""
+        if self.credentials is not None:
+            self.credentials.forget_secret(oauth_key(resource_id))
+        self._oauth_state[resource_id] = {"signed_in": False, "registered": False}
+        self._providers.pop(resource_id, None)
+        if self._loop is not None and resource_id in self.oauth.pending:
+            self._loop.call_soon_threadsafe(self.oauth.cancel, resource_id)
+
+    def _signed_out(self, resource_id: str) -> None:
+        self._oauth_state[resource_id] = {**self._oauth_state.get(resource_id, {"registered": True}), "signed_in": False}
+
+    async def _client_secret(self, resource_id: str, config: dict) -> str | None:
+        item = (config.get("auth") or {}).get("client_secret")
+        return (await self._resolve(resource_id, {"oauth:client_secret": item}))["oauth:client_secret"] if isinstance(item, dict) else None
+
+    async def _oauth_provider(self, resource_id: str, config: dict):
+        """One provider per server and configuration, so parallel sessions share its lock and a single refresh."""
+        key = _oauth_identity(config)
+        cached = self._providers.get(resource_id)
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        provided = provided_client(config, await self._client_secret(resource_id, config), "http://127.0.0.1/oauth/callback")
+        cached = self._providers.get(resource_id)  # another first call may have built it while the secret was read
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        provider = Provider(config["url"], KeyringStorage(self.credentials, resource_id, None, provided),
+                            on_signed_out=lambda: self._signed_out(resource_id),
+                            on_refresh=lambda status: asyncio.to_thread(self._log_oauth, resource_id, "refresh", status))
+        self._providers[resource_id] = (key, provider)
+        return provider
+
+    def _log_oauth(self, resource_id: str, step: str, status: str) -> None:
+        self.runtime.log("mcp_oauth", resource_id=resource_id, step=step, status=status)
+
+    async def _oauth_server(self, resource_id: str, expected_version: int | None) -> dict:
+        server = await asyncio.to_thread(self.get, resource_id)
+        if expected_version is not None and server["version"] != expected_version:
+            raise conflict()
+        if server["config"].get("transport") != "streamable-http" or not server["config"].get("auth"):
+            raise HubError("mcp_not_oauth", "This MCP server does not sign in with OAuth.", 409)
+        return server
+
+    async def oauth_start(self, resource_id: str, expected_version: int, redirect_uri: str) -> dict:
+        _version(expected_version)
+        server = await self._oauth_server(_id(resource_id), expected_version)
+        self._loop = asyncio.get_running_loop()
+        config = server["config"]
+        provided = provided_client(config, await self._client_secret(server["id"], config), redirect_uri)
+        storage = KeyringStorage(self.credentials, server["id"], redirect_uri, provided, fresh=True)
+        try:
+            url = await self.oauth.start(server["id"], lambda redirect, callback: Provider(
+                config["url"], storage, redirect_handler=redirect, callback_handler=callback),
+                lambda **kwargs: _http_client(**kwargs), config["url"], await self._resolve(server["id"], config.get("headers", {})))
+        except HubError as exc:
+            await asyncio.to_thread(self._log_oauth, server["id"], "start", exc.code)
+            raise
+        await asyncio.to_thread(self._log_oauth, server["id"], "start", "pending")
+        return {"authorization_url": url}
+
+    def oauth_cancel(self, resource_id: str) -> None:
+        self.oauth.cancel(_id(resource_id))
+
+    async def oauth_sign_out(self, resource_id: str, expected_version: int) -> None:
+        _version(expected_version)
+        server = await self._oauth_server(_id(resource_id), expected_version)
+        self.oauth.cancel(server["id"])
+        await asyncio.to_thread(self._forget_oauth, server["id"])
+        await asyncio.to_thread(self._log_oauth, server["id"], "sign_out", "signed_out")
+
+    def _record_error(self, resource_id: str, code: str, message: str) -> None:
+        with self.store.transaction(write=True) as connection:
+            connection.execute(update(mcp_servers).where(mcp_servers.c.resource_id == resource_id)
+                               .values(last_error={"code": code, "message": message}))
+        self._log_oauth(resource_id, "callback", code)
+
+    async def oauth_callback(self, query: dict) -> tuple[int, str]:
+        """The browser coming back: (status, plain text). An unknown or used state changes nothing."""
+        state = query.get("state") or ""
+        entry = self.oauth.by_state(state) if state else None
+        resource_id = next((key for key, item in self.oauth.pending.items() if item is entry), None)
+        if entry is None or resource_id is None or entry.get("used"):
+            return 400, "This sign-in link has expired. Start again in Superme."
+        entry["used"] = True
+        if query.get("error"):
+            message = f"Sign-in failed: {safe_error(query['error'])}"
+            if not entry["code"].done():
+                entry["code"].set_exception(HubError("oauth_denied", message, 400))
+            await asyncio.to_thread(self._record_error, resource_id, "oauth_denied", message)
+            return 400, message
+        if not entry["code"].done():
+            entry["code"].set_result(AuthorizationCodeResult(code=query.get("code") or "", state=state, iss=query.get("iss")))
+        try:
+            async with asyncio.timeout(EXCHANGE_SECONDS):
+                await asyncio.shield(entry["task"])
+        except asyncio.CancelledError:
+            if not entry["task"].cancelled():
+                raise
+            return 400, "This sign-in link has expired. Start again in Superme."  # cancelled, signed out or deleted meanwhile
+        except Exception:
+            entry["task"].cancel()
+            await asyncio.to_thread(self._record_error, resource_id, "oauth_token_failed", "Sign-in failed. Try again in Superme.")
+            return 502, "Sign-in failed. Try again in Superme."
+        try:
+            server = await asyncio.to_thread(self.get, resource_id)
+        except HubError:  # deleted meanwhile: what the sign-in stored goes too
+            await asyncio.to_thread(self._forget_oauth, resource_id)
+            return 400, "This sign-in link has expired. Start again in Superme."
+        self._oauth_state[resource_id] = {"signed_in": True, "registered": True}
+        self._providers.pop(resource_id, None)
+        await asyncio.to_thread(self._log_oauth, resource_id, "callback", "signed_in")
+        test = asyncio.create_task(self.test(resource_id, server["version"]))  # the result lands in tested / tools / last_error
+        self._tasks.add(test)
+        test.add_done_callback(lambda task: (self._tasks.discard(task), task.cancelled() or task.exception()))
+        name = "".join(character for character in server["name"] if character.isprintable())
+        return 200, f"Signed in to {name}. You can close this tab."
 
     async def close(self):
         self._closing = True

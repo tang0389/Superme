@@ -8,7 +8,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query, Request, Response
 from pathlib import Path
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from starlette.concurrency import run_in_threadpool
 
 from superme.core import backup as backup_module, icons as icons_module, library as library_module, onboarding, tools as tools_module
@@ -116,12 +116,13 @@ def ready_manager(request: Request):
 @router.get("/api/v1/mcp/servers")
 async def list_mcp_servers(request: Request):
     manager = ready_manager(request)
-    return {"items": await run_in_threadpool(manager.list)}
+    return {"items": await run_in_threadpool(lambda: [manager.with_oauth(item) for item in manager.list()])}
 
 
 @router.post("/api/v1/mcp/servers", status_code=201)
 async def create_mcp_server(request: Request, payload: MCPCreate):
-    return await run_in_threadpool(ready_manager(request).create, payload.model_dump())
+    manager = ready_manager(request)
+    return await run_in_threadpool(lambda: manager.with_oauth(manager.create(payload.model_dump())))
 
 
 @router.post("/api/v1/mcp/import", status_code=201)
@@ -132,28 +133,60 @@ async def import_mcp_servers(request: Request, payload: MCPImport):
 
 @router.get("/api/v1/mcp/servers/{id}")
 async def get_mcp_server(request: Request, id: str):
-    return await run_in_threadpool(ready_manager(request).get, id)
+    manager = ready_manager(request)
+    return await run_in_threadpool(lambda: manager.with_oauth(manager.get(id)))
 
 
 @router.patch("/api/v1/mcp/servers/{id}")
 async def patch_mcp_server(request: Request, id: str, payload: MCPPatch):
     changes = payload.model_dump(exclude_unset=True, exclude={"expected_version"})
-    return await run_in_threadpool(ready_manager(request).patch, id, payload.expected_version, changes)
+    manager = ready_manager(request)
+    return await run_in_threadpool(lambda: manager.with_oauth(manager.patch(id, payload.expected_version, changes)))
 
 
 @router.post("/api/v1/mcp/servers/{id}/test")
 async def test_mcp_server(request: Request, id: str, payload: MCPVersion):
-    return await ready_manager(request).test(id, payload.expected_version)
+    manager = ready_manager(request)
+    return await run_in_threadpool(manager.with_oauth, await manager.test(id, payload.expected_version))
 
 
 @router.put("/api/v1/mcp/servers/{id}/tools")
 async def select_mcp_tools(request: Request, id: str, payload: MCPTools):
-    return await run_in_threadpool(ready_manager(request).select_tools, id, payload.expected_version, payload.selected_tools)
+    manager = ready_manager(request)
+    return await run_in_threadpool(lambda: manager.with_oauth(manager.select_tools(id, payload.expected_version, payload.selected_tools)))
 
 
 @router.put("/api/v1/mcp/servers/{id}/enabled")
 async def enable_mcp_server(request: Request, id: str, payload: MCPEnabled):
-    return await run_in_threadpool(ready_manager(request).set_enabled, id, payload.expected_version, payload.enabled)
+    manager = ready_manager(request)
+    return await run_in_threadpool(lambda: manager.with_oauth(manager.set_enabled(id, payload.expected_version, payload.enabled)))
+
+
+@router.post("/api/v1/mcp/servers/{id}/oauth/start")
+async def start_mcp_oauth(request: Request, id: str, payload: MCPVersion):
+    """P22: the authorization URL to open in the system browser; the browser comes back to /oauth/callback."""
+    port = request.url.port or request.app.state.runtime.settings.port
+    return await ready_manager(request).oauth_start(id, payload.expected_version, f"http://127.0.0.1:{port}/oauth/callback")
+
+
+@router.delete("/api/v1/mcp/servers/{id}/oauth/pending", status_code=204)
+async def cancel_mcp_oauth(request: Request, id: str):
+    ready_manager(request).oauth_cancel(id)
+    return Response(status_code=204)
+
+
+@router.delete("/api/v1/mcp/servers/{id}/oauth", status_code=204)
+async def sign_out_mcp_oauth(request: Request, id: str, expected_version: Annotated[QueryVersion, Query()]):
+    await ready_manager(request).oauth_sign_out(id, expected_version)
+    return Response(status_code=204)
+
+
+@router.get("/oauth/callback")
+async def mcp_oauth_callback(request: Request):
+    """P22: no access token here (a browser navigation); only a state Superme issued counts. Plain text, nothing echoed
+    before the state matched."""
+    status, text = await ready_manager(request).oauth_callback(dict(request.query_params))
+    return PlainTextResponse(text, status_code=status, headers={"Cache-Control": "no-store"})
 
 
 @router.delete("/api/v1/mcp/servers/{id}", status_code=204)

@@ -69,16 +69,48 @@ def _extras(value, header: bool) -> dict:
     return result
 
 
+def _auth(value, headers: dict) -> dict:
+    """P22: {"type": "oauth"} with an optional client the user registered: client_id, and client_secret written like a
+    header secret ({"secret": ...} write-only, {"credential": id} or {"stored": true})."""
+    if (not isinstance(value, dict) or value.get("type") != "oauth" or not value.keys() <= {"type", "client_id", "client_secret"}
+            or any(name.lower() == "authorization" for name in headers)):
+        raise validation_error()
+    result = {"type": "oauth"}
+    if "client_id" in value:
+        result["client_id"] = text(value["client_id"], 200).strip()
+        if not result["client_id"]:
+            raise validation_error()
+    if "client_secret" in value:
+        item = value["client_secret"]
+        if "client_id" not in result or not isinstance(item, dict):
+            raise validation_error()
+        if item == {"stored": True}:
+            result["client_secret"] = item
+        elif item.keys() == {"secret"}:
+            result["client_secret"] = {"secret": text(item["secret"], 4096)}
+        elif item.keys() == {"credential"}:
+            result["client_secret"] = {"credential": text(item["credential"], 64)}
+        else:
+            raise validation_error()
+    return result
+
+
+def _secret_items(config: dict) -> dict:
+    """Every secret-bearing value of a validated config by its keyring name (P22: the OAuth client secret is oauth:client_secret, a name no header or variable can have)."""
+    items = dict(config.get("env") or config.get("headers") or {})
+    if isinstance((config.get("auth") or {}).get("client_secret"), dict):
+        items["oauth:client_secret"] = config["auth"]["client_secret"]
+    return items
+
+
 def credential_ids(config: dict) -> set[str]:
     """Credentials a validated config refers to."""
-    extras = config.get("env") or config.get("headers") or {}
-    return {item["credential"] for item in extras.values() if isinstance(item, dict) and "credential" in item}
+    return {item["credential"] for item in _secret_items(config).values() if isinstance(item, dict) and "credential" in item}
 
 
 def stored_names(config: dict) -> set[str]:
     """Names whose value is this server's own secret in the keyring."""
-    extras = config.get("env") or config.get("headers") or {}
-    return {name for name, item in extras.items() if item == {"stored": True}}
+    return {name for name, item in _secret_items(config).items() if item == {"stored": True}}
 
 
 def validate_config(value, root: Path) -> dict:
@@ -111,10 +143,12 @@ def validate_config(value, root: Path) -> dict:
         env = _extras(value["env"], header=False) if "env" in value else {}
         return {"transport": transport, "command": command, "args": args, "cwd": str(path), **({"env": env} if env else {})}
     if transport == "streamable-http":
-        if not {"transport", "url"} <= value.keys() or not value.keys() <= {"transport", "url", "headers"}:
+        if not {"transport", "url"} <= value.keys() or not value.keys() <= {"transport", "url", "headers", "auth"}:
             raise validation_error()
         headers = _extras(value["headers"], header=True) if "headers" in value else {}
-        return {"transport": transport, "url": validate_url(value["url"]), **({"headers": headers} if headers else {})}
+        auth = _auth(value["auth"], headers) if "auth" in value else None
+        return {"transport": transport, "url": validate_url(value["url"]), **({"headers": headers} if headers else {}),
+                **({"auth": auth} if auth else {})}
     raise validation_error()
 
 

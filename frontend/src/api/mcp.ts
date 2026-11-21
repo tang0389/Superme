@@ -3,7 +3,10 @@ import { authHeaders, tokenRequired } from './token'
 
 /** P9: an env / header value is plain text or a stored credential (optionally after fixed text such as "Bearer "). */
 export type MCPExtra = string | { credential: string; prefix?: string } | { secret: string } | { stored: true }  // secret: write-only, kept in the Keychain
-export type MCPConfig = { transport: 'stdio'; command: string; args: string[]; cwd?: string; env?: Record<string, MCPExtra> } | { transport: 'streamable-http'; url: string; headers?: Record<string, MCPExtra> }
+/** P22: OAuth sign-in; client_id / client_secret only for a client the user registered with the service. */
+export type MCPAuth = { type: 'oauth'; client_id?: string; client_secret?: { secret: string } | { stored: true } | { credential: string } }
+export type MCPConfig = { transport: 'stdio'; command: string; args: string[]; cwd?: string; env?: Record<string, MCPExtra> } | { transport: 'streamable-http'; url: string; headers?: Record<string, MCPExtra>; auth?: MCPAuth }
+export interface MCPOAuth { signed_in: boolean; pending: boolean; client: 'registered' | 'provided' | null }
 export interface MCPTool {
   name: string
   gateway_name: string
@@ -30,6 +33,7 @@ export interface MCPServer {
   last_error: { code: string; message: string } | null
   tools: MCPTool[]
   icon?: string | null  // P9: the server's own logo from its last test, when it offers one
+  oauth?: MCPOAuth | null  // P22: null unless the server signs in with OAuth
 }
 export type NewMCPServer = { name: string; description?: string; config: MCPConfig }
 export type EditMCPServer = { expected_version: number; name?: string; description?: string; config?: MCPConfig }
@@ -47,7 +51,7 @@ function isConfig(value: unknown): value is MCPConfig {
   return object(value) && (value.transport === 'stdio' ? typeof value.command === 'string' && stringArray(value.args) && (value.cwd === undefined || typeof value.cwd === 'string') && isExtras(value.env) : value.transport === 'streamable-http' && typeof value.url === 'string' && isExtras(value.headers))
 }
 function isServer(value: unknown): value is MCPServer {
-  return object(value) && typeof value.id === 'string' && value.type === 'mcp' && typeof value.name === 'string' && typeof value.description === 'string' && typeof value.enabled === 'boolean' && stringArray(value.capabilities) && value.credential_ref === null && Number.isInteger(value.version) && Number(value.version) > 0 && ['unconfigured', 'stopped', 'ready', 'failed'].includes(String(value.status)) && typeof value.created_at === 'string' && typeof value.updated_at === 'string' && isConfig(value.config) && (value.icon === undefined || value.icon === null || typeof value.icon === 'string') && typeof value.tested === 'boolean' && nullableString(value.last_test_at) && (value.last_error === null || object(value.last_error) && typeof value.last_error.code === 'string' && typeof value.last_error.message === 'string') && Array.isArray(value.tools) && value.tools.every(tool => object(tool) && typeof tool.name === 'string' && typeof tool.gateway_name === 'string' && nullableString(tool.description) && object(tool.input_schema) && (tool.output_schema === null || object(tool.output_schema)) && typeof tool.selected === 'boolean')
+  return object(value) && typeof value.id === 'string' && value.type === 'mcp' && typeof value.name === 'string' && typeof value.description === 'string' && typeof value.enabled === 'boolean' && stringArray(value.capabilities) && value.credential_ref === null && Number.isInteger(value.version) && Number(value.version) > 0 && ['unconfigured', 'stopped', 'ready', 'failed'].includes(String(value.status)) && typeof value.created_at === 'string' && typeof value.updated_at === 'string' && isConfig(value.config) && (value.icon === undefined || value.icon === null || typeof value.icon === 'string') && (value.oauth === undefined || value.oauth === null || object(value.oauth) && typeof value.oauth.signed_in === 'boolean' && typeof value.oauth.pending === 'boolean') && typeof value.tested === 'boolean' && nullableString(value.last_test_at) && (value.last_error === null || object(value.last_error) && typeof value.last_error.code === 'string' && typeof value.last_error.message === 'string') && Array.isArray(value.tools) && value.tools.every(tool => object(tool) && typeof tool.name === 'string' && typeof tool.gateway_name === 'string' && nullableString(tool.description) && object(tool.input_schema) && (tool.output_schema === null || object(tool.output_schema)) && typeof tool.selected === 'boolean')
 }
 function readServer(value: unknown): MCPServer {
   if (!isServer(value)) throw new Error('invalid_response')
@@ -64,11 +68,17 @@ export function safeTestError(code?: string): string {
     case 'upstream_command_missing': return 'The launch command was not found. Install the MCP first, then enter the full path to its executable.'
     case 'upstream_redirect': return 'The server address redirects. Enter the final MCP address.'
     case 'upstream_no_tools': return 'The server listed no tools. Check its configuration and test again.'
+    case 'oauth_sign_in_required': return 'Sign in to this MCP server again.'
+    case 'oauth_client_required': return 'This server needs a client ID. Add one under Advanced.'
+    case 'oauth_discovery_failed': return "The server's sign-in could not be prepared. Check the address and retry."
+    case 'oauth_metadata_invalid': return "The server's sign-in address is not secure."
+    case 'oauth_token_failed': return 'Sign-in failed. Try again.'
+    case 'oauth_denied': return 'Sign-in was declined or failed. Try again.'
     default: return 'The last connection test failed. Check the configuration and retry.'
   }
 }
 function errorMessage(status: number, testing: boolean, code: string): string {
-  if (['unsupported_launcher', 'upstream_auth_required', 'upstream_command_missing', 'upstream_redirect', 'upstream_no_tools'].includes(code)) return safeTestError(code)
+  if (['unsupported_launcher', 'upstream_auth_required', 'upstream_command_missing', 'upstream_redirect', 'upstream_no_tools'].includes(code) || code.startsWith('oauth_')) return safeTestError(code)
   if (status === 409) return 'Configuration has changed. Refresh and retry.'
   if (status === 404) return 'This server no longer exists. Refresh the server list.'
   if (status === 422) return 'Configuration failed validation. Check the name, connection details and supported fields.'
@@ -114,6 +124,18 @@ export const mcpAPI = {
   tools: (id: string, version: number, selected_tools: string[]) => request(`/servers/${encodeURIComponent(id)}/tools`, readServer, 'PUT', { expected_version: version, selected_tools }),
   enabled: (id: string, version: number, enabled: boolean) => request(`/servers/${encodeURIComponent(id)}/enabled`, readServer, 'PUT', { expected_version: version, enabled }),
   remove: (id: string, version: number) => request(`/servers/${encodeURIComponent(id)}?expected_version=${version}`, () => undefined, 'DELETE'),
+  signIn: (id: string, version: number) => request(`/servers/${encodeURIComponent(id)}/oauth/start`, readAuthorization, 'POST', { expected_version: version }, true),
+  cancelSignIn: (id: string) => request(`/servers/${encodeURIComponent(id)}/oauth/pending`, () => undefined, 'DELETE'),
+  signOut: (id: string, version: number) => request(`/servers/${encodeURIComponent(id)}/oauth?expected_version=${version}`, () => undefined, 'DELETE'),
+}
+function readAuthorization(value: unknown): string {
+  if (!object(value) || typeof value.authorization_url !== 'string' || !value.authorization_url.startsWith('https://')) throw new Error('invalid_response')
+  return value.authorization_url
+}
+/** P22: the sign-in page opens in the system browser (the window hands it to macOS; a browser tab otherwise). */
+export function openSignIn(url: string, tab: Window | null) {
+  if (window.supermeWindow) { tab?.close(); window.location.href = `superme-window://open-url?url=${encodeURIComponent(url)}`; return }
+  if (tab) { tab.opener = null; tab.location.href = url } else window.open(url, '_blank', 'noopener,noreferrer')
 }
 export const displayError = (error: unknown) => error instanceof MCPError ? error.message : 'Operation failed. Retry.'
 export function serverStatus(server: MCPServer): string {

@@ -7,7 +7,7 @@ from uuid import UUID
 BASE = '/api/v1/mcp/servers'
 FIELDS = {'id','type','name','description','enabled','capabilities','credential_ref','icon',
           'version','status','created_at','updated_at','config','tested','last_test_at',
-          'last_error','tools'}
+          'last_error','tools','oauth'}  # P22: null unless the server signs in with OAuth
 TOOL_FIELDS = {'name','gateway_name','description','input_schema','output_schema','selected'}
 
 
