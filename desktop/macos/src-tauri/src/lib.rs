@@ -147,9 +147,12 @@ fn install_menu(app: &AppHandle) -> tauri::Result<()> {
 
 /// Reuse a healthy backend, otherwise start one and wait for it, then show it in the window.
 fn connect(window: &WebviewWindow, shared: &SharedUrl) {
-    let root = backend::repo_root();
+    let layout = match backend::Layout::current() {
+        Ok(layout) => layout,
+        Err(message) => return show(window, &message),
+    };
     let env_value = std::env::var("SUPERME_DATA_DIR").ok();
-    let data_dir = match backend::data_dir(env_value.as_deref(), &root) {
+    let data_dir = match layout.data_dir(env_value.as_deref()) {
         Ok(dir) => dir,
         Err(message) => return show(window, &message),
     };
@@ -159,8 +162,8 @@ fn connect(window: &WebviewWindow, shared: &SharedUrl) {
     if url.is_none() {
         show(window, "Starting the Superme backend…");
         let manual = format!("Log: {}\nRun manually:\n{}", data_dir.join(backend::LOG_FILE).display(),
-                             backend::command_line(&root, &data_dir));
-        if let Err(message) = backend::spawn_backend(&root, &data_dir) {
+                             backend::command_line(&layout, &data_dir));
+        if let Err(message) = backend::spawn_backend(&layout, &data_dir) {
             return show(window, &format!("Could not start the backend: {message}\n{manual}"));
         }
         match backend::wait_for_backend(&data_dir, Instant::now() + STARTUP_TIMEOUT) {

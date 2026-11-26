@@ -14,6 +14,9 @@ pub const REPO_ROOT: &str = env!("SUPERME_REPO_ROOT");
 pub const PYTHON3: &str = env!("SUPERME_DESKTOP_PYTHON3");
 pub const UV: &str = env!("SUPERME_DESKTOP_UV");
 pub const DEFAULT_DATA_DIR: &str = ".local/backend/state/desktop";
+/// P23: the packaged app's data directory under the user's home folder.
+pub const PACKAGED_DATA_DIR: &str = "Library/Application Support/Superme";
+pub const MACOS_KEYRING: &str = "keyring.backends.macOS.Keyring";
 pub const LOG_FILE: &str = "logs/desktop-backend.log";
 pub const TOKEN_FILE: &str = "config/token";
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
@@ -31,8 +34,12 @@ pub fn repo_root() -> PathBuf {
 
 /// SUPERME_DATA_DIR when set (absolute only), else the repository-local desktop state directory.
 pub fn data_dir(env_value: Option<&str>, repo_root: &Path) -> Result<PathBuf, String> {
+    data_dir_or(env_value, repo_root.join(DEFAULT_DATA_DIR))
+}
+
+fn data_dir_or(env_value: Option<&str>, default: PathBuf) -> Result<PathBuf, String> {
     match env_value.map(str::trim).filter(|value| !value.is_empty()) {
-        None => Ok(repo_root.join(DEFAULT_DATA_DIR)),
+        None => Ok(default),
         Some(value) if Path::new(value).is_absolute() => Ok(PathBuf::from(value)),
         Some(_) => Err("SUPERME_DATA_DIR must be an absolute path".to_string()),
     }
@@ -68,6 +75,64 @@ pub fn read_server_file(data_dir: &Path) -> Option<ServerInfo> {
     std::fs::read_to_string(server_file(data_dir)).ok().and_then(|text| parse_server_file(&text))
 }
 
+/// Where the backend comes from: this checkout (development) or the app bundle itself (P23).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Layout {
+    Repo { root: PathBuf },
+    /// `resources` is `<app>/Contents/Resources`; `home` stands for the workspace boundary.
+    Packaged { resources: PathBuf, home: PathBuf },
+}
+
+/// How to start the backend: program, arguments, working directory and the variables to set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Launch {
+    pub program: String,
+    pub args: Vec<String>,
+    pub cwd: PathBuf,
+    pub env: Vec<(String, String)>,
+}
+
+impl Layout {
+    /// The layout this binary was built for; a packaged app finds its bundle from its own executable.
+    pub fn current() -> Result<Layout, String> {
+        if env!("SUPERME_PACKAGED") != "1" {
+            return Ok(Layout::Repo { root: repo_root() });
+        }
+        let exe = std::env::current_exe().map_err(|error| format!("cannot locate the app: {error}"))?;
+        let contents = exe.parent().and_then(Path::parent).ok_or("cannot locate the app bundle")?;
+        let home = std::env::var_os("HOME").filter(|home| Path::new(home).is_absolute()).ok_or("HOME is not set")?;
+        Ok(Layout::Packaged { resources: contents.join("Resources"), home: PathBuf::from(home) })
+    }
+
+    /// SUPERME_DATA_DIR when set (absolute only), else this layout's default.
+    pub fn data_dir(&self, env_value: Option<&str>) -> Result<PathBuf, String> {
+        match self {
+            Layout::Repo { root } => data_dir(env_value, root),
+            Layout::Packaged { home, .. } => data_dir_or(env_value, home.join(PACKAGED_DATA_DIR)),
+        }
+    }
+
+    /// The packaged backend runs the bundled interpreter isolated (-I) and without writing bytecode (-B),
+    /// so nothing is ever written inside the signed app.
+    pub fn launch(&self, data_dir: &Path) -> Launch {
+        let data = data_dir.to_string_lossy().into_owned();
+        match self {
+            Layout::Repo { root } => {
+                let (program, args) = launch_command(root, data_dir);
+                Launch { program, args, cwd: root.clone(), env: vec![("SUPERME_KEYRING_BACKEND".into(), MACOS_KEYRING.into())] }
+            }
+            Layout::Packaged { resources, home } => Launch {
+                program: resources.join("python/bin/python3.12").to_string_lossy().into_owned(),
+                args: ["-I", "-B", "-m", "superme", "--data-dir", &data, "--ui-dir", &resources.join("ui").to_string_lossy()]
+                    .map(String::from).to_vec(),
+                cwd: data_dir.to_path_buf(),
+                env: vec![("SUPERME_WORKSPACE_ROOT".into(), home.to_string_lossy().into_owned()),
+                          ("PYTHON_KEYRING_BACKEND".into(), MACOS_KEYRING.into())],
+            },
+        }
+    }
+}
+
 /// The backend starts through the project runner, which owns the uv environment and its variables.
 pub fn launch_command(repo_root: &Path, data_dir: &Path) -> (String, Vec<String>) {
     let mut args = vec![repo_root.join("scripts/backend.py").to_string_lossy().into_owned()];
@@ -76,13 +141,20 @@ pub fn launch_command(repo_root: &Path, data_dir: &Path) -> (String, Vec<String>
     (PYTHON3.to_string(), args)
 }
 
-pub fn command_line(repo_root: &Path, data_dir: &Path) -> String {
-    let (program, args) = launch_command(repo_root, data_dir);
-    std::iter::once(program).chain(args).collect::<Vec<_>>().join(" ")
+/// The launch as one pasteable shell line: its variables first, words with spaces or quotes quoted.
+pub fn command_line(layout: &Layout, data_dir: &Path) -> String {
+    let launch = layout.launch(data_dir);
+    let quote = |word: &str| if word.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"/._-=:@%+,".contains(&byte)) {
+        word.to_string()
+    } else {
+        format!("'{}'", word.replace('\'', "'\\''"))
+    };
+    let env = launch.env.iter().map(|(key, value)| format!("{key}={}", quote(value)));
+    env.chain(std::iter::once(launch.program).chain(launch.args).map(|word| quote(&word))).collect::<Vec<_>>().join(" ")
 }
 
 /// Start the backend detached: own process group, no stdin, output appended to the data directory log.
-pub fn spawn_backend(repo_root: &Path, data_dir: &Path) -> Result<u32, String> {
+pub fn spawn_backend(layout: &Layout, data_dir: &Path) -> Result<u32, String> {
     use std::os::unix::fs::DirBuilderExt;
     use std::os::unix::process::CommandExt;
     let log_path = data_dir.join(LOG_FILE);
@@ -92,13 +164,13 @@ pub fn spawn_backend(repo_root: &Path, data_dir: &Path) -> Result<u32, String> {
     let log = std::fs::OpenOptions::new().create(true).append(true).open(&log_path)
         .map_err(|error| format!("cannot open {}: {error}", log_path.display()))?;
     let errors = log.try_clone().map_err(|error| error.to_string())?;
-    let (program, args) = launch_command(repo_root, data_dir);
-    let mut command = Command::new(&program);
-    command.args(&args).current_dir(repo_root).stdin(Stdio::null())
-        .stdout(Stdio::from(log)).stderr(Stdio::from(errors)).process_group(0)
-        // The user's own Superme keeps secrets in the macOS Keychain (user 2026-11-02);
-        // tests and development runs keep the runner's null or in-memory backend.
-        .env("SUPERME_KEYRING_BACKEND", "keyring.backends.macOS.Keyring");
+    let launch = layout.launch(data_dir);
+    let program = launch.program.clone();
+    let mut command = Command::new(&launch.program);
+    // The user's own Superme keeps secrets in the macOS Keychain (user 2026-11-02);
+    // tests and development runs keep the runner's null or in-memory backend.
+    command.args(&launch.args).current_dir(&launch.cwd).envs(launch.env).stdin(Stdio::null())
+        .stdout(Stdio::from(log)).stderr(Stdio::from(errors)).process_group(0);
     for (key, _) in std::env::vars_os() {
         if key.to_string_lossy().ends_with("_API_KEY") {
             command.env_remove(&key);

@@ -445,7 +445,8 @@ class MCPManager(SecretFields):
 
     def _environment(self, resource_id: str) -> dict[str, str]:
         base = self.runtime.paths.data / "mcp" / resource_id
-        pycache = Path(sys.pycache_prefix) if sys.pycache_prefix else self.runtime.paths.root / ".cache" / "pycache"
+        # Without a process-wide prefix (the packaged app), bytecode stays in the data directory.
+        pycache = Path(sys.pycache_prefix) if sys.pycache_prefix else self.runtime.paths.data / "mcp" / "pycache"
         paths = {"TMPDIR": base / "tmp", "TMP": base / "tmp", "TEMP": base / "tmp",
                  "XDG_CACHE_HOME": base / "cache", "XDG_CONFIG_HOME": base / "config",
                  "XDG_DATA_HOME": base / "data", "XDG_STATE_HOME": base / "state",
