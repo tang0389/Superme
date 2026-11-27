@@ -70,7 +70,7 @@ describe('P3 frozen API gateway and credential user flow with strict HTTP/DTO fi
     await closeDialog(user)
     await user.click(api().getByRole('switch', { name: 'Enable 嵌入服务' }))
     await waitFor(() => expect(api().getByRole('switch', { name: 'Enable 嵌入服务' })).toHaveAttribute('aria-checked', 'true'))
-    expect(api().getByText('Enabled', { exact: true })).toBeVisible()
+    expect(api().getByText('Enabled · 1 of 1 endpoints enabled', { exact: true })).toBeVisible()
     const id = fixture.state.connections[0].id
     expect(fixture.mutations().map((call) => `${call.method} ${call.path}`)).toEqual([`POST ${credentialsRoot}`, `POST ${connectionsRoot}`, `POST ${connectionsRoot}/${id}/test`, `PUT ${connectionsRoot}/${id}/enabled`])
     expect(fixture.mutations().slice(2).map((call) => call.body!.expected_version)).toEqual([1, 2])

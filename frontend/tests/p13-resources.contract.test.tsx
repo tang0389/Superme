@@ -38,7 +38,7 @@ describe('P13 Resources rows: entering and expanding are separate targets', () =
     const names = api().getAllByRole('button', { name: 'Cloudflare' })
     expect(names).toHaveLength(1)
     expect(before(toggle, names[0])).toBe(true)  // the ">" sits in the leftmost column
-    expect(api().queryByRole('button', { name: /^Show endpoints of 嵌入服务$/ })).not.toBeInTheDocument()  // one endpoint: no ">"
+    expect(api().getByRole('button', { name: /^Show endpoints of 嵌入服务$/ })).toBeInTheDocument()  // one endpoint expands too (user 2026-11-26)
     const collapsed = api().getAllByRole('switch').length
     disclosure(toggle, false, ENDPOINTS)
     for (const target of [toggle, api().getByRole('button', { name: /2 of 3 endpoints enabled/ })]) {

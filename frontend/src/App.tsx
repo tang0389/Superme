@@ -33,7 +33,12 @@ function HistoryButtons() {
 }
 
 function Workspace() {
-  const [theme, setTheme] = useState<Theme>('system')
+  // The theme survives a reload (user 2026-11-26): kept in this window's localStorage, like the token.
+  const [theme, setTheme] = useState<Theme>(() => { try { const saved = localStorage.getItem('superme.theme'); return saved === 'light' || saved === 'dark' ? saved : 'system' } catch { return 'system' } })
+  const chooseTheme = (next: Theme) => {
+    setTheme(next)
+    try { localStorage.setItem('superme.theme', next) } catch { /* storage blocked: the theme lasts for this page load */ }
+  }
   const [tokenMissing] = useState(() => !hasToken())
 
   useEffect(() => {
@@ -48,7 +53,7 @@ function Workspace() {
     return () => { preference?.removeEventListener?.('change', applyTheme); delete document.documentElement.dataset.theme; document.documentElement.style.removeProperty('color-scheme') }
   }, [theme])
 
-  return <div className="app-shell"><aside className="navigation-rail"><div className="brand-mark"><img src="/favicon.svg" alt="Superme" /></div><nav aria-label="Main navigation">{navigation.map(({ to, title, icon: Icon }) => <Tip key={to} label={title}><NavLink to={to} end={to === '/'} aria-label={title} className="nav-item"><Icon size={22} strokeWidth={1.65} /><span>{title}</span></NavLink></Tip>)}</nav><div className="rail-bottom"><Tip label="Settings"><NavLink to="/settings" aria-label="Settings" className="nav-item"><Settings size={21} strokeWidth={1.65} /><span>Settings</span></NavLink></Tip></div></aside><div className="workspace">{tokenMissing && <div className="token-banner" role="status"><KeyRound size={14} />{tokenRequired}</div>}<header className="workspace-topbar"><div className="workspace-wordmark"><HistoryButtons />Superme<span className="topbar-divider" /><Laptop size={14} /><span className="workspace-name">Local workspace</span></div></header><main id="main-content" className="workspace-content" tabIndex={-1}><Routes><Route path="/" element={<ResourcesPage />} /><Route path="/resources" element={<Navigate to="/" replace />} /><Route path="/library" element={<LibraryPage />} /><Route path="/memory" element={<MemoryPage />} /><Route path="/connections" element={<ConnectionsPage />} /><Route path="/settings" element={<SettingsPage theme={theme} onThemeChange={setTheme} />} /><Route path="*" element={<Navigate to="/" replace />} /></Routes></main><HealthStatus /></div></div>
+  return <div className="app-shell"><aside className="navigation-rail"><div className="brand-mark"><img src="/favicon.svg" alt="Superme" /></div><nav aria-label="Main navigation">{navigation.map(({ to, title, icon: Icon }) => <Tip key={to} label={title}><NavLink to={to} end={to === '/'} aria-label={title} className="nav-item"><Icon size={22} strokeWidth={1.65} /><span>{title}</span></NavLink></Tip>)}</nav><div className="rail-bottom"><Tip label="Settings"><NavLink to="/settings" aria-label="Settings" className="nav-item"><Settings size={21} strokeWidth={1.65} /><span>Settings</span></NavLink></Tip></div></aside><div className="workspace">{tokenMissing && <div className="token-banner" role="status"><KeyRound size={14} />{tokenRequired}</div>}<header className="workspace-topbar"><div className="workspace-wordmark"><HistoryButtons />Superme<span className="topbar-divider" /><Laptop size={14} /><span className="workspace-name">Local workspace</span></div></header><main id="main-content" className="workspace-content" tabIndex={-1}><Routes><Route path="/" element={<ResourcesPage />} /><Route path="/resources" element={<Navigate to="/" replace />} /><Route path="/library" element={<LibraryPage />} /><Route path="/memory" element={<MemoryPage />} /><Route path="/connections" element={<ConnectionsPage />} /><Route path="/settings" element={<SettingsPage theme={theme} onThemeChange={chooseTheme} />} /><Route path="*" element={<Navigate to="/" replace />} /></Routes></main><HealthStatus /></div></div>
 }
 
 export default function App() {

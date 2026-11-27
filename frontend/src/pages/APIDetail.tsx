@@ -26,7 +26,7 @@ export function APIRow({ connection, onOpen, onOpenEndpoint, endpointList, stale
       toggle.reset()
     } catch (error) { setRefreshError(displayError(error)) }
   }
-  const grouped = connection.endpoints.length > 1
+  const grouped = connection.endpoints.length > 0  // user 2026-11-26: one endpoint expands too
   const exposed = connection.endpoints.filter(endpoint => endpoint.enabled).length
   const panel = `api-endpoints-${connection.id}`
   // P13 (user 2026-11-06): the name opens the connection; the left chevron and the count line expand its endpoints.
