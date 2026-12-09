@@ -405,7 +405,9 @@ h1, h2, h3, p { margin: 0; }
   .setting-row { align-items: flex-start; flex-direction: column; }
   .statusbar { padding: 0 15px; }
 }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+/* jumps to an anchor or to the page a link opened scroll there; the user's own scrolling is unaffected */
+.reader-pane, .list-items { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
 
 /* MCP management keeps configuration and permissions in on-demand dialogs. */
 select { font: inherit; color: inherit; outline: none; }
@@ -690,3 +692,7 @@ button.row-disclosure:hover, button.row-disclosure:focus-visible { color: var(--
 .graph-ranking li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .graph-ranking li.current { font-weight: 600; }
 .graph-ranking small { color: var(--muted); font-weight: 400; }
+/* P24 Library wiki: links Agents cannot read, the version view and the import report */
+.wiki-unavailable { color: var(--muted); text-decoration: line-through; }
+.wiki-version { max-height: 60vh; overflow: auto; margin-top: 12px; }
+.wiki-history-dialog { width: min(760px, 92vw); }

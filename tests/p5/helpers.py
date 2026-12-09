@@ -6,7 +6,7 @@ import json
 from uuid import UUID
 
 BASE = '/api/v1/memory/entries'
-TOOLS = {'memory_remember', 'memory_recall', 'memory_update', 'memory_topic', 'library_browse', 'library_read', 'library_search', 'library_graph_read', 'library_graph_write', 'skill_list', 'skill_read'}  # P9 adds the skill tools
+TOOLS = {'memory_remember', 'memory_recall', 'memory_update', 'memory_topic', 'library_browse', 'library_read', 'library_search', 'library_graph_read', 'library_graph_write', 'library_wiki_read', 'library_wiki_write', 'skill_list', 'skill_read'}  # P9 adds the skill tools
 FIELDS = {'id','title','approach','outcome','scope','verified','tags','source_client','pinned','suppressed','content_hash','version','created_at','updated_at',
           'updated_by','use_count','last_used_at','details'}  # P11 adds three more (P20b dropped superseded); P18 details
 HEADER = {'id','title','scope','verified','tags','pinned','updated_at','version','source_client','updated_by'}  # P11 adds the last three (P20b: no superseded)

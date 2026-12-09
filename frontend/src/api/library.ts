@@ -35,7 +35,7 @@ function errorMessage(status: number, code: string): string {
   if (status === 503) return 'Backend is not ready yet. Try again later.'
   return 'Request failed. Try again later.'
 }
-async function request<T>(path: string, parse: (response: Response) => Promise<T>, method = 'GET', body?: unknown, timeout = 10000): Promise<T> {
+export async function request<T>(path: string, parse: (response: Response) => Promise<T>, method = 'GET', body?: unknown, timeout = 10000): Promise<T> {
   const writing = method !== 'GET'
   const controller = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -59,8 +59,8 @@ async function request<T>(path: string, parse: (response: Response) => Promise<T
     })])
   } finally { if (timer !== undefined) clearTimeout(timer) }
 }
-const json = <T>(check: (value: unknown) => T) => async (response: Response) => check(await response.json())
-const query = (params: Record<string, string | number | undefined>) => {
+export const json = <T>(check: (value: unknown) => T) => async (response: Response) => check(await response.json())
+export const query = (params: Record<string, string | number | undefined>) => {
   const search = new URLSearchParams()
   for (const [key, value] of Object.entries(params)) if (value !== undefined && value !== '') search.set(key, String(value))
   const text = search.toString()

@@ -10,8 +10,8 @@ from .conftest import (MEMORY, ROW, TOPIC, TOPICS, Agent, create, error, get, id
                        version)
 
 # P14: the opening that stands alone (HEAD src/superme/interfaces/mcp.py INSTRUCTIONS, first 250 characters).
-OPENING = ("Superme shares the user's tools (MCP servers, model APIs, Python Tools), skills, a read-only document library and an R&D memory "
-           "across AI clients. Call memory_recall before non-trivial work; save reusable lessons with memory_remember.\n\nThe memory hol")
+OPENING = ("Superme shares the user's tools (MCP servers, model APIs, Python Tools), skills, a document library with an AI-kept wiki and an "
+           "R&D memory across AI clients. Call memory_recall before non-trivial work; save reusable lessons with memory_remember.\n\nThe")  # P24
 GRAPH = re.compile(r'(?i)entit(y|ies)|relationship|\bgraph')
 
 def test_tool_list_offers_memory_topic_and_no_graph_wording(start):

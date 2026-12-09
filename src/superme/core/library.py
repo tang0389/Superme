@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import time
@@ -29,7 +30,7 @@ IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gi
 GUIDES = ("agents.md", "readme.md", "index.md")
 FIELDS = ("id", "name", "path", "description", "excluded", "included", "version", "created_at", "updated_at")
 _ANCHOR = re.compile(r"""\b(?:id|name)\s*=\s*["']([^"']+)["']""")
-_HEADING = re.compile(r"(#{1,6})\s+(.*?)\s*#*\s*$")
+_HEADING = re.compile(r"(#{1,6})\s+")  # P24: the title is cut with string methods; the old one-regex form backtracked for seconds
 _PAGES = re.compile(r"(\d{1,6})(?:\s*-\s*(\d{1,6}))?\Z")
 _BLOCKS = {"p", "div", "br", "li", "ul", "ol", "tr", "table", "section", "article", "header", "footer", "pre",
            "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "dt", "dd", "figure", "figcaption", "main", "nav"}
@@ -114,6 +115,46 @@ def hidden_from_agents(folder: dict, relative) -> bool:
     except HubError:
         return True
     return False
+
+
+def fingerprint(path: str) -> dict:
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+        stat = os.fstat(handle.fileno())
+    return {"sha256": digest.hexdigest(), "size": stat.st_size, "mtime": stat.st_mtime_ns}
+
+
+class Finder:
+    """Files of one content in any registered folder, hidden ones too (P19 §5, shared with the P24 wiki); one stat-only walk
+    per read, then only files of the same size are hashed."""
+
+    def __init__(self, folders: list[dict]):
+        self.folders, self.sizes, self.hashes = folders, None, {}
+
+    def copies(self, size: int, sha256: str) -> list[tuple[dict, str, int]]:
+        if self.sizes is None:
+            self.sizes = {}
+            for folder in self.folders:
+                for directory, _, names in os.walk(folder["path"]):
+                    for name in names:
+                        path = os.path.join(directory, name)
+                        try:
+                            stat = os.stat(path)
+                        except OSError:
+                            continue
+                        self.sizes.setdefault(stat.st_size, []).append((folder, path, stat.st_mtime_ns))
+        found = []
+        for folder, path, mtime in self.sizes.get(size, []):
+            if path not in self.hashes:
+                try:
+                    self.hashes[path] = fingerprint(path)["sha256"]
+                except OSError:
+                    self.hashes[path] = None
+            if self.hashes[path] == sha256:
+                found.append((folder, os.path.relpath(path, folder["path"]), mtime))
+        return found
 
 
 def excluded_paths(value) -> list[str]:
@@ -212,6 +253,12 @@ def _cut(text: str, limit: int) -> str:
     return text.encode("utf-8")[:limit].decode("utf-8", "ignore")
 
 
+def _heading(line: str) -> tuple[int, str] | None:
+    """A Markdown heading's level and title, closing #s and surrounding spaces removed."""
+    match = _HEADING.match(line)
+    return (len(match.group(1)), line[match.end():].rstrip().rstrip("#").rstrip()) if match else None
+
+
 def _structure(lines: list[str]) -> list[tuple[int, bool]]:
     """Per line: Markdown heading level (0 when none) and whether it carries an id/name anchor; fenced code is inert."""
     marks, fenced = [], False
@@ -220,8 +267,8 @@ def _structure(lines: list[str]) -> list[tuple[int, bool]]:
             fenced = not fenced
             marks.append((0, False))
             continue
-        heading = None if fenced else _HEADING.match(line)
-        marks.append((len(heading.group(1)) if heading else 0, not fenced and bool(_ANCHOR.search(line))))
+        heading = None if fenced else _heading(line)
+        marks.append((heading[0] if heading else 0, not fenced and bool(_ANCHOR.search(line))))
     return marks
 
 
@@ -231,7 +278,7 @@ def _section(lines: list[str], anchor: str) -> tuple[int, int]:
     for index, line in enumerate(lines):
         level, has_anchor = marks[index]
         by_id = has_anchor and anchor in _ANCHOR.findall(line)
-        title = _HEADING.match(line).group(2) if level else ""
+        title = _heading(line)[1] if level else ""
         if by_id or (level and (title == anchor or title.startswith((anchor + " ", anchor + "·")))):
             break
     else:

@@ -28,13 +28,14 @@ DAILY_ZIP = re.compile(r"superme-backup-(\d{8})\.zip(\.partial)?")  # P18d: one 
 # P18d (user 2026-11-14): a backup holds memory and Library only; resources and clients stay out (their settings are private).
 KEPT = ("memory_entries", "memory_history", "memory_details", "memory_topics", "memory_topic_entries", "library_folders",
         "graph_nodes", "graph_papers", "graph_identifiers", "graph_relations", "graph_attachments", "graph_records",
-        "graph_record_links", "graph_results", "graph_log")  # P19: the graph; P21: its records and results, parents first
+        "graph_record_links", "graph_results", "graph_log", "wiki_pages", "wiki_history")  # P19: the graph; P21: its records and
+# results, parents first; P24: the wiki
 CHECKLIST, GROUPS = "resources.html", (("mcp", "MCP servers"), ("api", "API connections"), ("skill", "Skills"), ("tool", "Tools"))
 PENDING, SQLITE, UPLOAD_LIMIT = "restore-pending", b"SQLite format 3\x00", 256 << 20  # P18c
 CACHES = ("skill_downloads", "tool_caches", "old_logs", "cached_images")  # P18c: what Clear cache may remove (v0.30.1: images, user 2026-11-18)
 DATABASE, SETTINGS, SKILLS = "state/superme.sqlite", "config/settings.yaml", "skills"
 COUNTED = (("memories", "SELECT COUNT(*) FROM memory_entries"), ("memory topics", "SELECT COUNT(*) FROM memory_topics"),
-           ("library folders", "SELECT COUNT(*) FROM library_folders"))
+           ("library folders", "SELECT COUNT(*) FROM library_folders"), ("wiki pages", "SELECT COUNT(*) FROM wiki_pages"))
 
 
 def stamp() -> str:

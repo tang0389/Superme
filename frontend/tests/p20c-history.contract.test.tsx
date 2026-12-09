@@ -11,7 +11,8 @@ import { E, N, blank, browser, button, mockAll, side, state, svg, writes } from 
 beforeEach(() => { window.history.replaceState({}, '', '/library'); mockAll() })
 afterEach(() => expect([state.violations, writes()]).toEqual([[], []]))
 const memoryList = () => within(screen.getByRole('complementary', { name: 'Memory list' }))
-const row = async (name: string) => browser().findByRole('button', { name: new RegExp(`^${name.replace('.', '\\.')}`) })
+// supervisor (P24): the Wiki tab shares the fixture folder's name; a folder row's name goes on with its path
+const row = async (name: string) => browser().findByRole('button', { name: new RegExp(`^${name.replace('.', '\\.')}${name === 'Wiki' ? '.' : ''}`) })
 const shown = (title: string) => screen.queryByDisplayValue(title) !== null
 const enabled = () => [button('Back'), button('Forward')].map(b => !(b as HTMLButtonElement).disabled)
 async function pick(user: ReturnType<typeof userEvent.setup>, name: string) {

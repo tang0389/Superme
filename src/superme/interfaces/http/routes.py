@@ -638,6 +638,48 @@ async def graph_delete_result(request: Request, id: str):
     return Response(status_code=204)
 
 
+# P24: the user's view of the Library wiki (full addresses, file links marked); Agents use library_wiki_read / _write.
+def ready_wiki(request: Request):
+    ready_runtime(request)
+    return request.app.state.library.wiki
+
+
+@router.get("/api/v1/library/wiki/pages")
+async def wiki_pages(request: Request):
+    return await run_in_threadpool(ready_wiki(request).listing)
+
+
+@router.get("/api/v1/library/wiki/search")
+async def wiki_search(request: Request, q: str = ""):
+    return await run_in_threadpool(ready_wiki(request).read, {"search": q}, agents=False)
+
+
+@router.get("/api/v1/library/wiki/pages/{name}")
+async def wiki_page(request: Request, name: str):
+    return await run_in_threadpool(ready_wiki(request).page, name)
+
+
+@router.delete("/api/v1/library/wiki/pages/{name}", status_code=204)
+async def wiki_delete(request: Request, name: str):
+    await run_in_threadpool(ready_wiki(request).remove, name)
+    return Response(status_code=204)
+
+
+@router.get("/api/v1/library/wiki/pages/{name}/history")
+async def wiki_history(request: Request, name: str, before: int | None = None):
+    return await run_in_threadpool(ready_wiki(request).history, name, before)
+
+
+@router.get("/api/v1/library/wiki/pages/{name}/versions/{version}")
+async def wiki_version(request: Request, name: str, version: int):
+    return await run_in_threadpool(ready_wiki(request).version, name, version)
+
+
+@router.post("/api/v1/library/wiki/pages/{name}/versions/{version}/restore")
+async def wiki_restore(request: Request, name: str, version: int):
+    return await run_in_threadpool(ready_wiki(request).restore, name, version)
+
+
 @router.get("/api/v1/backup")
 async def create_backup(request: Request):
     runtime = ready_runtime(request)

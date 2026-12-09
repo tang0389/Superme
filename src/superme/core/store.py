@@ -18,7 +18,7 @@ from .errors import HubError
 from .paths import RuntimePaths
 
 
-SCHEMA_VERSION = 20
+SCHEMA_VERSION = 21
 metadata = MetaData()
 resources = Table(
     "resources", metadata,
@@ -328,10 +328,36 @@ graph_results = Table(
 )
 RECORD_TABLES = (graph_records, graph_record_links, graph_results)
 GRAPH_TABLES = (graph_nodes, graph_papers, graph_identifiers, graph_relations, graph_attachments, graph_log, *RECORD_TABLES)
+# P24 (user 2026-12-08): the Library wiki, Markdown pages Agents maintain. A page keeps the fingerprints of every file it ever linked;
+# its history keeps the newest version in full and each older one as a line delta from the version after it.
+wiki_pages = Table(
+    "wiki_pages", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("name", String(120), nullable=False),
+    Column("name_key", String(240), nullable=False, unique=True),
+    Column("text", Text, nullable=False),
+    Column("version", Integer, nullable=False),
+    Column("prints", JSON, nullable=False),
+    *(Column(name, String(64 if name.endswith("_by") else 32), nullable=name.endswith("_by")) for name in _STAMPS),
+)
+wiki_history = Table(
+    "wiki_history", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("page_id", String(36), nullable=False, index=True),
+    Column("version", Integer, nullable=False),
+    Column("op", String(8), nullable=False),
+    Column("name", String(120), nullable=False),
+    Column("name_key", String(240), nullable=False),
+    Column("text", Text, nullable=True),
+    Column("delta", JSON, nullable=True),
+    Column("client", String(64), nullable=False),
+    Column("time", String(32), nullable=False),
+)
 
 # Fixed gateway tool names of the memory and library modules; MCP tools and API endpoints never take them.
 RESERVED_GATEWAY_NAMES = frozenset({"memory_remember", "memory_recall", "memory_update", "memory_topic", "library_browse", "library_read",
-                                    "library_search", "library_graph_read", "library_graph_write", "skill_list", "skill_read"})
+                                    "library_search", "library_graph_read", "library_graph_write", "library_wiki_read", "library_wiki_write",
+                                    "skill_list", "skill_read"})
 
 _MEMORY_FTS = (
     "CREATE VIRTUAL TABLE memory_fts USING fts5(title_search, search, content='memory_entries', "
@@ -503,10 +529,16 @@ def _migration_20(connection: Connection) -> None:
     ui_order.create(connection, checkfirst=False)
 
 
+def _migration_21(connection: Connection) -> None:
+    # P24: the Library wiki.
+    wiki_pages.create(connection, checkfirst=False)
+    wiki_history.create(connection, checkfirst=False)
+
+
 MIGRATIONS = ((1, _migration_1), (2, _migration_2), (3, _migration_3), (4, _migration_4), (5, _migration_5),
               (6, _migration_6), (7, _migration_7), (8, _migration_8), (9, _migration_9), (10, _migration_10),
               (11, _migration_11), (12, _migration_12), (13, _migration_13), (14, _migration_14), (15, _migration_15), (16, _migration_16), (17, _migration_17), (18, _migration_18), (19, _migration_19),
-              (20, _migration_20))
+              (20, _migration_20), (21, _migration_21))
 
 
 class SQLiteStore:
@@ -555,7 +587,7 @@ class SQLiteStore:
                 connection.execute(resources.select().limit(0))
                 for table in (mcp_servers, credentials, api_connections, skills, memory_entries, clients, library_folders, tools, ui_order,
                               memory_history, memory_retrieval, memory_index_state, memory_details, memory_topics,
-                              memory_topic_entries, *GRAPH_TABLES):
+                              memory_topic_entries, *GRAPH_TABLES, wiki_pages, wiki_history):
                     connection.execute(table.select().limit(0))
                 connection.exec_driver_sql("SELECT rowid FROM memory_fts LIMIT 0")
             return current

@@ -96,8 +96,8 @@ MEMORY_TOOLS = {"memory_remember": (REMEMBER_SCHEMA, REMEMBER_DESCRIPTION), "mem
                 "memory_recall": (RECALL_SCHEMA, RECALL_DESCRIPTION), "memory_topic": (TOPIC_SCHEMA, TOPIC_DESCRIPTION)}
 # P14 (user 2026-11-06): the opening stands alone within about 250 characters, the part ChatGPT keeps of these instructions.
 INSTRUCTIONS = (
-    "Superme shares the user's tools (MCP servers, model APIs, Python Tools), skills, a read-only document library and "
-    "an R&D memory across AI clients. Call memory_recall before non-trivial work; save reusable lessons with "
+    "Superme shares the user's tools (MCP servers, model APIs, Python Tools), skills, a document library with an AI-kept wiki "
+    "and an R&D memory across AI clients. Call memory_recall before non-trivial work; save reusable lessons with "
     "memory_remember.\n\n"
     "The memory holds research and development experience (what worked, pitfalls and fixes, experiment results, how "
     "tools and libraries really behave, decisions and why), not personal preferences. Call memory_recall before "
@@ -116,7 +116,9 @@ INSTRUCTIONS = (
     "nor pinned as hints.\n\n"
     "Library tools (library_browse, library_read, library_search) read the user's own folders, which are read-only. "
     "library_graph_read and library_graph_write keep a concept graph over that literature (directions, problems, techniques, "
-    "findings, with papers, training data and evaluations attached and results recorded). "
+    "findings, with papers, training data and evaluations attached and results recorded). library_wiki_read and "
+    "library_wiki_write keep the Library wiki, Markdown pages Agents maintain (start at INDEX); they are notes, not "
+    "citable evidence. "
     "Skill tools (skill_list, skill_read) return reusable instructions for kinds of tasks.")
 MEMORY_FIELDS_ERROR = ("Invalid memory fields: title 1-120, approach 1-4000, outcome up to 4000, scope 1-200 characters, "
                        "tags up to 10 of 32 characters; no raw conversations.")
@@ -256,8 +258,8 @@ LIBRARY_TOOLS = {
         "folder": _FOLDER, "path": {"type": "string", "description": "Limit to this subdirectory (needs folder)."},
         "limit": {"type": "integer", "minimum": 1, "maximum": 100, "description": "Hits to return (default 20)."}}},
         "Search registered folders on demand: file names first, then matching lines in text and Markdown files. "
-        "PDF, HTML and image contents are not searched; find them through a wiki or index page, or by file name. "
-        "To open a [[name]] wiki link, search for its name. Narrow with folder and path (e.g. a wiki directory) when "
+        "PDF, HTML and image contents are not searched; find them through the wiki or an index page, or by file name. "
+        "Wiki pages ([[name]] links) are read with library_wiki_read. Narrow with folder and path when "
         "results are truncated. truncated with scanned_files 0 means file names alone filled the limit and no file "
         "contents were searched: use more specific words, a folder or path, or a higher limit."),
 }
@@ -299,6 +301,28 @@ LIBRARY_TOOLS["library_graph_write"] = ({"type": "object", "required": ["op"], "
     "delete {kind, id}; deleting a paper also deletes the items it was the only source of and nothing else links. Problem, finding "
     "and every relation except belongs_to need evidence with a paper or a quote. evidence is {paper?, location?, quote?}: a quote (a result needs one) must be copied word for word from that location "
     "(anchor section or PDF pages) or the write is refused.")
+_PAGE = {"type": "string", "description": "Page name, as in [[name]]."}
+LIBRARY_TOOLS["library_wiki_read"] = ({"type": "object", "properties": {
+    "page": _PAGE, "anchor": {"type": "string", "description": "Read one section: an id=\"X\" anchor or a heading text."},
+    "start_line": {"type": "integer", "minimum": 1, "description": "Continue from this line (at most total_lines)."},
+    "search": {"type": "string", "description": "Words that must all appear in a line (case-insensitive)."},
+    "history": {"type": "boolean", "description": "With page: its versions, newest first, 50 per call."},
+    "before": {"type": "integer", "description": "With history: versions older than this one."},
+    "version": {"type": "integer", "description": "With page: that version in full."}}},
+    "Read the Library wiki, Markdown pages Agents keep. No arguments: INDEX and the page list. page: the page with its version in "
+    "chunks of about 32 KiB (follow next_start_line), or one section by anchor; search, history and version as named. Pages link "
+    "pages as [[name]] or [text](name.md#anchor) and files as [text](library:<folder>/<path>) (read them with library_read). A file "
+    "link you cannot read shows as unavailable:V.N.")
+LIBRARY_TOOLS["library_wiki_write"] = ({"type": "object", "required": ["op", "page"], "properties": {
+    "op": {"type": "string", "enum": ["create", "edit", "rename", "delete"]}, "page": _PAGE,
+    "base_version": {"type": "integer", "description": "The version you read."},
+    **dict.fromkeys(("text", "anchor", "old", "new", "new_name"), _TEXT)}},
+    "Write one Library wiki page; every version is kept. create {page, text}. edit {page, base_version, and text (the whole "
+    "page), anchor + text (that section as read) or old + new (old appears once in the page as read)}. rename {page, "
+    "base_version, new_name}: links in other pages follow. delete {page, base_version}: refused while other pages link to it. "
+    "A newer version than base_version refuses the write. Link pages as [[name]], [[name#anchor]] or [text](name.md#anchor) and "
+    "files as [text](library:<folder>/<path>), URL-encoded, with #anchor or #page=N. New links must exist and be readable by "
+    "you; library: or unavailable: anywhere else is refused. Keep unavailable:V.N as read to keep that link, or remove it.")
 LIBRARY_ERROR = "Invalid library arguments."
 
 
@@ -322,6 +346,10 @@ class LibraryTool(Tool):
     def _call(self, arguments: dict[str, Any], client: str | None = None) -> tuple[dict, bytes | None]:
         if self.name == "library_graph_write":  # P19: the graph checks its own fields and says what is wrong
             return self._library.graph.write(arguments, client), None
+        if self.name == "library_wiki_write":  # P24: the wiki says what is wrong, one reason per line
+            return self._library.wiki.write(arguments, client), None
+        if self.name == "library_wiki_read":
+            return self._library.wiki.read(arguments), None
         if self.name == "library_graph_read":
             return self._library.graph.query(arguments if isinstance(arguments, dict) else None, agents=True), None
         allowed = set(LIBRARY_TOOLS[self.name][0]["properties"])
@@ -349,7 +377,7 @@ class LibraryTool(Tool):
             result, image = await asyncio.to_thread(self._call, arguments, _caller())
         except HubError as exc:
             fields["status"], fields["error_type"] = "error", exc.code
-            graph = self.name.startswith("library_graph_")
+            graph = self.name.startswith(("library_graph_", "library_wiki_"))
             raise ToolError(LIBRARY_ERROR if exc.code == "validation_error" and not graph else exc.message) from None
         finally:
             fields["duration_ms"] = round((time.perf_counter() - started) * 1000, 3)

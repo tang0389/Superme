@@ -11,7 +11,7 @@ from .conftest import BASE, GRAPH, Graph, error, hide, inside, items, ok, quoted
 MAP = f'{GRAPH}/map'
 L1, L2, L3 = ['po', 'entropy', 'grpo', 'length'], ['clip', 'root', 'clipcov', 'r1', 'drgrpo', 'ppo', 'finding'], ['asym', 'reinforce']  # directions first
 BUILTIN = {'memory_remember', 'memory_recall', 'memory_update', 'memory_topic', 'library_browse', 'library_read', 'library_search', 'skill_list', 'skill_read',
-           'library_graph_read', 'library_graph_write'}
+           'library_graph_read', 'library_graph_write', 'library_wiki_read', 'library_wiki_write'}
 
 def seen(client, n, **params):
     """-> (node keys in order, {(source, type, target)} by key, more); every relation keeps both ends among the nodes."""

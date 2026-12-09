@@ -6,7 +6,7 @@ import base64
 
 from .conftest import ALPHA, BODY, HIDDEN, OUTSIDE, PNG, ROOT, agent, call, failed, snapshot
 
-TOOLS = {'library_browse', 'library_read', 'library_search', 'library_graph_read', 'library_graph_write'}  # P19 adds the graph tools
+TOOLS = {'library_browse', 'library_read', 'library_search', 'library_graph_read', 'library_graph_write', 'library_wiki_read', 'library_wiki_write'}  # P19 adds the graph tools
 NOT_FOUND = 'Path not found in this folder.'
 
 async def browse(gateway, path='', offset=None):

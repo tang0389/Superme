@@ -176,7 +176,7 @@ async def test_no_subprocess_or_network_during_any_operation(client, monkeypatch
     item = patch(client, create(client, **payload(9)), verified=True)
     assert listed(client, q='Fixture') == [item] and get(client, item) == item
     async with agent(client) as gateway:
-        assert len(await gateway.list_tools()) == 11  # P19: plus library_graph_read and library_graph_write; P6: plus the three fixed library tools; P9: plus skill_list / skill_read; P11: memory_update; P18: memory_topic
+        assert len(await gateway.list_tools()) == 13  # P24: plus library_wiki_read and library_wiki_write; P19: plus library_graph_read and library_graph_write; P6: plus the three fixed library tools; P9: plus skill_list / skill_read; P11: memory_update; P18: memory_topic
         assert result_of(await gateway.call_tool('memory_remember', remembered(7, allow_similar=True)))['status'] == 'created'
         assert len(await recall(gateway, scope='fixture')) == 2
         full = await recalled(gateway, item)

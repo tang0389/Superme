@@ -129,7 +129,7 @@ def test_v0241_upgrade_records_the_repository_of_skills_imported_from_github_in_
         active.post(SKILLS, json={'path': str(local)})
     database = sqlite3.connect(data_dir / 'state/superme.sqlite')  # as a schema-14 database left it: no origin column
     database.execute('ALTER TABLE skills DROP COLUMN origin')
-    for table in ('ui_order', 'graph_results', 'graph_record_links', 'graph_records', 'graph_log', 'graph_attachments', 'graph_relations', 'graph_identifiers', 'graph_papers', 'graph_nodes'):
+    for table in ('wiki_history', 'wiki_pages', 'ui_order', 'graph_results', 'graph_record_links', 'graph_records', 'graph_log', 'graph_attachments', 'graph_relations', 'graph_identifiers', 'graph_papers', 'graph_nodes'):
         database.execute(f'DROP TABLE {table}')  # P19: a schema-14 database has no graph tables either
     for column in ("superseded BOOLEAN NOT NULL DEFAULT 0", "superseded_reason TEXT NOT NULL DEFAULT ''", "superseded_by VARCHAR(36)"):
         database.execute('ALTER TABLE memory_entries ADD COLUMN ' + column)  # P20b: a schema-14 database still has these

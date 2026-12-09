@@ -114,12 +114,12 @@ def test_restart_restores_entries_and_search(app_factory, data_dir):
         assert get(active, first) == first and get(active, second) == second and get(active, hidden) == hidden
         assert set(ids(listed(active))) == {first['id'], second['id']} and listed(active, suppressed='true') == [hidden]
         assert ids(listed(active, q='持久化 restart')) == [first['id']] and ids(listed(active, q='Fixture', tag='t2')) == [second['id']]
-        assert active.get('/ready').json()['schema_version'] == 20
+        assert active.get('/ready').json()['schema_version'] == 21
         third = create(active, title='After restart', approach=f'indexed after reopen {BODY}', scope='superme')
         assert ids(listed(active, q='reopen')) == [third['id']]
         error(active.post(BASE, json={'title': first['title'].upper(), 'approach': first['approach'], 'scope': first['scope']}), 409, 'memory_exists')
     with sqlite3.connect(data_dir / 'state/superme.sqlite') as db:
-        assert db.execute('PRAGMA user_version').fetchone() == (20,) and db.execute('PRAGMA foreign_key_check').fetchall() == []
+        assert db.execute('PRAGMA user_version').fetchone() == (21,) and db.execute('PRAGMA foreign_key_check').fetchall() == []
         assert db.execute('PRAGMA integrity_check').fetchone() == ('ok',)
 
 def test_generic_resources_exclude_memory_and_origin_host_guard_persists_nothing(client):

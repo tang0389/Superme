@@ -21,6 +21,7 @@ from superme.core.errors import HubError
 from superme.core.runtime import HubRuntime
 from superme.core.mcp_manager import MCPManager
 from superme.core.graph import Graph
+from superme.core.wiki import Wiki
 from superme.core.library import Library
 from superme.core.memory import MemoryStore
 from superme.core.memory_retrieval import MemoryRetrieval
@@ -53,6 +54,7 @@ def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | N
     retrieval = MemoryRetrieval(runtime, memory, gateway)
     library = Library(runtime)
     library.graph = Graph(runtime, library)  # P19: the Library knowledge graph
+    library.wiki = Wiki(runtime, library)  # P24: the Library wiki
     clients = ClientRegistry(runtime, enable_new=enable_new_clients)
     skills = SkillManager(runtime)
     tools = ToolManager(runtime, credentials)

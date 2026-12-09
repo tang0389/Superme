@@ -12,6 +12,7 @@ import { libraryAPI, libraryKeys, type Folder } from '../api/library'
 import { displayError } from '../api/mcp'
 import type { Location } from '../api/graph'
 import LibraryGraph, { ShowInGraph } from './LibraryGraph'
+import LibraryWiki from './LibraryWiki'
 import { useNav, usePlace } from '../nav'
 
 declare global { interface Window { supermeWindow?: boolean; supermeFolderPicked?: (path: string) => void; supermeFilePicked?: (path: string) => void } }
@@ -32,15 +33,15 @@ function resolve(from: string, href: string) {
   for (const segment of href.split('/')) if (segment === '..') parts.pop(); else if (segment && segment !== '.') parts.push(segment)
   return parts.join('/')
 }
-const decode = (text: string) => { try { return decodeURIComponent(text) } catch { return text } }
+export const decode = (text: string) => { try { return decodeURIComponent(text) } catch { return text } }
 // Raw HTML is never rendered: `<a id="X"></a>` becomes an anchor link and `[[name]]` a wiki link, both handled in `components.a`.
-const prepare = (text: string) => text
+export const prepare = (text: string) => text
   .replace(/<a\s+(?:id|name)="([^"]+)"\s*>\s*<\/a>/g, (_, id: string) => `[​](anchor:${encodeURIComponent(id)})`)
   .replace(/\[\[([^\]|]+?)(?:\|([^\]]+))?\]\]/g, (_, name: string, label?: string) => `[${(label ?? name).trim()}](wiki:${encodeURIComponent(name.trim())})`)
-const urlTransform = (url: string) => /^(anchor|wiki):/.test(url) ? url : defaultUrlTransform(url)
+export const urlTransform = (url: string) => /^(anchor|wiki|library):/.test(url) ? url : defaultUrlTransform(url)
 const absolute = (folder: Folder, path: string) => path ? `${folder.path.replace(/\/$/, '')}/${path}` : folder.path
 
-function scrollTo(root: HTMLElement | null, anchor: string) {
+export function scrollTo(root: HTMLElement | null, anchor: string) {
   if (!root || !anchor) return
   const target = [...root.querySelectorAll<HTMLElement>('[data-anchor]')].find(element => element.dataset.anchor === anchor)
     ?? [...root.querySelectorAll<HTMLElement>('h1,h2,h3,h4,h5,h6')].find(element => { const text = element.textContent?.trim() ?? ''; return text === anchor || text.startsWith(`${anchor} `) || text.startsWith(`${anchor}·`) })
@@ -66,7 +67,7 @@ function useBlob(folderId: string, path: string) {
   }, [folderId, path])
   return state
 }
-function BlobImage({ folderId, path, alt }: { folderId: string; path: string; alt: string }) {
+export function BlobImage({ folderId, path, alt }: { folderId: string; path: string; alt: string }) {
   const blob = useBlob(folderId, path)
   return blob.url ? <img className="library-image" src={blob.url} alt={alt} /> : blob.error ? <span className="field-error">{alt || baseName(path)}: {blob.error}</span> : <LoaderCircle size={14} className="spin" />
 }
@@ -88,6 +89,7 @@ function MarkdownView({ text, folder, path, onOpen, onWiki, root }: { text: stri
       const follow = (action: () => void) => (event: MouseEvent) => { event.preventDefault(); action() }
       if (href.startsWith('anchor:')) return <span className="md-anchor" data-anchor={decode(href.slice(7))} />
       if (href.startsWith('wiki:')) return <a href="#" className="wiki-link" onClick={follow(() => onWiki(decode(href.slice(5))))}>{children}</a>
+      if (href.startsWith('library:')) return <span>{children}</span>  // P24: Library links belong to the built-in wiki
       if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>
       const [target, anchor] = href.split('#') as [string, string | undefined]
       return <a href={href} onClick={follow(() => target ? onOpen(resolve(path, decode(target)), anchor && decode(anchor)) : scrollTo(root(), decode(anchor ?? '')))}>{children}</a>
@@ -191,8 +193,9 @@ export default function LibraryPage() {
   const client = useQueryClient()
   const inWindow = useInWindow()
   // P20c §4: the folder, directory, open file, Files / Graph and the graph's selected node are places for Back / Forward.
-  const [place, go] = usePlace<{ view: 'files' | 'graph'; folder?: string; dir: string; opened?: Opened; node?: string }>('library', { view: 'files', dir: '' })
-  const { view, folder: folderId, dir, opened, node: graphNode } = place
+  // P24: the Wiki view and its page (with an anchor) are places too.
+  const [place, go] = usePlace<{ view: 'files' | 'graph' | 'wiki'; folder?: string; dir: string; opened?: Opened; node?: string; page?: string; anchor?: string }>('library', { view: 'files', dir: '' })
+  const { view, folder: folderId, dir, opened, node: graphNode, page: wikiPage, anchor: wikiAnchor } = place
   const { moves } = useNav()
   useEffect(() => { if (moves) { setSearch(''); setTerm(''); setNotice('') } }, [moves])  // Back / Forward show the place, not a search left over
   const [search, setSearch] = useState('')
@@ -242,7 +245,7 @@ export default function LibraryPage() {
     if (target) open(target, location.path, guessKind(location.path), location.anchor ?? undefined, location.pages ? String(location.pages) : undefined)
     else { go(previous => ({ ...previous, view: 'files' })); setNotice('This folder is not in the Library.') }
   }
-  const tabs = <div className="filter-tabs memory-views" role="group" aria-label="Library views">{(['files', 'graph'] as const).map(value => <button key={value} type="button" className={view === value ? 'active' : ''} aria-pressed={view === value} onClick={() => go(previous => ({ ...previous, view: value }))}>{value === 'files' ? 'Files' : 'Graph'}</button>)}</div>
+  const tabs = <div className="filter-tabs memory-views" role="group" aria-label="Library views">{(['files', 'wiki', 'graph'] as const).map(value => <button key={value} type="button" className={view === value ? 'active' : ''} aria-pressed={view === value} onClick={() => go(previous => ({ ...previous, view: value }))}>{{ files: 'Files', graph: 'Graph', wiki: 'Wiki' }[value]}</button>)}</div>
   async function wiki(name: string) {
     if (!folder) return
     const [file, anchor] = name.split('#') as [string, string | undefined]
@@ -271,7 +274,9 @@ export default function LibraryPage() {
 
   return <section className="page collection-page" aria-labelledby="library-title">
     <div className="page-heading"><div><h1 id="library-title">Library</h1><p>Read your local folders in one place.</p></div><button type="button" className="button primary" onClick={() => openDialog('add')}><Plus size={16} />Add folder</button></div>
-    {view === 'graph' ? <LibraryGraph tabs={tabs} selected={graphNode} onSelect={(node, replace) => go(previous => ({ ...previous, node }), replace)} onOpen={jump} /> : <div className="split-view">
+    {view === 'wiki' ? <LibraryWiki tabs={tabs} page={wikiPage} anchor={wikiAnchor} folders={folders} onPage={(page, anchor) => go(previous => ({ ...previous, page, anchor }))} onDeleted={() => go(previous => ({ ...previous, page: undefined, anchor: undefined }), true)}
+      onOpen={target => { const home = folders.find(item => item.name === target.folder); if (home && target.dir) { go(previous => ({ ...previous, view: 'files', folder: home.id, dir: target.path, opened: undefined })); setNotice('') } else jump({ folder: target.folder, path: target.path, anchor: target.anchor, pages: target.page }) }} />
+    : view === 'graph' ? <LibraryGraph tabs={tabs} selected={graphNode} onSelect={(node, replace) => go(previous => ({ ...previous, node }), replace)} onOpen={jump} /> : <div className="split-view">
       <aside className="collection-list" aria-label="Library browser">
         {tabs}
         <div className="list-search"><SearchField value={search} onChange={setSearch} placeholder={folder ? `Search ${folder.name}…` : 'Search all folders…'} label="Search library" /></div>

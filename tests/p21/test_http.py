@@ -13,7 +13,7 @@ from p20c.conftest import lookup
 from .conftest import GRAPH, ROW, error, http_log, ids, ok, ranking, results, where
 
 BUILTIN = {'memory_remember', 'memory_recall', 'memory_update', 'memory_topic', 'library_browse', 'library_read', 'library_search', 'skill_list', 'skill_read',
-           'library_graph_read', 'library_graph_write'}
+           'library_graph_read', 'library_graph_write', 'library_wiki_read', 'library_wiki_write'}
 
 def size(tool):  # adapted: P20c's measure is description plus compact inputSchema, UTF-8 (3354 at HEAD, checked on git archive HEAD)
     return len(tool['description'].encode()) + len(json.dumps(tool['inputSchema'], ensure_ascii=False, separators=(',', ':')).encode())

@@ -7,7 +7,6 @@ case-insensitive (Crossref), Zotero duplicate detection (zotero.org/support/dupl
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 import os
@@ -21,7 +20,7 @@ from sqlalchemy import delete, insert, select, update
 
 from . import memory_rules
 from .errors import HubError
-from .library import hidden_from_agents, resolve
+from .library import Finder, fingerprint, hidden_from_agents, resolve  # noqa: F401 (fingerprint: P24 moved it to library)
 from .store import graph_attachments as A, graph_identifiers as I, graph_log as L, graph_nodes as N, graph_papers as P
 from .store import graph_record_links as K, graph_records as C, graph_relations as R, graph_results as S
 
@@ -179,15 +178,6 @@ def status(evidence: dict | None) -> str:
 PRINT = ("folder_id", "sha256", "size", "mtime")  # kept with a location, never shown
 
 
-def fingerprint(path: str) -> dict:
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for block in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(block)
-        stat = os.fstat(handle.fileno())
-    return {"sha256": digest.hexdigest(), "size": stat.st_size, "mtime": stat.st_mtime_ns}
-
-
 def _places_in(value, quote=None) -> list[tuple[dict, str | None]]:
     """Every location inside a JSON value, with the quote of the evidence it belongs to."""
     if isinstance(value, dict):
@@ -215,7 +205,7 @@ class View:
 
     def __init__(self, connection, folders: list[dict], agents: bool, passage=None):
         self.agents, self.folders, self.client, self.passage = agents, folders, "unknown", passage
-        self.resolved, self.fixes, self.texts, self.hashes, self.sizes = {}, {}, {}, {}, None
+        self.resolved, self.fixes, self.texts, self.finder = {}, {}, {}, Finder(folders)
         self.nodes = {row["id"]: dict(row) for row in connection.execute(select(N)).mappings()}
         self.papers = {row["id"]: dict(row, identifiers=[]) for row in connection.execute(select(P)).mappings()}
         for row in connection.execute(select(I).order_by(I.c.scheme, I.c.value)).mappings():
@@ -235,7 +225,7 @@ class View:
                 self.named_by.setdefault(key, []).append(record["id"])
 
     def adopt(self, other: View) -> None:
-        self.resolved, self.fixes, self.texts, self.hashes, self.sizes = other.resolved, other.fixes, other.texts, other.hashes, other.sizes
+        self.resolved, self.fixes, self.texts, self.finder = other.resolved, other.fixes, other.texts, other.finder
 
     def resolve(self, location: dict, quote: str | None = None) -> dict | None:
         """§5 (user 2026-11-15): the location as the file reads now, found by its fingerprint after a move, or None."""
@@ -255,7 +245,7 @@ class View:
             return dict(location, folder=folder["name"])
         if "sha256" in location:
             here = (location.get("folder_id"), os.path.normpath(location["path"].strip().lstrip("/")))
-            copies = sorted(self._copies(location["size"], location["sha256"]), key=lambda c: (
+            copies = sorted(self.finder.copies(location["size"], location["sha256"]), key=lambda c: (
                 (c[0]["id"], c[1]) != here, hidden_from_agents(c[0], c[1]), c[1]))
             if copies:
                 found, path, mtime = copies[0]
@@ -271,30 +261,6 @@ class View:
         except OSError:
             return None
         return self.fixes[key]
-
-    def _copies(self, size: int, sha256: str) -> list[tuple[dict, str, int]]:
-        """Files of that content in any registered folder, hidden ones too; one stat-only walk per read."""
-        if self.sizes is None:
-            self.sizes = {}
-            for folder in self.folders:
-                for directory, _, names in os.walk(folder["path"]):
-                    for name in names:
-                        path = os.path.join(directory, name)
-                        try:
-                            stat = os.stat(path)
-                        except OSError:
-                            continue
-                        self.sizes.setdefault(stat.st_size, []).append((folder, path, stat.st_mtime_ns))
-        found = []
-        for folder, path, mtime in self.sizes.get(size, []):
-            if path not in self.hashes:
-                try:
-                    self.hashes[path] = fingerprint(path)["sha256"]
-                except OSError:
-                    self.hashes[path] = None
-            if self.hashes[path] == sha256:
-                found.append((folder, os.path.relpath(path, folder["path"]), mtime))
-        return found
 
     def _quoted(self, location: dict, quote: str) -> bool:
         key = json.dumps([location["folder"], location["path"], location.get("anchor"), location.get("pages")])

@@ -71,7 +71,7 @@ describe('P20c node details dialog and Show in graph (contract §2)', () => {
   it('greys Show in graph without a paper record, and opens one collapsible section per node whose locate button selects it on the map', async () => {
     const user = userEvent.setup()
     render(<App />)
-    for (const row of ['Wiki', 'rl', 'grpo.md']) await user.click(await browser().findByRole('button', { name: new RegExp(`^${row.replace('.', '\\.')}`) }))
+    for (const row of ['Wiki', 'rl', 'grpo.md']) await user.click(await browser().findByRole('button', { name: new RegExp(`^${row.replace('.', '\\.')}${row === 'Wiki' ? '.' : ''}`) }))  // supervisor (P24): the folder row, not the Wiki tab
     await waitFor(() => expect(button('Show in graph')).toBeDisabled())
     await user.click(button('Back'))
     await user.click(button('Back'))
