@@ -42,7 +42,7 @@ def test_a_backup_carries_the_wiki_and_a_restore_brings_it_back(data_dir, lib, t
         w.edit('DAPO', 3, old='twice', new='three times')
         ui_delete(active, 'GRPO')
     (archive := tmp_path / 'backup.zip').write_bytes(response.content)
-    (snapshot := tmp_path / 'snapshot.sqlite').write_bytes(zipfile.ZipFile(io.BytesIO(response.content)).read('state/superme.sqlite'))
+    (snapshot := tmp_path / 'snapshot.sqlite').write_bytes(zipfile.ZipFile(io.BytesIO(response.content)).read('wiki.sqlite'))  # P26 (supervisor): the wiki module's file
     assert {name: n > 0 for name, n in counts(snapshot, WIKI_TABLES).items()} == dict.fromkeys(WIKI_TABLES, True)
     capsys.readouterr()
     assert restore(data_dir, archive) == 0

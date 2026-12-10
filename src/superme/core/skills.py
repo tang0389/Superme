@@ -366,6 +366,17 @@ class SkillManager:
         return skill_dto(resource, skill)
 
     @_refreshes
+    def restored(self, source: Path, record: dict) -> dict:
+        """P26: a skill from a backup's files, keeping where it was first imported from and whether it was on."""
+        text = lambda key: record.get(key) if isinstance(record.get(key), str) else None  # noqa: E731
+        item = self._create_one(source, text("collection"), text("origin"), text("commit"))
+        with self.store.transaction(write=True) as connection:
+            connection.execute(update(skills).where(skills.c.resource_id == item["id"]).values(source_path=text("source") or str(source)))
+            if record.get("enabled") is True:
+                connection.execute(update(resources).where(resources.c.id == item["id"]).values(enabled=True))
+        return self.get(item["id"])
+
+    @_refreshes
     def reimport(self, resource_id: str, expected_version: int) -> dict:
         """Reimport: a local folder is read again; a skill from GitHub is pulled again first (user 2026-11-14)."""
         with self.store.transaction() as connection:

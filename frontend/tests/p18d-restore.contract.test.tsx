@@ -12,7 +12,8 @@ import { reply } from './p2a-mcp-fixture'
 const TOKEN = 'd'.repeat(64)
 const RESTORE = '/backend/api/v1/backup/restore'
 const MB = 1024 * 1024
-const HOLDS = 'Memory and Library only. MCP, API, Skills and Tools are listed in the backup, not restored.'
+const HOLDS = 'Choose modules: memory, Library, graph, wiki, MCP, API, Tools, Skills. Keychain values stay out.'  // P26 (supervisor)
+const MODULES = [{ key: 'memory', count: 2 }, { key: 'library', count: 1 }, { key: 'graph', count: 0 }, { key: 'wiki', count: 0 }]
 const shown = (bytes: number) => new RegExp(`(^|\\D)${bytes / MB}(\\.0)? ?MB`)
 const COPIES = [0, 1, 3].map((ago, i) => {  // today, yesterday and three days ago, local dates as the backend answers them
   const day = new Date(new Date().setDate(new Date().getDate() - ago))
@@ -39,13 +40,15 @@ function mockBackend(copies: typeof COPIES) {
     if (url.pathname === '/backend/health') return reply({ status: 'ok', instance_id: 'p18d-independent-ui' })
     if (url.pathname === '/backend/api/v1/onboarding') return reply(onboarding())
     if (url.pathname === RESTORE && method === 'GET') return reply({ copies })
-    if (url.pathname === RESTORE && method === 'POST') { state.down = true; return reply({ restarting: true }, 202) }
+    if (url.pathname === `${RESTORE}/check`) return reply({ file: typeof raw === 'string' ? JSON.parse(raw).copy : 'f'.repeat(32), modules: MODULES })  // P26
+    if (url.pathname === RESTORE && method === 'POST') { state.down = true; return reply({ resources: [], restarting: true }, 202) }
     if (method !== 'GET') throw new Error(`Unexpected write ${method} ${url.pathname}`)
     return reply({ items: [] })
   }))
   return state
 }
-const posts = (state: ReturnType<typeof mockBackend>) => state.calls.filter((call) => call.method === 'POST')
+const posts = (state: ReturnType<typeof mockBackend>) => state.calls.filter((call) => call.method === 'POST' && call.path === RESTORE)  // P26: checking is not restoring
+const ALL = MODULES.map((item) => item.key)
 
 /** The nearest ancestor of `element` that also holds `wanted` (a row around its Restore button, the in-place question with its buttons). */
 function around(element: HTMLElement, wanted: (scope: HTMLElement) => boolean) {
@@ -92,18 +95,18 @@ describe('P18d Data card and Restore dialog', () => {
     })
     expect(dialog.queryByText('No automatic backups yet.')).not.toBeInTheDocument()
     await user.click(rows[1])
-    const ask = await dialog.findByText(/^Replace memory and Library with .+\?$/)
-    const label = /with (.+)\?$/.exec(ask.textContent ?? '')![1]
+    const ask = await dialog.findByText(/^Restore from .+$/)
+    const label = /^Restore from (.+)$/.exec(ask.textContent ?? '')![1]
     expect(around(rows[1], (scope) => /Yesterday/.test(scope.textContent ?? '')).textContent).toContain(label)  // the date that row shows
     expect(label).toMatch(new RegExp(`(^|\\D)${Number(COPIES[1].date.slice(8))}(\\D|$)`))
     await user.click(question(ask).getByRole('button', { name: 'Cancel' }))
-    expect(dialog.queryByText(/^Replace memory and Library with/)).not.toBeInTheDocument()
+    expect(dialog.queryByText(/^Restore from (?!file$)/)).not.toBeInTheDocument()
     expect(posts(state)).toEqual([])
     await user.click(dialog.getAllByRole('button', { name: ROW })[1])
-    await user.click(question(await dialog.findByText(`Replace memory and Library with ${label}?`)).getByRole('button', { name: 'Restore' }))
+    await user.click(question(await dialog.findByText(`Restore from ${label}`)).getByRole('button', { name: 'Restore' }))
     expect(await screen.findByText(/Restarting(…|\.\.\.)/)).toBeVisible()
     expect(posts(state)).toEqual([{ method: 'POST', path: RESTORE, authorization: `Bearer ${TOKEN}`, type: expect.stringMatching(/^application\/json/),
-      filename: null, body: { copy: COPIES[1].name } }])
+      filename: null, body: { file: COPIES[1].name, modules: ALL } }])
   })
 
   it('says when there are no automatic backups; Restore from file is disabled until a file is chosen, then asks in place and uploads it', async () => {
@@ -121,9 +124,10 @@ describe('P18d Data card and Restore dialog', () => {
     expect(fromFile).toBeEnabled()
     await user.click(fromFile)
     expect(posts(state)).toEqual([])
-    await user.click(question(await dialog.findByText(`Replace memory and Library with ${file.name}?`)).getByRole('button', { name: 'Restore' }))
+    await user.click(question(await dialog.findByText(`Restore from ${file.name}`)).getByRole('button', { name: 'Restore' }))
     expect(await screen.findByText(/Restarting(…|\.\.\.)/)).toBeVisible()
-    expect(posts(state)).toEqual([{ method: 'POST', path: RESTORE, authorization: `Bearer ${TOKEN}`, type: 'application/octet-stream',
-      filename: file.name, body: file }])
+    expect(posts(state)).toEqual([{ method: 'POST', path: RESTORE, authorization: `Bearer ${TOKEN}`, type: expect.stringMatching(/^application\/json/),
+      filename: null, body: { file: 'f'.repeat(32), modules: ALL } }])
+    expect(state.calls.find((call) => call.path === `${RESTORE}/check`)?.body).toBe(file)  // P26: the file is uploaded to be checked first
   })
 })

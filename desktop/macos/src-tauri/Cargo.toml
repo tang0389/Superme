@@ -1,6 +1,6 @@
 [package]
 name = "superme-desktop"
-version = "0.33.0"
+version = "0.34.0"
 description = "Superme macOS window: a WebView over the local Superme backend"
 edition = "2021"
 publish = false

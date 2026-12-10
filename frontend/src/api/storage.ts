@@ -4,6 +4,12 @@ import { ClientError } from './clients'
 import { authHeaders, tokenRequired } from './token'
 
 export interface BackupCopy { name: string; date: string; size: number }
+// P26: backups and restores by module; data modules are replaced, resources only fill gaps.
+export const moduleKeys = ['memory', 'library', 'graph', 'wiki', 'mcp', 'api', 'tools', 'skills'] as const
+export type ModuleKey = typeof moduleKeys[number]
+export const dataModules: readonly ModuleKey[] = ['memory', 'library', 'graph', 'wiki']
+export interface ModuleCount { key: ModuleKey; count: number }
+export interface RestoredItem { module: ModuleKey; name: string; result: 'added' | 'exists' | 'refused' | 'credential_missing'; reason?: string; needs?: string[] }
 export const cacheKeys = ['skill_downloads', 'tool_caches', 'old_logs', 'cached_images'] as const
 export type CacheKey = typeof cacheKeys[number]
 export interface CacheItem { key: CacheKey; size: number }
@@ -33,6 +39,20 @@ const caches = (value: unknown): CacheItem[] => {
   const items = isObject(value) && Array.isArray(value.items) ? value.items : null
   if (!items || !items.every(item => isObject(item) && cacheKeys.includes(item.key as CacheKey) && typeof item.size === 'number')) throw new Error('invalid_response')
   return items as CacheItem[]
+}
+const counts = (value: unknown): ModuleCount[] => {
+  const items = isObject(value) && Array.isArray(value.modules) ? value.modules : null
+  if (!items || !items.every(item => isObject(item) && moduleKeys.includes(item.key as ModuleKey) && typeof item.count === 'number')) throw new Error('invalid_response')
+  return items as ModuleCount[]
+}
+const checked = (value: unknown): { file: string; modules: ModuleCount[] } => {
+  if (!isObject(value) || typeof value.file !== 'string') throw new Error('invalid_response')
+  return { file: value.file, modules: counts(value) }
+}
+const results = (value: unknown): { restarting: boolean; resources: RestoredItem[] } => {
+  if (!isObject(value) || typeof value.restarting !== 'boolean' || !Array.isArray(value.resources)) throw new Error('invalid_response')
+  if (!value.resources.every(item => isObject(item) && typeof item.name === 'string' && typeof item.result === 'string')) throw new Error('invalid_response')
+  return { restarting: value.restarting, resources: value.resources as RestoredItem[] }
 }
 const restarting = (value: unknown): boolean => { if (!isObject(value) || typeof value.restarting !== 'boolean') throw new Error('invalid_response'); return value.restarting }
 
@@ -71,6 +91,15 @@ export const storageAPI = {
       ? { method: 'POST', body: JSON.stringify({ copy: source.copy }), headers: { 'Content-Type': 'application/json' } }
       : { method: 'POST', body: source.file, headers: { 'Content-Type': 'application/octet-stream', 'X-Filename': encodeURIComponent(source.file.name) } }
     return { restarting: await call('/backup/restore', restarting, init), back: () => restarted(before) }
+  },
+  modules: () => call('/backup/modules', counts),
+  check: (source: { copy: string } | { file: File }) => call('/backup/restore/check', checked, 'copy' in source
+    ? { method: 'POST', body: JSON.stringify({ copy: source.copy }), headers: { 'Content-Type': 'application/json' } }
+    : { method: 'POST', body: source.file, headers: { 'Content-Type': 'application/octet-stream' } }),
+  restoreModules: async (file: string, modules: ModuleKey[]) => {
+    const before = await instance()
+    const done = await call('/backup/restore', results, { method: 'POST', body: JSON.stringify({ file, modules }), headers: { 'Content-Type': 'application/json' } })
+    return { ...done, back: () => restarted(before) }
   },
   caches: () => call('/storage', caches),
   clear: (keys: CacheKey[]) => call('/storage/clear', caches, { method: 'POST', body: JSON.stringify({ keys }), headers: { 'Content-Type': 'application/json' } }),

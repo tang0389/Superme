@@ -283,6 +283,7 @@ h1, h2, h3, p { margin: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .choice-row { display: flex; align-items: center; gap: 10px; padding: 9px 12px; font-size: 12px; cursor: pointer; }
 .choice-row + .choice-row { border-top: 1px solid var(--line-soft); }
+.choice-all { color: var(--muted); }
 .choice-row > span:nth-of-type(1) { flex: 1; display: grid; gap: 3px; }
 .choice-row small { font-size: 11px; color: var(--muted); }
 .choice-size { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }

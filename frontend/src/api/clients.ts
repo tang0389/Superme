@@ -76,9 +76,10 @@ async function request<T>(path: string, parse: (value: unknown) => T, method = '
   } finally { if (timer !== undefined) clearTimeout(timer) }
 }
 /** The backup archive and the file name the backend chose for it (Content-Disposition). */
-async function backup(): Promise<{ blob: Blob; filename: string }> {
+async function backup(modules?: readonly string[]): Promise<{ blob: Blob; filename: string }> {
   let response: Response
-  try { response = await fetch(exportFiles.backup.path, { headers: authHeaders(), credentials: 'omit', cache: 'no-store' }) } catch { throw new ClientError('Could not read backend data. Make sure the backend is running and retry.') }
+  const path = modules ? `${exportFiles.backup.path}?modules=${modules.join(',')}` : exportFiles.backup.path  // P26: chosen modules
+  try { response = await fetch(path, { headers: authHeaders(), credentials: 'omit', cache: 'no-store' }) } catch { throw new ClientError('Could not read backend data. Make sure the backend is running and retry.') }
   if (!response.ok) throw new ClientError(errorMessage(response.status), response.status)
   const filename = /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') ?? '')?.[1] ?? exportFiles.backup.filename
   try { return { blob: await response.blob(), filename } } catch { throw new ClientError('Backend response has an unexpected shape. Retry.', response.status) }

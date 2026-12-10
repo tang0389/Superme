@@ -43,7 +43,7 @@ def test_a_bad_file_gets_422_and_nothing_is_stored(populated, data_dir, tmp_path
     with zipfile.ZipFile(io.BytesIO(original)) as archive:
         schema = json.loads(archive.read('manifest.json'))['schema_version']
     def wrong_hash(manifest, files):
-        next(i for i in manifest['files'] if i['path'] == 'state/superme.sqlite')['sha256'] = '0' * 64
+        next(i for i in manifest['files'] if i['path'] == 'memory.sqlite')['sha256'] = '0' * 64  # P26 (supervisor): was state/superme.sqlite
     newer, foreign = tmp_path / 'newer', tmp_path / 'foreign'
     newer.write_bytes((data_dir / 'state/superme.sqlite').read_bytes())
     user_version(newer, 1)

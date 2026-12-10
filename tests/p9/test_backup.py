@@ -33,23 +33,24 @@ def test_backup_contents_manifest_exclusions_and_filename(populated, data_dir, t
     assert abs((datetime.now(timezone.utc) - taken).total_seconds()) < 120, taken  # UTC, not local time
     archive = zipfile.ZipFile(io.BytesIO(response.content))
     names = set(archive.namelist())
-    assert names == {'manifest.json', 'state/superme.sqlite', 'resources.html'}, names  # P18d: memory and Library, plus the list of resources
+    modules = {f'{m}.sqlite' for m in ('memory', 'library', 'graph', 'wiki')} | {f'{m}.yaml' for m in ('mcp', 'api', 'tools', 'skills')}
+    assert {n for n in names if not n.startswith('skills/')} == {'manifest.json', *modules}, names  # P26 (supervisor): one file per module
     manifest = json.loads(archive.read('manifest.json'))
-    assert set(manifest) == {'format', 'format_version', 'schema_version', 'created_at', 'files'}, manifest
-    assert manifest['format'] == 'superme-backup' and manifest['format_version'] == 1, manifest
+    assert set(manifest) == {'format', 'format_version', 'schema_version', 'created_at', 'modules', 'files'}, manifest
+    assert manifest['format'] == 'superme-backup' and manifest['format_version'] == 2, manifest
     datetime.fromisoformat(manifest['created_at'].replace('Z', '+00:00'))
     assert sorted(f['path'] for f in manifest['files']) == sorted(names - {'manifest.json'}), manifest['files']
     for item in manifest['files']:
         assert set(item) == {'path', 'size', 'sha256'}, item
         data = archive.read(item['path'])
         assert item['size'] == len(data) and item['sha256'] == sha(data), item['path']
-    listed = archive.read('resources.html').decode()  # P18d: the imported skill is listed by name, not carried
-    assert all((item['collection'] or item['name']) in listed for item in active.get('/api/v1/skills').json()['items']), listed  # a set shows as its source
+    listed = archive.read('skills.yaml').decode()  # P26 (supervisor): each skill recorded as added, its files carried
+    assert all(item['name'] in listed and f"skills/{item['name']}/SKILL.md" in names for item in active.get('/api/v1/skills').json()['items']), listed
     with sqlite3.connect(data_dir / 'state/superme.sqlite') as live:
         current = live.execute('PRAGMA user_version').fetchone()[0]
-    snapshot = snapshot_db(archive.read('state/superme.sqlite'), tmp_path)
+    snapshot = snapshot_db(archive.read('memory.sqlite'), tmp_path)
     assert snapshot.execute('PRAGMA user_version').fetchone()[0] == manifest['schema_version'] == current
-    assert BODY.encode() in archive.read('state/superme.sqlite')  # the memory written through the API is in the snapshot
+    assert BODY.encode() in archive.read('memory.sqlite')  # the memory written through the API is in the snapshot
     if token:
         assert all(token.encode() not in archive.read(name) for name in names), 'the token must never enter a backup'
     log = ''.join(p.read_text() for p in sorted((data_dir / 'logs').glob('hub.jsonl*')))
@@ -89,7 +90,7 @@ def test_snapshot_under_concurrent_writes_is_complete(populated, data_dir, tmp_p
         writer.close()
     assert not errors, errors
     archive = zipfile.ZipFile(io.BytesIO(response.content))
-    snapshot = snapshot_db(archive.read('state/superme.sqlite'), tmp_path)
+    snapshot = snapshot_db(archive.read('memory.sqlite'), tmp_path)
     sizes = dict(snapshot.execute("SELECT CAST(substr(id, 4, instr(substr(id, 4), '-') - 1) AS INTEGER), COUNT(*) FROM memory_topics "
                                   "WHERE id LIKE 'p9-%' GROUP BY 1").fetchall())
     assert len(sizes) >= floor and set(sizes.values()) == {50} and sorted(sizes) == list(range(len(sizes))), (floor, sizes)

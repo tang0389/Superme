@@ -105,10 +105,10 @@ def test_a_backup_from_a_newer_schema_is_refused_and_nothing_changes(start, data
         bak = copy_database(data_dir / 'state/superme.sqlite', tmp_path / 'superme.sqlite.bak.20990101')
         user_version(bak, 1)
         def newer(manifest, files):  # what a later Superme writes: its database and manifest one schema ahead
-            (tmp_path / 'inside.sqlite').write_bytes(files['state/superme.sqlite'])
+            (tmp_path / 'inside.sqlite').write_bytes(files['memory.sqlite'])  # P26 (supervisor): a module file (was state/superme.sqlite)
             user_version(tmp_path / 'inside.sqlite', 1)
-            files['state/superme.sqlite'] = data = (tmp_path / 'inside.sqlite').read_bytes()
-            next(i for i in manifest['files'] if i['path'] == 'state/superme.sqlite').update(size=len(data), sha256=sha(data))
+            files['memory.sqlite'] = data = (tmp_path / 'inside.sqlite').read_bytes()
+            next(i for i in manifest['files'] if i['path'] == 'memory.sqlite').update(size=len(data), sha256=sha(data))
             manifest['schema_version'] += 1
         zipped = tmp_path / 'superme-backup-20990101-000000.zip'
         zipped.write_bytes(rebuild(take_backup(active).content, newer))

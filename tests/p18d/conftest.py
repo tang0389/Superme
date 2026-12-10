@@ -35,17 +35,20 @@ def todays_zip(data_dir):  # today's daily ZIP once no .partial is left
     return wait_for(lambda: (folder / zip_name()).is_file() and not list(folder.glob('*.partial')) and folder / zip_name())
 
 def opened(archive: bytes, tmp_path):
-    """-> (names, manifest, connection to the snapshot, resources.html text, {name: bytes}); checks every size and sha256 (P9 format)."""
+    """-> (names, manifest, {module: connection to its SQLite file}, {name: bytes}); checks every size and sha256.
+    P26 (supervisor): one file per module replaced P18d's single snapshot and resources.html."""
     bundle = zipfile.ZipFile(io.BytesIO(archive))
     manifest = json.loads(bundle.read('manifest.json'))
     assert sorted(i['path'] for i in manifest['files']) == sorted(set(bundle.namelist()) - {'manifest.json'}), manifest
     for item in manifest['files']:
         assert item['size'] == len(bundle.read(item['path'])) and item['sha256'] == sha(bundle.read(item['path'])), item
-    path = tmp_path / f'snapshot-{sha(archive)[:8]}.sqlite'
-    path.write_bytes(bundle.read('state/superme.sqlite'))
-    db = sqlite3.connect(path)
-    assert db.execute('PRAGMA integrity_check').fetchone() == ('ok',)
-    return set(bundle.namelist()), manifest, db, bundle.read('resources.html').decode(), {n: bundle.read(n) for n in bundle.namelist()}
+    dbs = {}
+    for name in (n for n in bundle.namelist() if n.endswith('.sqlite')):
+        path = tmp_path / f'snapshot-{sha(archive)[:8]}-{name}'
+        path.write_bytes(bundle.read(name))
+        dbs[name.removesuffix('.sqlite')] = sqlite3.connect(path)
+        assert dbs[name.removesuffix('.sqlite')].execute('PRAGMA integrity_check').fetchone() == ('ok',)
+    return set(bundle.namelist()), manifest, dbs, {n: bundle.read(n) for n in bundle.namelist()}
 
 def rows(db):
     """Row counts of ordinary tables; FTS virtual tables and their shadow tables are the index, not stored records."""

@@ -22,7 +22,7 @@ def test_backup_lists_tools_without_their_secret_and_restore_leaves_them(start, 
     archive.write_bytes(backup.content)
     with zipfile.ZipFile(archive) as bundle:
         assert all(SECRET.encode() not in bundle.read(name) for name in bundle.namelist())  # §6: Keychain values stay out
-        assert 'p10 kept' in bundle.read('resources.html').decode()  # P18d: listed for the user
+        assert 'p10 kept' in bundle.read('tools.yaml').decode()  # P26 (supervisor): recorded as added; P18d listed it in resources.html
     capsys.readouterr()
     try:
         code = main(['--data-dir', str(inside(data_dir)), '--restore', str(inside(archive))])

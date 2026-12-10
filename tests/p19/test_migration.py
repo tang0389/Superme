@@ -70,7 +70,7 @@ def test_a_backup_holds_the_graph_and_its_log_and_restoring_it_brings_both_back(
     archive = inside(tmp_path) / 'backup.zip'
     archive.write_bytes(response.content)
     snapshot = tmp_path / 'snapshot.sqlite'
-    snapshot.write_bytes(zipfile.ZipFile(io.BytesIO(response.content)).read('state/superme.sqlite'))
+    snapshot.write_bytes(zipfile.ZipFile(io.BytesIO(response.content)).read('graph.sqlite'))  # P26 (supervisor): the graph module's file
     with closing(sqlite3.connect(snapshot)) as db:
         assert {name: db.execute(f'SELECT COUNT(*) FROM "{name}"').fetchone()[0] > 0 for name in SIX} == dict.fromkeys(SIX, True)
     assert restore(data_dir, archive) == 0

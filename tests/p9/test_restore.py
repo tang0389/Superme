@@ -53,14 +53,14 @@ def test_invalid_archives_are_refused_without_change(populated, data_dir, tmp_pa
     def entry(name, data):
         return lambda m, f: (f.__setitem__(name, data), m['files'].append({'path': name, 'size': len(data), 'sha256': sha(data)}))
     def missing(m, f):
-        f.pop('resources.html')  # P18d: a listed file is missing
+        f.pop('mcp.yaml')  # P26 (supervisor): a listed module file is missing (was resources.html)
     def wrong_hash(m, f):
-        next(i for i in m['files'] if i['path'] == 'state/superme.sqlite')['sha256'] = '0' * 64
+        next(i for i in m['files'] if i['path'] == 'memory.sqlite')['sha256'] = '0' * 64  # P26 (supervisor): was state/superme.sqlite
     cases = {
         'not a zip': None,
         'wrong sha256': wrong_hash,
         'unknown format': lambda m, f: m.update(format='other-backup'),
-        'format_version 2': lambda m, f: m.update(format_version=2),
+        'format_version 3': lambda m, f: m.update(format_version=3),  # P26 (supervisor): 2 is the current format
         'higher schema_version': lambda m, f: m.update(schema_version=schema + 1),
         'dot-dot path': entry('skills/../config/token', b'0' * 64 + b'\n'),
         'absolute path': entry('/skills/evil/SKILL.md', b'evil'),

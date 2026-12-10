@@ -36,7 +36,7 @@ def database(backup, tmp_path):
     """The database inside a backup ZIP, written next to the test (so nothing new appears beside the backups)."""
     import zipfile
     path = tmp_path / f'{backup.name}.sqlite'
-    path.write_bytes(zipfile.ZipFile(backup).read('state/superme.sqlite'))
+    path.write_bytes(zipfile.ZipFile(backup).read('memory.sqlite'))  # P26 (supervisor): the memory module's file (was state/superme.sqlite)
     return path
 
 def check_again(data_dir):

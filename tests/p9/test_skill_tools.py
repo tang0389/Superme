@@ -152,6 +152,6 @@ def test_the_backup_list_names_the_commit_a_github_skill_set_was_imported_at(sta
     monkeypatch.setattr(httpx2, 'Client', lambda **options: real(transport=httpx2.MockTransport(lambda request: httpx2.Response(200, content=buffer.getvalue())), **options))
     with start() as active:
         items = active.post(SKILLS, json={'path': 'someone/kit'}).json()['items']
-        listed = zipfile.ZipFile(io.BytesIO(active.get('/api/v1/backup').content)).read('resources.html').decode()
+        listed = zipfile.ZipFile(io.BytesIO(active.get('/api/v1/backup').content)).read('skills.yaml').decode()  # P26 (supervisor): was resources.html
     assert {item['commit'] for item in items} == {'7fd1a60b01f91b314f59955a4e4d4e80d8edf11d'}
-    assert 'href="https://github.com/someone/kit/tree/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d"' in listed and 'someone/kit</a> @ 7fd1a60 · 2 skills' in listed, listed
+    assert listed.count('origin: someone/kit') == 2 and listed.count('commit: 7fd1a60b01f91b314f59955a4e4d4e80d8edf11d') == 2, listed

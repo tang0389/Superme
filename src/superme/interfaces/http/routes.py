@@ -680,17 +680,25 @@ async def wiki_restore(request: Request, name: str, version: int):
     return await run_in_threadpool(ready_wiki(request).restore, name, version)
 
 
-@router.get("/api/v1/backup")
-async def create_backup(request: Request):
+@router.get("/api/v1/backup/modules")
+async def backup_modules(request: Request):
     runtime = ready_runtime(request)
+    return {"modules": await run_in_threadpool(backup_module.current, runtime.paths)}
+
+
+@router.get("/api/v1/backup")
+async def create_backup(request: Request, modules: str | None = None):
+    """P26: ?modules=memory,graph,... chooses the modules; none given means all."""
+    runtime = ready_runtime(request)
+    chosen = backup_module.modules(modules.split(",") if modules is not None else None)
     started = time.perf_counter()
     try:
-        data = await run_in_threadpool(backup_module.create, runtime.paths)
+        data = await run_in_threadpool(backup_module.create, runtime.paths, chosen)
     except HubError:
         raise
     except Exception:
         raise HubError("backup_failed", "Backup could not be created.", 500) from None
-    await run_in_threadpool(runtime.log, "backup_created", bytes=len(data),
+    await run_in_threadpool(runtime.log, "backup_created", bytes=len(data), modules=",".join(chosen),
                             duration_ms=round((time.perf_counter() - started) * 1000, 3))
     return Response(data, media_type="application/zip", headers={
         "Content-Disposition": f'attachment; filename="superme-backup-{backup_module.stamp()}.zip"', "Cache-Control": "no-store"})
@@ -702,37 +710,91 @@ async def restore_choices(request: Request):
     return {"copies": await run_in_threadpool(backup_module.copies, runtime.paths)}
 
 
+async def _receive(request: Request, path, descriptor) -> None:
+    """An uploaded backup, written to disk as it arrives, never held whole in memory."""
+    with os.fdopen(descriptor, "wb") as handle:
+        size = 0
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > backup_module.UPLOAD_LIMIT:
+                raise HubError("too_large", "The file is larger than 256 MB.", 413)
+            handle.write(chunk)
+
+
+async def _json_body(request: Request) -> dict | None:
+    if request.headers.get("content-type", "").split(";")[0].strip() != "application/json":
+        return None
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        raise HubError("validation_error", "Invalid resource fields.", 422)
+    return body
+
+
+@router.post("/api/v1/backup/restore/check")
+async def check_backup(request: Request):
+    """P26: the modules a daily backup or an uploaded file holds, with counts; an upload is kept under a token until restored."""
+    runtime = ready_runtime(request)
+    body = await _json_body(request)
+    if body is not None:
+        if set(body) != {"copy"} or not isinstance(body["copy"], str):
+            raise HubError("validation_error", "Invalid resource fields.", 422)
+        path, _ = backup_module.located(runtime.paths, body["copy"])
+        return {"file": body["copy"], "modules": await run_in_threadpool(backup_module.contents, path)}
+    token, path, descriptor = await run_in_threadpool(backup_module.upload_target, runtime.paths)
+    try:
+        await _receive(request, path, descriptor)
+        listed = await run_in_threadpool(backup_module.contents, path)
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
+    return {"file": token, "modules": listed}
+
+
 @router.post("/api/v1/backup/restore", status_code=202)
 async def restore_backup(request: Request):
-    """P18c: check and keep the chosen backup, then restart; `python -m superme` applies it before the backend starts."""
+    """P18c: check and keep the chosen backup, then restart; `python -m superme` applies it before the backend starts.
+    P26: {"file", "modules"} adds the chosen resources now (gaps only) and restores the chosen data modules at the restart."""
     runtime = ready_runtime(request)
-    if request.headers.get("content-type", "").split(";")[0].strip() == "application/json":
-        try:
-            body = await request.json()
-        except ValueError:
-            body = None
-        if not isinstance(body, dict) or set(body) != {"copy"} or not isinstance(body["copy"], str):
+    body = await _json_body(request)
+    resources = None
+    if body is not None and "file" in body:
+        if set(body) != {"file", "modules"}:
+            raise HubError("validation_error", "Invalid resource fields.", 422)
+        chosen = backup_module.modules(body["modules"])
+        path, uploaded = backup_module.located(runtime.paths, body["file"])
+        data = [module for module in chosen if module in backup_module.DATA]
+        resources = []
+        if any(module in backup_module.RESOURCES for module in chosen):
+            state = request.app.state
+            resources = await run_in_threadpool(backup_module.restore_resources, state, runtime.paths, path, chosen)
+            await run_in_threadpool(runtime.log, "backup_resources_restored", modules=",".join(m for m in chosen if m not in data),
+                                    added=sum(item["result"] == "added" for item in resources), skipped=sum(item["result"] != "added" for item in resources))
+        if not data:
+            if uploaded:
+                path.unlink(missing_ok=True)
+            return {"resources": resources, "restarting": False}
+        await run_in_threadpool(lambda: backup_module.stage(runtime.paths, **({"upload": path} if uploaded else {"copy": body["file"]}), chosen=data))
+    elif body is not None:
+        if set(body) != {"copy"} or not isinstance(body["copy"], str):
             raise HubError("validation_error", "Invalid resource fields.", 422)
         await run_in_threadpool(lambda: backup_module.stage(runtime.paths, copy=body["copy"]))
-    else:  # written to disk as it arrives, never held whole in memory
+    else:
         upload, descriptor = await run_in_threadpool(backup_module.upload_path, runtime.paths)
         try:
-            with os.fdopen(descriptor, "wb") as handle:
-                size = 0
-                async for chunk in request.stream():
-                    size += len(chunk)
-                    if size > backup_module.UPLOAD_LIMIT:
-                        raise HubError("too_large", "The file is larger than 256 MB.", 413)
-                    handle.write(chunk)
+            await _receive(request, upload, descriptor)
             await run_in_threadpool(lambda: backup_module.stage(runtime.paths, upload=upload))
         finally:
             upload.unlink(missing_ok=True)
+    extra = {} if resources is None else {"resources": resources}
     stop = getattr(request.app.state, "stop_server", None)
     if stop is None:
-        return {"restarting": False}
+        return {**extra, "restarting": False}
     request.app.state.restart = True
     stop()
-    return {"restarting": True}
+    return {**extra, "restarting": True}
 
 
 @router.get("/api/v1/storage")

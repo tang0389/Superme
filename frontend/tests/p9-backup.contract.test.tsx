@@ -41,6 +41,7 @@ function mockBackend() {
     if (method !== 'GET') throw new Error(`Unexpected write ${method} ${url.pathname}`)
     if (url.pathname === '/backend/health') return reply({ status: 'ok', instance_id: 'p9-independent-ui' })
     if (url.pathname === '/backend/api/v1/onboarding') return reply(guide())
+    if (url.pathname === '/backend/api/v1/backup/modules') return reply({ modules: [{ key: 'memory', count: 3 }, { key: 'wiki', count: 1 }] })  // P26 (supervisor)
     if (url.pathname === '/backend/api/v1/backup') {
       return { ok: true, status: 200, headers: new Headers({ 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${FILENAME}"` }),
         blob: async () => new Blob(['PK backup'], { type: 'application/zip' }) } as unknown as Response
@@ -59,10 +60,11 @@ describe('P9 backup and install commands in the Web UI', () => {
     render(<App />)
     await navigate(user, 'Settings')
     const region = within(await screen.findByRole('region', { name: 'Data' }))
-    expect(region.getByText(/Memory and Library only/)).toBeVisible()  // P18d: a backup holds memory and Library; resources are listed, not restored
+    expect(region.getByText(/Keychain values stay out/)).toBeVisible()  // P26 (supervisor): Back up opens a dialog to choose modules
     expect(region.queryByText(/--restore/)).toBeNull()  // P18c replaced the copyable restore command with a Restore button
     expect(saved).toEqual([])
-    await user.click(region.getByRole('button', { name: 'Back up' }))
+    await user.click(region.getByRole('button', { name: /^Back up(…|\.\.\.)$/ }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Download' }))
     await waitFor(() => expect(saved).toEqual([`${FILENAME} blob:superme/backup`]))
     const backups = calls.filter((call) => call.path === '/backend/api/v1/backup')
     expect(backups).toEqual([{ method: 'GET', path: '/backend/api/v1/backup', authorization: `Bearer ${TOKEN}` }])
