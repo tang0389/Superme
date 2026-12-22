@@ -21,7 +21,7 @@ FOLDER = PROJECT / f'.local/package/Superme-{VERSION}-macos-arm64'
 APP, RESOURCES = FOLDER / 'Superme.app', FOLDER / 'Superme.app/Contents/Resources'
 PYTHON = RESOURCES / 'python/bin/python3.12'
 NEEDLES = {str(PROJECT).encode(), str(Path(__file__).resolve().parents[2]).encode()}  # the build machine's workspace path
-built = pytest.mark.skipif(not APP.is_dir(), reason=f'no built app at {APP.relative_to(PROJECT)}: the supervisor runs python3 scripts/package.py')
+built = pytest.mark.skipif(not APP.is_dir(), reason=f'no built app at {APP.relative_to(PROJECT)}: run python3 scripts/package.py')
 
 def probe_config(home, **config):
     """stdio config for a fresh probe copy inside home; the probe writes {'cwd', 'prefix'} as it saw them to args[1]."""

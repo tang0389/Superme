@@ -39,6 +39,8 @@ def test_layout_keeps_only_the_window_python_superme_and_the_ui(tmp_path):
     assert os.listdir(APP / 'Contents/MacOS') == ['superme-desktop'] and os.access(APP / 'Contents/MacOS/superme-desktop', os.X_OK)
     identifier = json.loads((PROJECT / 'desktop/macos/src-tauri/tauri.conf.json').read_text())['identifier']
     assert plistlib.loads((APP / 'Contents/Info.plist').read_bytes())['CFBundleIdentifier'] == identifier  # unchanged
+    notices = (RESOURCES / 'THIRD_PARTY_NOTICES.txt').read_text()
+    assert all(f'\n{name} ' in notices for name in ('Python', 'fastapi', 'react', 'tauri'))
     assert sorted(os.listdir(PY / 'bin')) == ['python3', 'python3.12'] and (PY / 'bin/python3').resolve() == PYTHON.resolve()
     assert (SITE / 'superme/__init__.py').is_file() and any((SITE / 'superme/core/assets').iterdir())
     assert (RESOURCES / 'ui/index.html').read_bytes() == (PROJECT / 'frontend/dist/index.html').read_bytes()

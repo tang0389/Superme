@@ -18,8 +18,8 @@ const tick = () => new Date(Date.UTC(2026, 9, 27, 12, 0, ++clock)).toISOString()
 // A readable stand-in for sha256 over the normalisation: lower-cased, whitespace-folded title|approach|outcome|scope.
 const hash = (entry: Pick<Entry, 'title' | 'approach' | 'outcome' | 'scope'>) => `sha256:${[entry.title, entry.approach, entry.outcome, entry.scope].map((text) => text.toLowerCase().replace(/\s+/g, ' ').trim()).join('|')}`
 export function dto(overrides: Partial<Entry> = {}): Entry {
-  const base = { id: '3c2b1a09-8f7e-4d6c-b5a4-392817160501', title: '先写验收条件', approach: '开始新功能前先明确范围与验收条件，再动手实现。', outcome: '返工明显减少。',
-    scope: 'Superme', verified: true, tags: ['流程'], source_client: 'user', pinned: false, suppressed: false, version: 1,
+  const base = { id: '3c2b1a09-8f7e-4d6c-b5a4-392817160501', title: 'Write acceptance first', approach: 'Settle scope and acceptance before starting a feature.', outcome: 'Much less rework.',
+    scope: 'Superme', verified: true, tags: ['process'], source_client: 'user', pinned: false, suppressed: false, version: 1,
     created_at: '2026-10-27T11:00:00.000Z', updated_at: '2026-10-27T11:00:00.000Z', ...overrides }
   return { ...base, content_hash: overrides.content_hash ?? hash(base) }
 }
@@ -84,7 +84,7 @@ export function mockMemory(initial: { entries?: Entry[] } = {}) {
       if ('suppressed' in query) expect(['true', 'false']).toContain(query.suppressed)
       const limit = Number(query.limit ?? 50)
       expect(Number.isInteger(limit) && limit >= 1 && limit <= 200).toBe(true)
-      if (state.listFailure) return failure(503, 'not_ready', '后台暂不可用')
+      if (state.listFailure) return failure(503, 'not_ready', 'Backend not ready')
       // Substring AND matching stands in for the FTS5 query; bm25 order is not modelled, so q keeps the updated_at order.
       const words = (query.q ?? '').toLowerCase().split(/\s+/).filter(Boolean)
       const items = state.entries.filter((entry) => entry.suppressed === (query.suppressed === 'true') && (!query.scope || entry.scope === query.scope) && (!query.tag || entry.tags.includes(query.tag)) && words.every((word) => text(entry).includes(word)))
@@ -103,7 +103,7 @@ export function mockMemory(initial: { entries?: Entry[] } = {}) {
     const match = path.match(/^\/backend\/api\/v1\/memory\/entries\/([^/]+)$/)
     if (!match) throw new Error(`Unexpected contract request ${method} ${path}`)
     const item = state.entries.find((candidate) => candidate.id === match[1])
-    if (!item) return failure(404, 'not_found', '记忆不存在')
+    if (!item) return failure(404, 'not_found', 'Memory not found')
     if (method === 'GET') return reply(item)
     const expected = method === 'DELETE' ? Number(query.expected_version) : body?.expected_version
     expect(Number.isInteger(expected)).toBe(true)

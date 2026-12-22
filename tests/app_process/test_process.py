@@ -14,8 +14,8 @@ import pytest
 
 from .conftest import PROJECT, TREE
 
-pytestmark = [pytest.mark.loopback, pytest.mark.skipif(os.environ.get('SUPERME_P1B_LOOPBACK') != '1',
-              reason='real loopback TCP: run in the user terminal with SUPERME_P1B_LOOPBACK=1')]
+pytestmark = [pytest.mark.loopback, pytest.mark.skipif(os.environ.get('SUPERME_LOOPBACK') != '1',
+              reason='real loopback TCP: run in the user terminal with SUPERME_LOOPBACK=1')]
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 def free_port():

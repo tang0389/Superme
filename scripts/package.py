@@ -99,6 +99,10 @@ def assemble(app: Path, env: dict[str, str]) -> None:
     install_dependencies(env, site, STAGING)
     shutil.copytree(ROOT / "src/superme", site / "superme", ignore=SKIP)
     shutil.copytree(ROOT / "frontend/dist", app / "Contents/Resources/ui")
+    load("notices").write(python, app / "Contents/Resources/THIRD_PARTY_NOTICES.txt", env)
+    for name in ("LICENSE", "NOTICE"):
+        if (ROOT / name).is_file():
+            shutil.copyfile(ROOT / name, app / "Contents/Resources" / name)
     # Bytecode that never goes stale and names the installed location, so a run never writes into the app.
     run([python / "bin/python3.12", "-I", "-B", "-m", "compileall", "-q", "-f", "-x", r"lib2to3/tests",
          "--invalidation-mode", "unchecked-hash", "-s", python, "-p", INSTALLED, python / "lib"])

@@ -159,7 +159,7 @@ def test_name_description_edits_preserve_test_but_config_edit_clears_atomically(
     item=discover(client,upstream)
     item=write(client,item,'tools',{'selected_tools':['echo']})
     item=write(client,item,'enabled',{'enabled':True})
-    response=client.patch(f"{BASE}/{item['id']}",json={'expected_version':item['version'],'name':'新名','description':'新说明'})
+    response=client.patch(f"{BASE}/{item['id']}",json={'expected_version':item['version'],'name':'New name','description':'New description'})
     assert response.status_code==200
     edited=server(response.json(),item['version']+1)
     assert edited['tested'] and edited['enabled'] and edited['tools']==item['tools']

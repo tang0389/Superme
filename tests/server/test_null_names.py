@@ -22,13 +22,13 @@ def test_http_create_rejects_nul_names_without_persisting(client, name):
 
 @pytest.mark.parametrize("name", NUL_NAMES, ids=NUL_NAME_IDS)
 def test_http_update_rejects_nul_names_without_partial_write_or_version_change(client, name):
-    item = create(client, name="原始名称", description="原始描述")
+    item = create(client, name="Original name", description="Original description")
     url = f"/api/v1/resources/{item['id']}"
     response = client.patch(
         url,
         json={
             "expected_version": 1,
-            "changes": {"name": name, "description": "不能部分保存", "enabled": True},
+            "changes": {"name": name, "description": "must not be saved in part", "enabled": True},
         },
     )
     error_response(response, 422, "validation_error", forbidden=("\\u0000",))
@@ -47,10 +47,10 @@ def test_registry_create_rejects_nul_names_as_validation_error(runtime, hub_erro
 
 @pytest.mark.parametrize("name", NUL_NAMES, ids=NUL_NAME_IDS)
 def test_registry_update_rejects_nul_names_atomically(runtime, hub_error, name):
-    item = runtime.registry.create({"type": "tool", "name": "原始名称", "description": "原始描述"})
+    item = runtime.registry.create({"type": "tool", "name": "Original name", "description": "Original description"})
     with pytest.raises(hub_error) as caught:
         runtime.registry.update(
-            item["id"], 1, {"name": name, "description": "不能部分保存", "enabled": True}
+            item["id"], 1, {"name": name, "description": "must not be saved in part", "enabled": True}
         )
     assert caught.value.code == "validation_error"
     assert caught.value.status_code == 422

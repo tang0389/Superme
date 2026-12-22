@@ -14,7 +14,7 @@ from client_exports.helpers import FILES, ONBOARDING, SKILLS, Archive, copy_tree
 from .helpers import BASE, DELETE, check, folder, info, inside, links, sentences, snippet_paths
 
 ROOT = '.codex/plugins/superme/'
-FIXED = ['.agents/plugins/marketplace.json', 'README.txt'] + [ROOT + name for name in  # the files ("其余文件与 相同")
+FIXED = ['.agents/plugins/marketplace.json', 'README.txt'] + [ROOT + name for name in  # the files
          ('.codex-plugin/plugin.json', '.mcp.json', 'assets/icon.png', 'plugin.json', 'server/bridge.mjs')]
 
 def stamps(root):

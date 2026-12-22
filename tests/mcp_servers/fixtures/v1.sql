@@ -19,8 +19,8 @@ CREATE TABLE resources (
 	CONSTRAINT name_length CHECK (length(name) BETWEEN 1 AND 80), 
 	CONSTRAINT description_length CHECK (length(description) <= 500)
 );
-INSERT INTO "resources" VALUES('35798cf5-cf6a-446f-b116-4abd609297e9','tool','P1b 原工具','preserve v1 tool',1,'[]',NULL,1,'unconfigured','2026-10-27T03:48:04.936869Z','2026-10-27T03:48:04.936869Z');
-INSERT INTO "resources" VALUES('a34d6f4f-392c-4c1e-acb6-7b0f3084778d','api','P1b 原模型','',0,'["embed"]','fixture.reference',1,'unconfigured','2026-10-27T03:48:04.945040Z','2026-10-27T03:48:04.945040Z');
-INSERT INTO "resources" VALUES('3cfe84e2-d871-4f9e-b55a-2f18a3e2e3ac','mcp','P1b 未配置 MCP','',0,'[]',NULL,1,'unconfigured','2026-10-27T03:48:04.952647Z','2026-10-27T03:48:04.952647Z');
+INSERT INTO "resources" VALUES('35798cf5-cf6a-446f-b116-4abd609297e9','tool','Old tool','preserve v1 tool',1,'[]',NULL,1,'unconfigured','2026-10-27T03:48:04.936869Z','2026-10-27T03:48:04.936869Z');
+INSERT INTO "resources" VALUES('a34d6f4f-392c-4c1e-acb6-7b0f3084778d','api','Old model','',0,'["embed"]','fixture.reference',1,'unconfigured','2026-10-27T03:48:04.945040Z','2026-10-27T03:48:04.945040Z');
+INSERT INTO "resources" VALUES('3cfe84e2-d871-4f9e-b55a-2f18a3e2e3ac','mcp','Unconfigured MCP','',0,'[]',NULL,1,'unconfigured','2026-10-27T03:48:04.952647Z','2026-10-27T03:48:04.952647Z');
 COMMIT;
 PRAGMA user_version=1;

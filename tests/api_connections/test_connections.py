@@ -37,9 +37,9 @@ BAD = [
 def test_create_list_get_project_and_generic_resource_guard(client, provider):
     endpoints = [endpoint('emb','/v1/embeddings',sample=SAMPLE,description='Embed',capability='embed',input_schema=SCHEMA),
                  endpoint('models','/v1/models','GET')]
-    item = create(client, endpoints, description='说明', headers={'X-Static':'static-value'})
+    item = create(client, endpoints, description='Description', headers={'X-Static':'static-value'})
     assert client.get(BASE).json() == {'items':[item]} and get(client, item) == item
-    assert item['headers'] == {'X-Static':'static-value'} and item['base_url'] == PROVIDER_URL and item['description'] == '说明'
+    assert item['headers'] == {'X-Static':'static-value'} and item['base_url'] == PROVIDER_URL and item['description'] == 'Description'
     assert [{**entry,'gateway_name':None} for entry in item['endpoints']] == [{**entry,'gateway_name':None} for entry in endpoints]
     assert client.get('/api/v1/resources').json() == {'items':[item]}
     assert client.get(generic := f"/api/v1/resources/{item['id']}").json() == item
@@ -94,7 +94,7 @@ def test_config_change_resets_enabled_tested_and_last_error_atomically(client, p
 def test_name_description_endpoint_edits_keep_tested_and_gateway_names_stable(client, provider):
     item = ready(client, provider, [endpoint('emb','/v1/embeddings',sample=SAMPLE), endpoint('models','/v1/models','GET')])
     names = {entry['name']:entry['gateway_name'] for entry in item['endpoints']}
-    renamed = write(client, item, 'patch', {'name':'新名','description':'新说明'})
+    renamed = write(client, item, 'patch', {'name':'New name','description':'New description'})
     assert renamed['tested'] and renamed['status'] == 'ready' and renamed['endpoints'] == item['endpoints']
     edited = write(client, renamed, 'patch', {'endpoints':[endpoint('emb','/v1/embeddings',sample=SAMPLE,description='changed',capability='embed'),
                                                            endpoint('rerank','/v1/rerank',sample={'q':1}), endpoint('models','/v1/models','GET',enabled=False)]})

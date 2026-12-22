@@ -90,8 +90,8 @@ def local_http(opener, base, path, *, payload=None, token=None):
 
 @pytest.mark.loopback
 @pytest.mark.skipif(
-    os.environ.get("SUPERME_P1B_LOOPBACK") != "1",
-    reason="Supervisor must enable real loopback execution with SUPERME_P1B_LOOPBACK=1",
+    os.environ.get("SUPERME_LOOPBACK") != "1",
+    reason="real loopback TCP: run with SUPERME_LOOPBACK=1",
 )
 def test_real_uvicorn_cli_start_stop_restart_and_port_override(data_dir, children):
     # Bind only an ephemeral local port; never touch the or default service ports.

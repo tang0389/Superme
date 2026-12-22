@@ -25,14 +25,14 @@ const capabilities = [null, 'generate', 'decide', 'embed', 'rerank', 'search', '
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 const slug = (value: string, max: number) => value.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, max) || 'x'
 export function credential(overrides: Partial<Credential> = {}): Credential {
-  return { id: credentialId, name: '嵌入服务密钥', created_at: timestamp, updated_at: timestamp, ...overrides }
+  return { id: credentialId, name: 'Embedding key', created_at: timestamp, updated_at: timestamp, ...overrides }
 }
 export function endpoint(overrides: Partial<Endpoint> = {}): Endpoint {
-  return { name: 'embed', gateway_name: 'embedding_embed', method: 'POST', path: '/embeddings', description: '文本向量',
+  return { name: 'embed', gateway_name: 'embedding_embed', method: 'POST', path: '/embeddings', description: 'Text vectors',
     capability: 'embed', input_schema: null, sample: { input: 'hello' }, enabled: true, ...overrides }
 }
 export function dto(overrides: Partial<Connection> = {}): Connection {
-  return { id: '9a7b6c5d-4e3f-4a2b-8c1d-0e9f8a7b6c02', type: 'api', name: '嵌入服务', description: '', enabled: false,
+  return { id: '9a7b6c5d-4e3f-4a2b-8c1d-0e9f8a7b6c02', type: 'api', name: 'Embedding service', description: '', enabled: false,
     capabilities: [], credential_ref: null, version: 1, status: 'unconfigured', created_at: timestamp, updated_at: timestamp,
     base_url: 'https://api.example.test/v1', auth: { type: 'bearer', credential_id: credentialId }, headers: {},
     endpoints: [endpoint()], tested: false, last_test_at: null, last_error: null, ...overrides }
@@ -100,7 +100,7 @@ export function mockApi(initial: { connections?: Connection[]; credentials?: Cre
       expect(Object.keys(body ?? {}).sort()).toEqual(['name', 'secret'])
       expect(typeof body!.name).toBe('string'); expect((body!.name as string).trim().length).toBeGreaterThan(0); expect((body!.name as string).length).toBeLessThanOrEqual(80)
       expect(typeof body!.secret).toBe('string'); expect((body!.secret as string).length).toBeGreaterThan(0); expect(body!.secret).not.toContain('\0')
-      if (state.credentialFailure) return failure(500, 'credential_store_unavailable', '凭据存储不可用')
+      if (state.credentialFailure) return failure(500, 'credential_store_unavailable', 'Credential store unavailable')
       const item = credential({ id: nextId(), name: body!.name as string })
       state.credentials.push(item)
       return reply(item, 201)
@@ -108,17 +108,17 @@ export function mockApi(initial: { connections?: Connection[]; credentials?: Cre
     const credentialMatch = path.match(/^\/backend\/api\/v1\/credentials\/([^/]+)$/)
     if (credentialMatch) {
       const item = state.credentials.find((candidate) => candidate.id === credentialMatch[1])
-      if (!item) return failure(404, 'not_found', '凭据不存在')
+      if (!item) return failure(404, 'not_found', 'Credential not found')
       if (method === 'DELETE') {
         expect(body).toBeNull()
-        if (state.connections.some((connection) => connection.auth.type !== 'none' && connection.auth.credential_id === item.id)) return failure(409, 'credential_in_use', '凭据正被引用')
+        if (state.connections.some((connection) => connection.auth.type !== 'none' && connection.auth.credential_id === item.id)) return failure(409, 'credential_in_use', 'Credential in use')
         state.credentials = state.credentials.filter((candidate) => candidate.id !== item.id)
         return reply(null, 204)
       }
       throw new Error(`Unexpected contract method ${method} ${path}`)
     }
     if (path === connectionsRoot && method === 'GET') {
-      return state.listFailure ? failure(503, 'not_ready', '后台暂不可用') : reply({ items: state.connections })
+      return state.listFailure ? failure(503, 'not_ready', 'Backend not ready') : reply({ items: state.connections })
     }
     if (path === connectionsRoot && method === 'POST') {
       expect(Object.keys(body ?? {}).every((key) => ['name', 'description', 'base_url', 'auth', 'headers', 'endpoints'].includes(key))).toBe(true)
@@ -126,7 +126,7 @@ export function mockApi(initial: { connections?: Connection[]; credentials?: Cre
       validAuth(body!.auth, state.credentials)
       if ('headers' in body!) validHeaders(body!.headers)
       const endpoints = 'endpoints' in body! ? validEndpoints(body!.name as string, body!.endpoints) : []
-      if (state.saveFailure) return failure(422, 'validation_error', '连接配置无效')
+      if (state.saveFailure) return failure(422, 'validation_error', 'Invalid connection')
       const item = dto({ id: nextId(), name: body!.name as string, description: body!.description as string ?? '', base_url: body!.base_url as string,
         auth: body!.auth as Auth, headers: body!.headers as Record<string, string> ?? {}, endpoints })
       state.connections.push(item)
@@ -135,7 +135,7 @@ export function mockApi(initial: { connections?: Connection[]; credentials?: Cre
     const match = path.match(/^\/backend\/api\/v1\/api\/connections\/([^/]+)(?:\/(test|enabled))?$/)
     if (!match) throw new Error(`Unexpected contract request ${method} ${path}`)
     const item = state.connections.find((candidate) => candidate.id === match[1])
-    if (!item) return failure(404, 'not_found', '连接不存在')
+    if (!item) return failure(404, 'not_found', 'Connection not found')
     if (method === 'GET' && !match[2]) return reply(item)
     const expected = method === 'DELETE' ? Number(url.searchParams.get('expected_version')) : body?.expected_version
     expect(Number.isInteger(expected)).toBe(true)
@@ -149,7 +149,7 @@ export function mockApi(initial: { connections?: Connection[]; credentials?: Cre
       expect(Object.keys(body!).sort()).toEqual(['endpoint', 'expected_version'])
       const target = item.endpoints.find((candidate) => candidate.name === body!.endpoint)
       expect(target).toBeDefined()
-      if (!target!.sample) return failure(422, 'validation_error', '端点没有示例请求')
+      if (!target!.sample) return failure(422, 'validation_error', 'The endpoint has no sample')
       if (state.testFailure) {
         const message = 'upstream returned HTTP 401 for request trace-9f8e7d6c'
         save({ ...item, version: item.version + 1, last_error: { code: 'upstream_status', message }, status: item.tested ? item.status : 'failed' })
@@ -160,7 +160,7 @@ export function mockApi(initial: { connections?: Connection[]; credentials?: Cre
     if (method === 'PUT' && match[2] === 'enabled') {
       expect(Object.keys(body!).sort()).toEqual(['enabled', 'expected_version'])
       expect(typeof body!.enabled).toBe('boolean')
-      if (body!.enabled && (!item.tested || !item.endpoints.some((candidate) => candidate.enabled))) return failure(409, 'api_not_tested', '请先测试端点')
+      if (body!.enabled && (!item.tested || !item.endpoints.some((candidate) => candidate.enabled))) return failure(409, 'api_not_tested', 'Test an endpoint first')
       return save({ ...item, version: item.version + 1, enabled: body!.enabled as boolean, status: body!.enabled ? 'ready' : 'stopped' })
     }
     if (method === 'PATCH' && !match[2]) {

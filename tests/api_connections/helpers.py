@@ -86,7 +86,7 @@ def new_credential(client, name='fixture key', secret=SECRET):
 def create(client, endpoints, auth=None, **changes):
     if auth is None:
         auth = {'type':'bearer','credential_id':new_credential(client)['id']}
-    response = client.post(BASE, json={'name':'独立 API fixture','base_url':PROVIDER_URL,'auth':auth,'endpoints':endpoints, **changes})
+    response = client.post(BASE, json={'name':'Standalone API fixture','base_url':PROVIDER_URL,'auth':auth,'endpoints':endpoints, **changes})
     assert response.status_code == 201, response.text
     request_id(response)
     value = connection(response.json(), 1)

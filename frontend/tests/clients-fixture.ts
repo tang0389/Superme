@@ -43,7 +43,7 @@ export function mockClients(initial: { clients?: Client[]; skills?: string[] } =
     if (path === onboardingRoot && method === 'GET') return reply(onboarding(state.skills))
     if (path === clientsRoot && method === 'GET') {
       expect(url.search).toBe('')
-      return state.unauthorized ? unauthorized() : state.listFailure ? failure(503, 'not_ready', `后台暂不可用 ${SENTINEL}`) : reply({ items: [...state.clients].sort((a, b) => b.last_seen.localeCompare(a.last_seen)) })
+      return state.unauthorized ? unauthorized() : state.listFailure ? failure(503, 'not_ready', `Backend not ready ${SENTINEL}`) : reply({ items: [...state.clients].sort((a, b) => b.last_seen.localeCompare(a.last_seen)) })
     }
     const match = path.match(/^\/backend\/api\/v1\/clients\/([^/]+)(\/enabled)?$/)
     if (!match) throw new Error(`Unexpected contract request ${method} ${path}`)
@@ -51,11 +51,11 @@ export function mockClients(initial: { clients?: Client[]; skills?: string[] } =
     const name = decodeURIComponent(match[1])
     expect(encodeURIComponent(name)).toBe(match[1])
     const item = state.clients.find((candidate) => candidate.name === name)
-    if (!item) return failure(404, 'not_found', `客户端不存在 ${SENTINEL}`)
+    if (!item) return failure(404, 'not_found', `Client not found ${SENTINEL}`)
     if (method === 'PUT' && match[2]) {
       expect(Object.keys(body ?? {})).toEqual(['enabled'])
       expect(typeof body!.enabled).toBe('boolean')
-      if (state.writeFailure) { state.writeFailure = false; return failure(500, 'internal_error', `内部错误 ${SENTINEL}`) }
+      if (state.writeFailure) { state.writeFailure = false; return failure(500, 'internal_error', `Internal error ${SENTINEL}`) }
       const next = { ...item, enabled: body!.enabled as boolean, pending: false }
       state.clients = state.clients.map((candidate) => candidate.name === name ? next : candidate)
       return reply(next)

@@ -1,7 +1,7 @@
 [
   {
     "type": "tool",
-    "name": "P1b 原工具",
+    "name": "Old tool",
     "description": "preserve v1 tool",
     "enabled": true,
     "capabilities": [],
@@ -14,7 +14,7 @@
   },
   {
     "type": "api",
-    "name": "P1b 原模型",
+    "name": "Old model",
     "description": "",
     "enabled": false,
     "capabilities": [
@@ -29,7 +29,7 @@
   },
   {
     "type": "mcp",
-    "name": "P1b 未配置 MCP",
+    "name": "Unconfigured MCP",
     "description": "",
     "enabled": false,
     "capabilities": [],

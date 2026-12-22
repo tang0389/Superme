@@ -68,16 +68,16 @@ def test_a_github_address_is_downloaded_into_the_data_directory_and_imported(sta
     real = httpx2.Client
     monkeypatch.setattr(httpx2, 'Client', lambda **options: real(transport=httpx2.MockTransport(github), **options))
     with start() as active:
-        imported = active.post(SKILLS, json={'path': 'https://github.com/mattpocock/skills'})
+        imported = active.post(SKILLS, json={'path': 'https://github.com/acme-dev/skills'})
         assert imported.status_code == 201, imported.text
         # One skill imported again from the same place is updated, as the form promises, not a 409
-        again = active.post(SKILLS, json={'path': 'mattpocock/skills/tree/main/skills/productivity/grill-me'})
+        again = active.post(SKILLS, json={'path': 'acme-dev/skills/tree/main/skills/productivity/grill-me'})
         assert again.status_code in (200, 201), again.text
         assert again.json()['id'] == imported.json()['items'][0]['id'] and again.json()['version'] > imported.json()['items'][0]['version']
-    assert seen == ['https://github.com/mattpocock/skills/archive/HEAD.zip', 'https://github.com/mattpocock/skills/archive/main.zip']
+    assert seen == ['https://github.com/acme-dev/skills/archive/HEAD.zip', 'https://github.com/acme-dev/skills/archive/main.zip']
     [skill] = imported.json()['items']
-    assert skill['name'] == 'grill-me' and skill['enabled'] is True and skill['collection'] == 'mattpocock/skills'
-    assert Path(skill['source_path']).is_relative_to(data_dir / 'skill-sources/mattpocock-skills')
+    assert skill['name'] == 'grill-me' and skill['enabled'] is True and skill['collection'] == 'acme-dev/skills'
+    assert Path(skill['source_path']).is_relative_to(data_dir / 'skill-sources/acme-dev-skills')
     assert not (data_dir / 'skill-sources/escape.txt').exists() and not (data_dir / 'escape.txt').exists()
 
 

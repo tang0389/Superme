@@ -32,7 +32,7 @@ def pytest_configure(config):
         )
     inside_project(Path(config.option.basetemp))
     config.addinivalue_line(
-        "markers", "loopback: real local TCP; requires supervisor-approved execution"
+        "markers", "loopback: real local TCP; not available in some sandboxes"
     )
 
 

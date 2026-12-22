@@ -57,7 +57,7 @@ def server(value, version=None):
 
 
 def create(client, config, **changes):
-    payload = {'name':'独立 MCP fixture','config':config, **changes}
+    payload = {'name':'Standalone MCP fixture','config':config, **changes}
     response = client.post(BASE, json=payload)
     assert response.status_code == 201, response.text
     request_id(response)

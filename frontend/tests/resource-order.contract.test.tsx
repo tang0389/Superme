@@ -14,7 +14,7 @@ const skills = () => within(screen.getByRole('region', { name: 'Skills' }))
 const hold = () => act(() => new Promise(resolve => setTimeout(resolve, 600)))
 const one = (index: number, name: string, collection?: string): Skill => Object.assign(skill({ id: `7f3e2d1c-0b9a-4c8d-9e7f-6a5b4c3d2e2${index}`, name, skill_name: name,
   source_path: `/Users/me/skills/${name}` }), collection ? { collection } : {})
-const SKILLS = [one(0, 'eli5'), one(1, 'tdd', 'mattpocock/skills'), one(2, 'grill-me', 'mattpocock/skills'), one(3, 'write-a-prd', 'mattpocock/skills'), one(4, 'asd')]
+const SKILLS = [one(0, 'eli5'), one(1, 'tdd', 'acme-dev/skills'), one(2, 'grill-me', 'acme-dev/skills'), one(3, 'write-a-prd', 'acme-dev/skills'), one(4, 'asd')]
 const id = (name: string) => SKILLS.find(item => item.name === name)!.id
 /** The page's saved display order over a strict fixture: GET returns it, PUT replaces one list. */
 function withOrder(base: typeof fetch) {
@@ -46,15 +46,15 @@ describe('Resources order', () => {
     render(<App />)
     const asd = await skills().findByRole('button', { name: 'asd' })
     const list = asd.closest('.resource-list') as HTMLElement
-    const collection = skills().getByRole('button', { name: /^mattpocock\/skills/ })
-    expect(names(list)).toEqual(['eli5', 'mattpocock/skills', 'asd'])
+    const collection = skills().getByRole('button', { name: /^acme-dev\/skills/ })
+    expect(names(list)).toEqual(['eli5', 'acme-dev/skills', 'asd'])
     fireEvent.pointerDown(asd, { clientX: 10, clientY: 10 })
     await hold()
     expect(asd.closest('[data-sort-key]')).toHaveClass('lifted')
     fireEvent.pointerMove(collection, { clientX: 10, clientY: 4 })
     fireEvent.pointerUp(collection)
     fireEvent.click(collection)  // the release opens nothing
-    expect(names(list)).toEqual(['eli5', 'asd', 'mattpocock/skills'])
+    expect(names(list)).toEqual(['eli5', 'asd', 'acme-dev/skills'])
     expect(orders).toEqual([{ name: 'skill', keys: [id('eli5'), id('asd'), id('tdd'), id('grill-me'), id('write-a-prd')] }])
     expect(collection).toHaveAttribute('aria-expanded', 'false')
     await user.click(collection)
@@ -68,7 +68,7 @@ describe('Resources order', () => {
     fireEvent.pointerUp(prd)
     fireEvent.click(prd)
     expect(names(panel)).toEqual(['write-a-prd', 'tdd', 'grill-me'])
-    expect(names(list)).toEqual(['eli5', 'asd', 'mattpocock/skills'])
+    expect(names(list)).toEqual(['eli5', 'asd', 'acme-dev/skills'])
     expect(orders[1]).toEqual({ name: 'skill', keys: [id('eli5'), id('asd'), id('write-a-prd'), id('tdd'), id('grill-me')] })
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(fixture.state.skills.map(item => item.name)).toEqual(SKILLS.map(item => item.name))  // display only: Superme's list keeps its order

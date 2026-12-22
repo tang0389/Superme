@@ -26,7 +26,7 @@ const cloudflare = connection({ id: '9a7b6c5d-4e3f-4a2b-8c1d-0e9f8a7b6c13', name
 const ENDPOINTS = ['qwen3', 'bge', 'llama']
 const grouped = (index: number, name: string, enabled: boolean): Skill => Object.assign(skill({ id: `7f3e2d1c-0b9a-4c8d-9e7f-6a5b4c3d2e1${index}`, name,
   skill_name: name, enabled, status: enabled ? 'ready' : 'stopped', source_path: `/Users/me/skills/collection/${name}`,
-  frontmatter: { name, description: `${name} skill` }, description: `${name} skill` }), { collection: 'mattpocock/skills' })
+  frontmatter: { name, description: `${name} skill` }, description: `${name} skill` }), { collection: 'acme-dev/skills' })
 const MEMBERS = ['tdd', 'grill-me', 'write-a-prd']
 
 describe('Resources rows: entering and expanding are separate targets', () => {
@@ -38,7 +38,7 @@ describe('Resources rows: entering and expanding are separate targets', () => {
     const names = api().getAllByRole('button', { name: 'Cloudflare' })
     expect(names).toHaveLength(1)
     expect(before(toggle, names[0])).toBe(true)  // the ">" sits in the leftmost column
-    expect(api().getByRole('button', { name: /^Show endpoints of 嵌入服务$/ })).toBeInTheDocument()  // one endpoint expands too
+    expect(api().getByRole('button', { name: /^Show endpoints of Embedding service$/ })).toBeInTheDocument()  // one endpoint expands too
     const collapsed = api().getAllByRole('switch').length
     disclosure(toggle, false, ENDPOINTS)
     for (const target of [toggle, api().getByRole('button', { name: /2 of 3 endpoints enabled/ })]) {
@@ -76,8 +76,8 @@ describe('Resources rows: entering and expanding are separate targets', () => {
       Object.assign(skill(), { collection: null })] })
     const user = userEvent.setup()
     render(<App />)
-    const toggle = await skills().findByRole('button', { name: 'Show skills in mattpocock/skills' })
-    const label = skills().getByText('mattpocock/skills', { exact: true })
+    const toggle = await skills().findByRole('button', { name: 'Show skills in acme-dev/skills' })
+    const label = skills().getByText('acme-dev/skills', { exact: true })
     expect(before(toggle, label)).toBe(true)
     expect(skills().queryByRole('button', { name: /^Show .+pdf-tools$/ })).not.toBeInTheDocument()
     expect(skills().queryByRole('switch', { name: 'Enable grill-me' })).not.toBeInTheDocument()

@@ -16,14 +16,14 @@ export type Server = {
 export const root = '/backend/api/v1/mcp/servers'
 const timestamp = '2026-10-26T12:00:00+00:00'
 export function dto(overrides: Partial<Server> = {}): Server {
-  return { id: '2e4ad9f5-64a0-40df-88b5-6d6927f80201', type: 'mcp', name: '独立 HTTP 服务',
+  return { id: '2e4ad9f5-64a0-40df-88b5-6d6927f80201', type: 'mcp', name: 'Standalone HTTP server',
     description: '', enabled: false, capabilities: [], credential_ref: null, version: 1,
     status: 'unconfigured', created_at: timestamp, updated_at: timestamp,
     config: { transport: 'streamable-http', url: 'http://127.0.0.1:9876/mcp' },
     tested: false, last_test_at: null, last_error: null, tools: [], ...overrides }
 }
 export function discovery() {
-  return [{ name: 'echo', gateway_name: 'fixture_echo', description: '回显测试工具',
+  return [{ name: 'echo', gateway_name: 'fixture_echo', description: 'Echo test tool',
     input_schema: { type: 'object', properties: { message: { type: 'string' } }, required: ['message'] },
     output_schema: { type: 'object' }, selected: false }]
 }
@@ -89,13 +89,13 @@ export function mockMcp(initial: Server[] = []) {
     if (method === 'GET' && ['/backend/api/v1/tools', '/backend/api/v1/api/connections', '/backend/api/v1/credentials', '/backend/api/v1/skills', '/backend/api/v1/memory/entries', '/backend/api/v1/clients'].includes(path)) return reply({ items: [] })
     if (path === '/backend/api/v1/onboarding' && method === 'GET') return reply(onboarding())
     if (path === root && method === 'GET') {
-      return state.listFailure ? failure(503, 'not_ready', '后台暂不可用') : reply({ items: state.items })
+      return state.listFailure ? failure(503, 'not_ready', 'Backend not ready') : reply({ items: state.items })
     }
     if (path === root && method === 'POST') {
       expect(Object.keys(body ?? {}).sort()).toEqual(expect.arrayContaining(['config', 'name']))
       expect(Object.keys(body ?? {}).every((key) => ['name', 'description', 'config'].includes(key))).toBe(true)
       validConfig(body!.config as Record<string, unknown>)
-      if (state.saveFailure) return failure(422, 'validation_error', '服务配置无效')
+      if (state.saveFailure) return failure(422, 'validation_error', 'Invalid server')
       const item = dto({ id: `2e4ad9f5-64a0-40df-88b5-${String(state.items.length + 1).padStart(12, '0')}`,
         name: body!.name as string, description: body!.description as string ?? '', config: keep(body!.config as Record<string, unknown>) })
       state.items.push(item)
@@ -105,7 +105,7 @@ export function mockMcp(initial: Server[] = []) {
       expect(Object.keys(body ?? {})).toEqual(['document'])
       const document = body!.document as { mcpServers: Record<string, Record<string, unknown>> }
       if (Object.values(document.mcpServers).some((config) => 'env' in config || 'headers' in config)) {
-        return failure(422, 'validation_error', '导入配置包含不支持的字段')
+        return failure(422, 'validation_error', 'Unsupported field in the import')
       }
       const items = Object.entries(document.mcpServers).map(([name, config], index) => dto({
         id: `2e4ad9f5-64a0-40df-88b5-${String(state.items.length + index + 1).padStart(12, '0')}`, name,
@@ -117,7 +117,7 @@ export function mockMcp(initial: Server[] = []) {
     const match = path.match(/^\/backend\/api\/v1\/mcp\/servers\/([^/]+)(?:\/(test|tools|enabled))?$/)
     if (!match) throw new Error(`Unexpected contract request ${method} ${path}`)
     const item = state.items.find((candidate) => candidate.id === match[1])
-    if (!item) return failure(404, 'not_found', '服务不存在')
+    if (!item) return failure(404, 'not_found', 'Server not found')
     if (method === 'GET' && !match[2]) return reply(item)
     const expected = method === 'DELETE' ? Number(url.searchParams.get('expected_version')) : body?.expected_version
     expect(typeof expected).toBe('number')
@@ -133,8 +133,8 @@ export function mockMcp(initial: Server[] = []) {
       if (state.testGate) await state.testGate
       if (state.testFailure) {
         save({ ...item, tested: false, status: 'failed', version: item.version + 1,
-          last_error: { code: 'upstream_error', message: '连接失败' } })
-        return failure(502, 'upstream_error', '连接失败')
+          last_error: { code: 'upstream_error', message: 'Connection failed' } })
+        return failure(502, 'upstream_error', 'Connection failed')
       }
       return save({ ...item, version: item.version + 1, tested: true, status: 'stopped',
         last_test_at: timestamp, last_error: null, tools: discovery() })
@@ -149,9 +149,9 @@ export function mockMcp(initial: Server[] = []) {
     if (method === 'PUT' && match[2] === 'enabled') {
       expect(Object.keys(body!).sort()).toEqual(['enabled', 'expected_version'])
       expect(typeof body!.enabled).toBe('boolean')
-      if (state.enableFailure) return failure(503, 'not_ready', '后台暂不可用')
+      if (state.enableFailure) return failure(503, 'not_ready', 'Backend not ready')
       if (body!.enabled && (!item.tested || !item.tools.some((tool) => tool.selected))) {
-        return failure(409, 'invalid_state', '请先测试并选择工具')
+        return failure(409, 'invalid_state', 'Test and select tools first')
       }
       return save({ ...item, version: item.version + 1, enabled: body!.enabled as boolean,
         status: body!.enabled ? 'ready' : 'stopped' })

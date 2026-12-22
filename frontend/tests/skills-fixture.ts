@@ -18,13 +18,13 @@ const timestamp = '2026-10-27T12:00:00+00:00'
 const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const SENTINEL = 'trace-4d5e6f7a'
 export function source(overrides: Partial<Directory> = {}): Directory {
-  const name = overrides.name ?? 'pdf-tools', description = overrides.description ?? '处理 PDF 的技能'
-  return { name, description, skill_md: `---\nname: ${name}\ndescription: ${description}\n---\n\n# ${name}\n\n使用 scripts/extract.py 抽取文本。\n`, file_count: 3, byte_count: 2048, ...overrides }
+  const name = overrides.name ?? 'pdf-tools', description = overrides.description ?? 'Works with PDFs'
+  return { name, description, skill_md: `---\nname: ${name}\ndescription: ${description}\n---\n\n# ${name}\n\nUse scripts/extract.py to extract the text.\n`, file_count: 3, byte_count: 2048, ...overrides }
 }
 export function dto(overrides: Partial<Skill> = {}): Skill {
-  return { id: '7f3e2d1c-0b9a-4c8d-9e7f-6a5b4c3d2e01', type: 'skill', name: 'pdf-tools', description: '处理 PDF 的技能', enabled: false,
+  return { id: '7f3e2d1c-0b9a-4c8d-9e7f-6a5b4c3d2e01', type: 'skill', name: 'pdf-tools', description: 'Works with PDFs', enabled: false,
     capabilities: [], credential_ref: null, version: 1, status: 'stopped', created_at: timestamp, updated_at: timestamp,
-    skill_name: 'pdf-tools', source_path: sourcePath, frontmatter: { name: 'pdf-tools', description: '处理 PDF 的技能' },
+    skill_name: 'pdf-tools', source_path: sourcePath, frontmatter: { name: 'pdf-tools', description: 'Works with PDFs' },
     file_count: 3, byte_count: 2048, imported_at: timestamp, ...overrides }
 }
 let contractViolations: unknown[] = []
@@ -71,7 +71,7 @@ export function mockSkills(initial: { skills?: Skill[]; sources?: Record<string,
     // The groups, the settings credential list, the memory list and the client list are real read-only lists; they stay empty here.
     if (method === 'GET' && ['/backend/api/v1/tools', '/backend/api/v1/mcp/servers', '/backend/api/v1/api/connections', '/backend/api/v1/credentials', '/backend/api/v1/memory/entries', '/backend/api/v1/clients'].includes(path)) return reply({ items: [] })
     if (path === '/backend/api/v1/onboarding' && method === 'GET') return reply(onboarding())
-    if (path === skillsRoot && method === 'GET') return state.listFailure ? failure(503, 'not_ready', '后台暂不可用') : reply({ items: state.skills })
+    if (path === skillsRoot && method === 'GET') return state.listFailure ? failure(503, 'not_ready', 'Backend not ready') : reply({ items: state.skills })
     if (path === skillsRoot && method === 'POST') {
       expect(Object.keys(body ?? {})).toEqual(['path'])
       expect(body!.path).toMatch(/^\/\S/)
@@ -87,9 +87,9 @@ export function mockSkills(initial: { skills?: Skill[]; sources?: Record<string,
     const match = path.match(/^\/backend\/api\/v1\/skills\/([^/]+)(?:\/(content|reimport|enabled))?$/)
     if (!match) throw new Error(`Unexpected contract request ${method} ${path}`)
     const item = state.skills.find((candidate) => candidate.id === match[1])
-    if (!item) return failure(404, 'not_found', '技能不存在')
+    if (!item) return failure(404, 'not_found', 'Skill not found')
     if (method === 'GET' && !match[2]) return reply(item)
-    if (method === 'GET' && match[2] === 'content') return state.contentFailure ? failure(503, 'not_ready', '后台暂不可用') : reply({ skill_md: state.content[item.id] })
+    if (method === 'GET' && match[2] === 'content') return state.contentFailure ? failure(503, 'not_ready', 'Backend not ready') : reply({ skill_md: state.content[item.id] })
     const expected = method === 'DELETE' ? Number(url.searchParams.get('expected_version')) : body?.expected_version
     expect(Number.isInteger(expected)).toBe(true)
     if (state.conflict) {

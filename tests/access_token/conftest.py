@@ -35,7 +35,7 @@ def pytest_configure(config):
     if config.option.basetemp is None:
         config.option.basetemp = str(TREE / 'tests/access_token/.artifacts' / uuid4().hex)
     inside(config.option.basetemp)
-    config.addinivalue_line('markers', 'loopback: real project-owned local TCP; needs SUPERME_P1B_LOOPBACK=1 outside the sandbox')
+    config.addinivalue_line('markers', 'loopback: real project-owned local TCP; needs SUPERME_LOOPBACK=1 outside the sandbox')
 
 @pytest.fixture
 def sandbox(tmp_path, monkeypatch):
