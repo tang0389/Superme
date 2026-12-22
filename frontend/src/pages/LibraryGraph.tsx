@@ -286,7 +286,7 @@ function LogTable({ item }: { item?: string }) {
 // same data always draws the same picture, turned to landscape; drawn in SVG so every node is an ordinary focusable button.
 type Point = [number, number]
 type Box = [number, number, number, number]
-const EDGE = 60, GRAVITY = 0.1, STEPS = 300
+const EDGE = 84, GRAVITY = 0.1, STEPS = 300
 function layout(nodes: NodeHead[], relations: MapRelation[]): Point[] {
   const n = nodes.length, at = new Map(nodes.map((node, index) => [node.id, index])), spread = EDGE * Math.sqrt(n) / 2
   const x = nodes.map((_, i) => spread * Math.cos(2 * Math.PI * i / n)), y = nodes.map((_, i) => spread * Math.sin(2 * Math.PI * i / n))
@@ -312,10 +312,11 @@ function layout(nodes: NodeHead[], relations: MapRelation[]): Point[] {
 }
 function bounds(points: Point[]): Box {
   if (!points.length) return [-100, -100, 200, 200]
-  const xs = points.map(point => point[0]), ys = points.map(point => point[1]), left = Math.min(...xs) - 40, top = Math.min(...ys) - 30
-  return [left, top, Math.max(...xs) + 170 - left, Math.max(...ys) + 30 - top]
+  const xs = points.map(point => point[0]), ys = points.map(point => point[1]), left = Math.min(...xs) - 90, top = Math.min(...ys) - 32
+  return [left, top, Math.max(...xs) + 90 - left, Math.max(...ys) + 50 - top]
 }
-const radius = (node: NodeHead, center?: string) => node.id === center ? 9 : node.type === 'direction' ? 7 : 5
+const radius = (node: NodeHead, center?: string) => node.id === center ? 10 : node.type === 'direction' ? 8 : 6
+const HALO = 5, TYPED = 30  // the soft ring around a node; larger maps leave the type to the colour and the legend
 type Pair = { a: number; b: number; forward: string[]; backward: string[]; member: boolean; hidden: boolean }
 
 function GraphMap({ center, onPick, onGone, onDetails }: { center: string; onPick: Pick; onGone: () => void; onDetails: () => void }) {
@@ -354,7 +355,7 @@ function GraphMap({ center, onPick, onGone, onDetails }: { center: string; onPic
   }
   const said = ({ a, b, forward, backward }: Pair) => [forward.length ? `${nodes[a].name} ${forward.join(', ')} ${nodes[b].name}` : '', backward.length ? `${nodes[b].name} ${backward.join(', ')} ${nodes[a].name}` : ''].filter(Boolean).join('; ')
   const ends = ({ a, b }: Pair) => {
-    const [x1, y1] = points[a], [x2, y2] = points[b], d = Math.hypot(x2 - x1, y2 - y1) || 1, ra = radius(nodes[a], center) + 2, rb = radius(nodes[b], center) + 2
+    const [x1, y1] = points[a], [x2, y2] = points[b], d = Math.hypot(x2 - x1, y2 - y1) || 1, ra = radius(nodes[a], center) + HALO + 1, rb = radius(nodes[b], center) + HALO + 1
     return { x1: x1 + (x2 - x1) / d * ra, y1: y1 + (y2 - y1) / d * ra, x2: x2 - (x2 - x1) / d * rb, y2: y2 - (y2 - y1) / d * rb }
   }
   const down = (event: PointerEvent<SVGSVGElement>) => {
@@ -379,7 +380,8 @@ function GraphMap({ center, onPick, onGone, onDetails }: { center: string; onPic
           <title>{said(pair)}</title><line className="hit" {...ends(pair)} /><line {...ends(pair)} markerEnd={pair.forward.length ? arrow : undefined} markerStart={pair.backward.length ? arrow : undefined} /></g> })}
       {nodes.map((node, i) => <g key={node.id} className={`map-node ${node.type}${node.id === center ? ' center' : ''}${node.hidden ? ' hidden' : ''}`} transform={`translate(${points[i][0]} ${points[i][1]})`}
         role="button" tabIndex={0} aria-label={`${label(node.type)} ${node.name}`} onClick={() => onPick(node)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onPick(node) } }}>
-        <title>{node.hidden ? `${node.name} (Hidden from Agents)` : node.name}</title><circle r={radius(node, center)} /><text x={radius(node, center) + 4} y={4}>{node.name.length > 40 ? `${node.name.slice(0, 39)}…` : node.name}</text></g>)}
+        <title>{node.hidden ? `${node.name} (Hidden from Agents)` : node.name}</title><circle className="halo" r={radius(node, center) + HALO} /><circle className="dot" r={radius(node, center)} />
+        <text y={radius(node, center) + HALO + 12}>{node.name.length > 32 ? `${node.name.slice(0, 31)}…` : node.name}</text>{nodes.length <= TYPED && <text className="map-type" y={radius(node, center) + HALO + 23}>{label(node.type)}</text>}</g>)}
     </svg>
     <div className="map-legend">{nodeTypes.map(type => <span key={type}><i className={`map-dot ${type}`} />{label(type)}</span>)}</div>
   </div>

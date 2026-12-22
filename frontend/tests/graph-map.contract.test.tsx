@@ -89,7 +89,7 @@ describe('Library graph map ', () => {
     // adapted: the dash lives in styles.css, which jsdom does not apply (user terminal); the hover text carries the hidden mark here
     expect(['Entropy drops early', 'Entropy collapse'].map(name => tips(dot('problem', name)).some(tip => /hidden/i.test(tip)))).toEqual([true, false])
     expect(tips(svg()).filter(tip => /\bbased on\b/i.test(tip))).toHaveLength(1)  // a line's hover names its relation type
-    for (const type of ['Direction', 'Problem', 'Technique', 'Finding']) expect(page().getByText(type)).toBeVisible()
+    for (const type of ['Direction', 'Problem', 'Technique', 'Finding']) expect(page().getByText(type, { selector: '.map-legend span' })).toBeVisible()  // small maps name the type under each node too
     const first = spots()
     expect([new Set(Object.values(first)).size, Object.values(first).every(s => /\d/.test(s) && !/NaN|Infinity/.test(s))]).toEqual([7, true])
     view.unmount()

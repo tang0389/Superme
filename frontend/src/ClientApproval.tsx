@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Modal } from './components'
 import { clientKeys, clientsAPI, useClientMutation, useClients, type Client } from './api/clients'
 import { displayError } from './api/mcp'
+import { clientLogo } from './clientLogo'
 
 export function ApprovalButtons({ client }: { client: Client }) {
   const answer = useClientMutation(client.name, (enabled: boolean) => clientsAPI.enabled(client.name, enabled))
@@ -39,7 +40,7 @@ function Question() {
   const client = clients.data?.find(entry => entry.pending && !later.includes(key(entry)))
   if (!client) return null
   // The window may come up while the user is typing elsewhere, so no button has the focus.
-  return <Modal key={key(client)} open focusFirst={false} onOpenChange={open => { if (!open) setLater([...later, key(client)]) }} title="New client needs your approval" description={`“${client.name}” would like to access Superme.`}>
+  return <Modal key={key(client)} className="approval-dialog" icon={<span className="install-logo"><img src={clientLogo(client.name)} alt="" /></span>} open focusFirst={false} onOpenChange={open => { if (!open) setLater([...later, key(client)]) }} title="New client needs your approval" description={`“${client.name}” would like to access Superme.`}>
     <div className="dialog-actions"><ApprovalButtons client={client} /></div>
   </Modal>
 }

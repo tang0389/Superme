@@ -46,13 +46,13 @@ export function IconButton({ label, onClick, children, disabled = false, classNa
   return <button type="button" className={`icon-button ${className}`} aria-label={label} title={label} onClick={onClick} disabled={disabled}>{children}</button>
 }
 
-export function Modal({ open, onOpenChange, title, description, children, className = '', focusFirst = true }: { open: boolean; onOpenChange: (open: boolean) => void; title: string; description: string; children: ReactNode; className?: string; focusFirst?: boolean }) {
+export function Modal({ open, onOpenChange, title, description, children, className = '', focusFirst = true, icon }: { open: boolean; onOpenChange: (open: boolean) => void; title: string; description: string; children: ReactNode; className?: string; focusFirst?: boolean; icon?: ReactNode }) {
   const returnFocus = useRef<HTMLElement | null>(null)
   return <Dialog.Root open={open} onOpenChange={onOpenChange}>
     <Dialog.Portal>
       <Dialog.Overlay className="dialog-overlay" />
       <Dialog.Content className={`dialog-content ${className}`} onOpenAutoFocus={event => { returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; if (!focusFirst) { event.preventDefault(); (event.currentTarget as HTMLElement).focus() } }} onCloseAutoFocus={event => { event.preventDefault(); if (returnFocus.current?.isConnected) returnFocus.current.focus() }}>
-        <div className="dialog-heading"><Dialog.Title>{title}</Dialog.Title><Dialog.Close asChild><button type="button" className="icon-button" aria-label={`Close ${title}`} title="Close"><X size={18} /></button></Dialog.Close></div>
+        <div className="dialog-heading">{icon}<Dialog.Title>{title}</Dialog.Title><Dialog.Close asChild><button type="button" className="icon-button" aria-label={`Close ${title}`} title="Close"><X size={18} /></button></Dialog.Close></div>
         <Dialog.Description className="dialog-description">{description}</Dialog.Description>
         {children}
       </Dialog.Content>
