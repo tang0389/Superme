@@ -60,7 +60,7 @@ def imported(client, data_dir, source, **expect):
     request_id(response)
     item = skill(response.json(), 1)
     files = tree(source)
-    assert item['enabled'] is False and item['status'] == 'stopped' and item['source_path'] == str(source) and item['skill_name'] == Path(source).name
+    assert item['enabled'] is True and item['status'] == 'ready' and item['source_path'] == str(source) and item['skill_name'] == Path(source).name
     assert item['file_count'] == len(files) and item['byte_count'] == sum(map(len, files.values()))
     copy = copy_of(data_dir, item)
     assert tree(copy) == files and not any(p.is_symlink() for p in copy.rglob('*'))

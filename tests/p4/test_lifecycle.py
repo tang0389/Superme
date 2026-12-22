@@ -16,14 +16,14 @@ from .helpers import BASE, content, copy_of, error, get, imported, listed, tree,
 
 def test_enable_disable_with_version_cas(client, data_dir, skills):
     item = imported(client, data_dir, skills.demo)
-    on = write(client, item, 'enabled', {'enabled': True})
-    assert on['enabled'] and on['status'] == 'ready' and on['version'] == 2 and on['imported_at'] == item['imported_at']
-    assert {**on, 'enabled': False, 'status': 'stopped', 'version': 1, 'updated_at': item['updated_at']} == item
-    error(client.put(f"{BASE}/{item['id']}/enabled", json={'expected_version': 1, 'enabled': False}), 409, 'version_conflict')
-    assert get(client, item) == on and client.get(BASE).json() == {'items': [on]}
-    off = write(client, on, 'enabled', {'enabled': False})
-    assert not off['enabled'] and off['status'] == 'stopped' and off['version'] == 3
-    assert tree(copy_of(data_dir, off)) == tree(skills.demo)
+    off = write(client, item, 'enabled', {'enabled': False})
+    assert not off['enabled'] and off['status'] == 'stopped' and off['version'] == 2 and off['imported_at'] == item['imported_at']
+    assert {**off, 'enabled': True, 'status': 'ready', 'version': 1, 'updated_at': item['updated_at']} == item
+    error(client.put(f"{BASE}/{item['id']}/enabled", json={'expected_version': 1, 'enabled': True}), 409, 'version_conflict')
+    assert get(client, item) == off and client.get(BASE).json() == {'items': [off]}
+    on = write(client, off, 'enabled', {'enabled': True})
+    assert on['enabled'] and on['status'] == 'ready' and on['version'] == 3
+    assert tree(copy_of(data_dir, on)) == tree(skills.demo)
 
 def test_reimport_updates_copy_and_keeps_id_and_enabled(client, data_dir, skills):
     item = write(client, imported(client, data_dir, skills.demo), 'enabled', {'enabled': True})

@@ -20,9 +20,6 @@ def switch(active, enabled):
 async def test_skill_tools_list_and_read_only_enabled_skills_inside_their_directory(populated, data_dir):
     active, _, _ = populated
     async with Client(active.app.state.mcp) as gateway:
-        assert (await gateway.call_tool('skill_list', {})).structured_content == {'skills': []}  # imported skills start disabled
-    switch(active, True)
-    async with Client(active.app.state.mcp) as gateway:
         assert (await gateway.call_tool('skill_list', {})).structured_content == {'skills': [{'name': 'p9-skill', 'description': 'P9 fixture skill'}]}
         main = (await gateway.call_tool('skill_read', {'name': 'p9-skill'})).structured_content
         assert main['path'] == 'SKILL.md' and BODY in main['text'] and main['files'] == ['references/notes.md'] and main['next_start_line'] is None
@@ -50,7 +47,7 @@ def test_a_folder_without_skill_md_imports_every_skill_below_and_reports_the_res
         first = active.post(SKILLS, json={'path': str(root)})
         assert first.status_code == 201, first.text
         assert sorted(item['name'] for item in first.json()['items']) == ['grill-me', 'tdd']
-        assert all(item['enabled'] is False and item['collection'] == 'downloaded-repo' for item in first.json()['items'])  # one group per batch
+        assert all(item['enabled'] is True and item['collection'] == 'downloaded-repo' for item in first.json()['items'])  # one group per batch
         assert first.json()['skipped'] == [{'path': 'skills/productivity/broken', 'code': 'skill_invalid', 'message': 'SKILL.md is missing or its header is invalid.'}]
         again = active.post(SKILLS, json={'path': str(root)}).json()
         assert again['items'] == [] and len(again['updated']) == 2 and [item['code'] for item in again['skipped']] == ['skill_invalid']  # same place: refreshed
@@ -79,7 +76,7 @@ def test_a_github_address_is_downloaded_into_the_data_directory_and_imported(sta
         assert again.json()['id'] == imported.json()['items'][0]['id'] and again.json()['version'] > imported.json()['items'][0]['version']
     assert seen == ['https://github.com/mattpocock/skills/archive/HEAD.zip', 'https://github.com/mattpocock/skills/archive/main.zip']
     [skill] = imported.json()['items']
-    assert skill['name'] == 'grill-me' and skill['enabled'] is False and skill['collection'] == 'mattpocock/skills'
+    assert skill['name'] == 'grill-me' and skill['enabled'] is True and skill['collection'] == 'mattpocock/skills'
     assert Path(skill['source_path']).is_relative_to(data_dir / 'skill-sources/mattpocock-skills')
     assert not (data_dir / 'skill-sources/escape.txt').exists() and not (data_dir / 'escape.txt').exists()
 

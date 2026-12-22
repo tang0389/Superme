@@ -9,7 +9,7 @@ const REASONS: Record<string, string> = { skill_exists: 'already imported', skil
 export function folderSummary(result: FolderImport): string {
   const skipped = result.skipped.map(item => `${item.path} (${REASONS[item.code] ?? item.message})`)
   const updated = result.updated.length ? ` Updated ${result.updated.length} imported from here before.` : ''
-  return `Imported ${result.items.length} new skill${result.items.length === 1 ? '' : 's'}; new skills start disabled.${updated}${skipped.length ? ` Skipped ${skipped.length}: ${skipped.join(', ')}.` : ''}`
+  return `Imported ${result.items.length} new skill${result.items.length === 1 ? '' : 's'}; they are on.${updated}${skipped.length ? ` Skipped ${skipped.length}: ${skipped.join(', ')}.` : ''}`
 }
 
 export function SkillForm({ onSaved, onImported, onCancel }: { onSaved: (skill: Skill) => void; onImported: (summary: string) => void; onCancel: () => void }) {
@@ -34,7 +34,7 @@ export function SkillForm({ onSaved, onImported, onCancel }: { onSaved: (skill: 
   // The typed path stays in place after a refusal; only the fixed text for the refusal code is shown.
   return <form className="dialog-form mcp-form" onSubmit={submit} noValidate>
     <label htmlFor="skill-path">Skill folder or GitHub address</label><input id="skill-path" aria-invalid={failed} aria-describedby={failed ? 'skill-form-error' : 'skill-path-help'} value={path} onChange={event => { setPath(event.target.value); setValidation('') }} placeholder="Folder of skills, or owner/repo" autoComplete="off" spellCheck={false} />
-    <p id="skill-path-help" className="field-help">Superme keeps its own copy; import again to update. New skills start disabled.</p>
+    <p id="skill-path-help" className="field-help">Superme keeps its own copy; import again to update.</p>
     {failed && <p id="skill-form-error" className="field-error" role="alert">{validation || displayError(save.error)}</p>}
     {uncertain && <p className="field-help">Close the dialog and refresh the list to check before deciding whether to resubmit.</p>}
     <div className="dialog-actions"><button type="button" className="button" onClick={onCancel}>Cancel</button><button type="submit" className="button primary" disabled={pending || uncertain}>{pending ? <LoaderCircle size={15} className="spin" /> : <FolderInput size={15} />}{pending ? 'Importing…' : 'Import'}</button></div>

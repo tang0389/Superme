@@ -339,7 +339,8 @@ class SkillManager:
                 skipped.append({"path": folder.relative_to(source).as_posix(), "code": exc.code, "message": exc.message})
         return {"items": items, "updated": updated, "skipped": skipped}
 
-    def _create_one(self, source: Path, collection: str | None = None, origin: str | None = None, commit: str | None = None) -> dict:
+    def _create_one(self, source: Path, collection: str | None = None, origin: str | None = None, commit: str | None = None,
+                    enabled: bool = True) -> dict:
         name, header, _ = read_header(source)
         with self.store.transaction() as connection:
             if self._taken(connection, name):
@@ -349,7 +350,7 @@ class SkillManager:
         name, header, count, total = self._stage(source, directory)
         now = _now()
         resource = {"id": resource_id, "type": "skill", "name": name, "description": header["description"][:500],
-                    "enabled": False, "capabilities": [], "credential_ref": None, "version": 1,
+                    "enabled": enabled, "capabilities": [], "credential_ref": None, "version": 1,
                     "status": "unconfigured", "created_at": now, "updated_at": now}
         icon = icons.skill_icon(source, name)
         skill = {"resource_id": resource_id, "skill_name": name, "source_path": str(source), "frontmatter": header, "icon": icon, "collection": collection,
@@ -369,11 +370,9 @@ class SkillManager:
     def restored(self, source: Path, record: dict) -> dict:
         """P26: a skill from a backup's files, keeping where it was first imported from and whether it was on."""
         text = lambda key: record.get(key) if isinstance(record.get(key), str) else None  # noqa: E731
-        item = self._create_one(source, text("collection"), text("origin"), text("commit"))
+        item = self._create_one(source, text("collection"), text("origin"), text("commit"), record.get("enabled") is True)
         with self.store.transaction(write=True) as connection:
             connection.execute(update(skills).where(skills.c.resource_id == item["id"]).values(source_path=text("source") or str(source)))
-            if record.get("enabled") is True:
-                connection.execute(update(resources).where(resources.c.id == item["id"]).values(enabled=True))
         return self.get(item["id"])
 
     @_refreshes

@@ -48,7 +48,7 @@ describe('P4 frozen skills user flow with strict HTTP/DTO fixtures', () => {
     await openSkill(user, 'pdf-tools')
     expect(formScope().getByText(sourcePath, { exact: true })).toBeVisible()
     expect(formScope().getByText('3 files · 2.0 KiB', { exact: true })).toBeVisible()
-    expect(formScope().getByText(/Enabling only decides whether later client exports/)).toBeVisible()
+    expect(formScope().getByText(/Clients can use this skill while it is on/)).toBeVisible()
     const copy = await copyRegion().findByText(/使用 scripts\/extract\.py 抽取文本/)
     expect(copy.tagName).toBe('PRE')
     expect(copy).toHaveTextContent('name: pdf-tools')

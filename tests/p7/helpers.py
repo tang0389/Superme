@@ -157,10 +157,10 @@ def switch(client, item, value):
     return response.json()
 
 def skill(client, source, enable):
-    """Import a generated source tree through the P4 API; enable=True flips its switch; returns the skill DTO."""
+    """Import a generated source tree through the P4 API; enable=False turns it off; returns the skill DTO."""
     response = client.post(SKILLS, json={'path': str(source)})
     assert response.status_code == 201, response.text
-    item = switch(client, response.json(), True) if enable else response.json()
+    item = response.json() if enable else switch(client, response.json(), False)
     assert item['enabled'] is enable and item['skill_name'] == source.name
     return item
 
