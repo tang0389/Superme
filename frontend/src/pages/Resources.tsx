@@ -22,7 +22,7 @@ const liveLabel: Record<ResourceKind, string> = { MCP: 'MCP servers', API: 'API 
 const addLabel: Record<ResourceKind, string> = { MCP: 'MCP', API: 'API', Skills: 'Skill', Tools: 'Tool' }
 const emptyHint: Record<ResourceKind, string> = { MCP: 'Add a server configuration and test the connection when ready.', API: 'Register a connection and its endpoints and test when ready.', Skills: 'Import a local skill directory; enabled skills ship with the client exports.', Tools: 'Add a Python function from a .py file and test it when ready.' }
 
-// P13 (user 2026-11-06): a skill collection has no page of its own, so its name expands it too; the chevron sits in the
+// A skill collection has no page of its own, so its name expands it too; the chevron sits in the
 // left column like the API rows' and is a real disclosure button.
 function SkillCollection({ name, icon, forced, count, control, children }: { name: string; icon: Skill['icon']; forced: boolean; count: React.ReactNode; control: React.ReactNode; children: React.ReactNode }) {
   const [open, setOpen] = useState(false)
@@ -37,7 +37,7 @@ function SkillCollection({ name, icon, forced, count, control, children }: { nam
     {shown && <div className="skill-collection-rows" id={panel}>{children}</div>}</div>
 }
 
-// v0.30.2 (user 2026-11-19): the order the page shows each list in is a display preference kept by Superme; every list Superme returns,
+// The order the page shows each list in is a display preference kept by Superme; every list Superme returns,
 // the one Agents see included, keeps the order resources were added in. A list is mcp, api, skill, tool or endpoints:<connection id>.
 type Lists = Record<string, string[]>
 const orderKey = ['resource-order'] as const
@@ -61,7 +61,7 @@ const HOLD_MS = 500, SLOP = 6
 const claimed = new WeakSet<Event>()  // the innermost list under the pointer owns a press
 type Sortable = { key: string; node: React.ReactNode }
 
-// v0.30.2 (user 2026-11-19): hold a row for half a second, then drag it among the rows of its own list: a skill collection's
+// Hold a row for half a second, then drag it among the rows of its own list: a skill collection's
 // skills and an API connection's endpoints are lists of their own, and the collection or connection moves as one row. A click, and
 // a press that moves at once, behave as before. The four groups themselves do not move.
 function Reorderable({ items, enabled, onMove }: { items: Sortable[]; enabled: boolean; onMove: (keys: string[]) => void }) {
@@ -140,7 +140,7 @@ export default function ResourcesPage() {
   const [kind, setKind] = useState<ResourceKind | 'All'>('All')
   const [selectedMCP, setSelectedMCP] = useState<{ id: string; name: string } | null>(null)
   const [selectedAPI, setSelectedAPI] = useState<{ id: string; name: string } | null>(null)
-  const [editingEndpoint, setEditingEndpoint] = useState<{ connection: APIConnection; endpoint: string } | null>(null)  // P13: Edit connection at that endpoint
+  const [editingEndpoint, setEditingEndpoint] = useState<{ connection: APIConnection; endpoint: string } | null>(null)  // Edit connection at that endpoint
   const [selectedSkill, setSelectedSkill] = useState<{ id: string; name: string } | null>(null)
   const [selectedTool, setSelectedTool] = useState<{ id: string; name: string } | null>(null)
   const [adding, setAdding] = useState<ResourceKind | null>(null)
@@ -166,10 +166,10 @@ export default function ResourcesPage() {
   const filteredTools = arrange(tools.data ?? [], tool => tool.id, saved.tool).filter(tool => matches(tool.name))
   const live = { MCP: { query: servers, count: filteredMCP.length }, API: { query: connections, count: filteredAPI.length }, Skills: { query: skills, count: filteredSkills.length }, Tools: { query: tools, count: filteredTools.length } }
   function added(name: string, hint: string) { setAdding(null); setSearch(''); setKind('All'); setNotice(`"${name}" saved. ${hint}`) }
-  // P9: skills from one batch import (a folder or owner/repo) fold into one row; searching opens the groups.
+  // Skills from one batch import (a folder or owner/repo) fold into one row; searching opens the groups.
   const client = useQueryClient()
   const [switchingGroup, setSwitchingGroup] = useState<string | null>(null)
-  // P9 (user 2026-11-03): the group switch turns every skill of the batch on (or off when all are on).
+  // The group switch turns every skill of the batch on (or off when all are on).
   async function switchGroup(name: string, group: Skill[], enabled: boolean) {
     setSwitchingGroup(name); setNotice('')
     const outcomes = await Promise.allSettled(group.filter(skill => skill.enabled !== enabled).map(skill => skillsAPI.enabled(skill.id, skill.version, enabled)))
@@ -178,7 +178,7 @@ export default function ResourcesPage() {
     if (failed) setNotice(`${failed} skill${failed === 1 ? '' : 's'} in ${name} could not be switched. Refresh and retry.`)
     setSwitchingGroup(null)
   }
-  // v0.30.2: a list is ordered only while it shows every row and it and its saved order are current.
+  // A list is ordered only while it shows every row and it and its saved order are current.
   const sortable = (type: ResourceKind) => !search.trim() && live[type].query.isSuccess && !live[type].query.isFetching && order.isSuccess && !order.isFetching
   async function reorder(name: string, keys: string[]) {
     setNotice('')

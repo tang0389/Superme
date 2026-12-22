@@ -30,7 +30,7 @@ def directory(path: Path) -> Path:
 def environment(scope: str) -> dict[str, str]:
     if not re.fullmatch(r"[a-z0-9_-]+", scope):
         raise ValueError("invalid scope")
-    spec = importlib.util.spec_from_file_location("superme_environment", ROOT / "p0/manage.py")
+    spec = importlib.util.spec_from_file_location("superme_environment", ROOT / "scripts/environment.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     env = module.environment("desktop-" + scope)
@@ -50,7 +50,7 @@ def environment(scope: str) -> dict[str, str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--scope", default="supervisor")
+    parser.add_argument("--scope", default="dev")
     parser.add_argument("action", choices=ACTIONS)
     # Everything after the action is passed through verbatim (argparse would eat a leading "--"):
     # `test --offline` reaches cargo, `test -- --ignored` reaches the test binary.

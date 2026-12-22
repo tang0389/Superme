@@ -196,9 +196,9 @@ def snippets(url: str, token: str, folder: Path) -> dict:
         "claude_code_command": f'claude mcp add --transport http --scope user superme {url} --header "Authorization: {bearer}"',
         "claude_code_mcp_json": json.dumps({"mcpServers": {"superme": {
             "type": "http", "url": url, "headers": {"Authorization": bearer}}}}, indent=2),
-        # P9: the same three facts for any client that connects to an HTTP MCP server with a custom header.
+        # The same three facts for any client that connects to an HTTP MCP server with a custom header.
         "generic_http": f"URL: {url}\nTransport: Streamable HTTP\nHeader: Authorization: {bearer}",
-        # P16: one-time setup; afterwards each client reads the skills folder that Superme keeps current.
+        # one-time setup; afterwards each client reads the skills folder that Superme keeps current.
         "claude_code_skills_commands": f"claude plugin marketplace add {shlex.quote(str(folder))}\n"
                                        f"claude plugin install superme@{CLAUDE_MARKETPLACE}",
         "codex_skills_command": f"mkdir -p ~/.agents/skills && ln -sfn {shlex.quote(str(skills_path(folder)))} ~/{SKILLS_LINK}",
@@ -222,7 +222,7 @@ def _manifest(url: str, token: str) -> dict:
 
 
 def _plugin() -> dict:
-    """P15: the Codex plugin format (`.codex-plugin/plugin.json`, no agent-plugins.org `$schema`). Codex reads a root plugin.json
+    """The Codex plugin format (`.codex-plugin/plugin.json`, no agent-plugins.org `$schema`). Codex reads a root plugin.json
     with that schema as an Agent Plugins v1 plugin and hides its MCP tools past 64,000 bytes of specs.
     Skills and MCP servers use Codex's default locations (skills/ when present, .mcp.json), so they are not declared."""
     return {"name": "superme", "version": __version__, "description": DESCRIPTION, "author": {"name": "Superme"},
@@ -233,7 +233,7 @@ def _plugin() -> dict:
 
 
 def _mcp_json(url: str, token: str) -> dict:
-    """P15: config.toml keys; the bridge path is relative to cwd "." (the installed plugin root), the token only in env (P8b)."""
+    """config.toml keys; the bridge path is relative to cwd "." (the installed plugin root), the token only in env."""
     return {"mcpServers": {"superme": {"command": "node", "args": ["server/bridge.mjs", url], "cwd": ".",
                                        "env": {"SUPERME_TOKEN": token}}}}
 
@@ -272,7 +272,7 @@ def mcpb_bundle(url: str, token: str) -> bytes:
 
 
 def chatgpt_bundle(url: str, folder: Path, token: str) -> bytes:
-    """P16: no skill copies; a link entry makes unzip create ~/.agents/skills/superme -> this machine's skills folder."""
+    """No skill copies; a link entry makes unzip create ~/.agents/skills/superme -> this machine's skills folder."""
     def build(archive):
         archive.writestr(MARKETPLACE_FILE, _dump(_marketplace()))
         # The root plugin.json (no schema) overwrites an earlier export's Agent Plugins manifest when unzipped over it.
@@ -297,7 +297,7 @@ def skills_bundle(skills: list[tuple[str, Path]]) -> bytes:
     return _zip(build)
 
 
-# P16: <data_dir>/clients is a Claude Code local marketplace whose plugin holds the enabled skills. Claude Code loads it in
+# <data_dir>/clients is a Claude Code local marketplace whose plugin holds the enabled skills. Claude Code loads it in
 # place; Codex reaches plugin/skills through ~/.agents/skills/superme and names the skills after plugin.json (superme:<name>).
 def skills_path(folder: Path) -> Path:
     return folder / "plugin" / "skills"

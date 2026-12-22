@@ -1,5 +1,5 @@
-"""P12 name rules for memory duplicates (near-identical titles). Each rule follows a published implementation; no thresholds
-are invented here. P18 removed the graph-entity rules (generic names, stop words) with the graph layer.
+"""Name rules for memory duplicates (near-identical titles). Each rule follows a published implementation; no thresholds
+are invented here.
 
 - Fuzzy names: Graphiti graphiti_core/utils/maintenance/dedup_helpers.py (main, read 2026-11-06): lowercase and collapse
   whitespace; the fuzzy form keeps [a-z0-9' ]; names shorter than 6 characters with fewer than 2 words, or with character
@@ -55,7 +55,7 @@ def jaccard(first: set[str], second: set[str]) -> float:
 def ascii_name(name: str) -> bool:
     """Graphiti's fuzzy form keeps only [a-z0-9' ], so it is defined for ASCII names; a name with other letters (e.g.
     'SQLite 恢复数据库') would shrink to its ASCII part and look identical to unrelated names. Such names are matched
-    exactly only (contract §7: no fuzzy matching for Chinese names)."""
+    exactly only (no fuzzy matching for Chinese names)."""
     return all(char.isascii() or not char.isalnum() for char in name)
 
 

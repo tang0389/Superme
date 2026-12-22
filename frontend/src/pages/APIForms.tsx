@@ -36,7 +36,7 @@ function parseEndpoints(drafts: EndpointDraft[]): EndpointInput[] | Validation {
   return endpoints
 }
 
-// P13 (user 2026-11-06): `focus` names the endpoint clicked in Resources; the form scrolls to its fields and marks them.
+// `focus` names the endpoint clicked in Resources; the form scrolls to its fields and marks them.
 export function APIForm({ initial, focus, onSaved, onCancel }: { initial?: APIConnection; focus?: string; onSaved: (item: APIConnection) => void; onCancel: () => void }) {
   const client = useQueryClient()
   const credentials = useCredentials()

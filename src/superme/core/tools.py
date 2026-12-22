@@ -1,4 +1,4 @@
-"""P10 Tools: one user-written Python function per Tool, run in a fresh process for every test and call."""
+"""Tools: one user-written Python function per Tool, run in a fresh process for every test and call."""
 
 from __future__ import annotations
 
@@ -201,7 +201,7 @@ def validate_config(value) -> dict:
 
 
 def list_functions(file) -> list[dict]:
-    """The file's public top-level functions, read without running it (user 2026-11-05: pick the function from a list).
+    """The file's public top-level functions, read without running it (pick the function from a list).
     A file that does not parse lists nothing; the form then takes a typed name."""
     path = Path(text(file, 4096))
     if not path.is_absolute() or path.suffix != ".py" or not path.is_file():
@@ -354,7 +354,7 @@ class ToolManager(SecretFields):
                 row["tool"] = dict(found, gateway_name=name)
             row.update(tested=error is None, last_test_at=_now(),
                        last_error=None if error is None else {"code": error.code, "message": error.message})
-            # Like MCP (P9): the first good test switches the Tool on; every later test, a failed one too, keeps the switch.
+            # Like MCP: the first good test switches the Tool on; every later test, a failed one too, keeps the switch.
             updated = self._cas(connection, snapshot["id"], snapshot["version"], enabled=snapshot["enabled"] or first)
             connection.execute(update(tools).where(tools.c.resource_id == snapshot["id"]).values(**row))
             return tool_dto(updated, row)
@@ -394,7 +394,7 @@ class ToolManager(SecretFields):
             raise tool_error("tool_interpreter_unavailable") from None
         # Read while the function runs (a large result fills the pipe), but stop waiting once the function's own
         # process has exited: a child it forked without exec keeps the result pipe open, and killing the group
-        # below closes it (user 2026-11-06).
+        # below closes it.
         # (Process.wait() itself waits for the pipes to close, so the exit is read from returncode.)
         output = bytearray()
 

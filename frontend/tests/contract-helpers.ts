@@ -22,12 +22,12 @@ export async function navigate(user: UserEvent, name: PageName) {
 export function expectPageSources(name: PageName) {
   const main = within(screen.getByRole('main'))
   if (name === 'Resources') {
-    for (const category of ['API', 'Skills', 'Tools']) {  // P10: Tools are a real group; nothing is a sample
+    for (const category of ['API', 'Skills', 'Tools']) {  // Tools are a real group; nothing is a sample
       expect(within(main.getByRole('region', { name: category })).queryByText('Sample', { exact: true })).not.toBeInTheDocument()
     }
     expect(main.getByText(/MCP.*local backend/)).toBeVisible()
   } else if (name === 'Library') {
-    expect(main.getByRole('button', { name: 'Add folder' })).toBeVisible()  // P6: real folders replace the sample library
+    expect(main.getByRole('button', { name: 'Add folder' })).toBeVisible()  // real folders replace the sample library
     expect(main.queryByText('Sample library', { exact: true })).not.toBeInTheDocument()
   } else if (name === 'Memory') {
     expect(main.getByRole('complementary', { name: 'Memory list' })).toBeVisible()
@@ -38,7 +38,7 @@ export function expectPageSources(name: PageName) {
     expect(main.queryByText('Pending verification', { exact: true })).not.toBeInTheDocument()
   } else {
     expect(main.getByRole('heading', { name: 'Data' })).toBeVisible()
-    expect(main.queryByRole('button', { name: 'Reset sample data' })).not.toBeInTheDocument()  // P10: no sample data remains
+    expect(main.queryByRole('button', { name: 'Reset sample data' })).not.toBeInTheDocument()  // no sample data remains
   }
 }
 
@@ -55,8 +55,8 @@ export function healthResponse(body: unknown, status = 200): Response {
 }
 
 export const mcpUrl = 'http://127.0.0.1:8766/mcp'
-// P7 contract §3: the onboarding document, with the five snippets (P9 adds generic_http) spelled from mcp_url exactly as frozen.
-// P16 adds skills_folder and the two one-time skills snippets.
+// The onboarding document, with the five snippets (adds generic_http) spelled from mcp_url exactly as served.
+// adds skills_folder and the two one-time skills snippets.
 export const skillsFolder = '/Users/me/Superme data/clients'
 export const onboarding = (skills: string[] = []) => ({ mcp_url: mcpUrl, version: '0.1.0', node_required: true, skills_folder: skillsFolder, skills, snippets: {
   codex_toml: `[mcp_servers.superme]\nurl = "${mcpUrl}"`, codex_command: `codex mcp add superme --url ${mcpUrl}`,
@@ -65,7 +65,7 @@ export const onboarding = (skills: string[] = []) => ({ mcp_url: mcpUrl, version
   claude_code_skills_commands: `claude plugin marketplace add '${skillsFolder}'\nclaude plugin install superme@superme-local`,
   codex_skills_command: `mkdir -p ~/.agents/skills && ln -sfn '${skillsFolder}/plugin/skills' ~/.agents/skills/superme` } })
 
-// P10: the Tools group is a real list; two tested Tools give the P1a page tests rows, switches and a detail to open.
+// The Tools group is a real list; two tested Tools give the page tests rows, switches and a detail to open.
 export const toolItems = ['Markdown Formatter', 'Citation Helper'].map((name, index) => ({ id: `7c1f0e2a-0000-4000-8000-00000000000${index + 1}`, type: 'tool', name, description: '',
   enabled: index === 0, capabilities: [], credential_ref: null, version: 1, status: index === 0 ? 'ready' : 'stopped', created_at: '2026-11-05T00:00:00Z', updated_at: '2026-11-05T00:00:00Z',
   config: { file: '/fixture/tools.py', function: `tool_${index + 1}` }, tested: true, last_test_at: '2026-11-05T00:00:00Z', last_error: null,
@@ -91,14 +91,14 @@ export function mockHealth(body: unknown = { status: 'ok', instance_id: 'p1a-tes
       apiRequests.push([input, init])
       return Promise.resolve(healthResponse(url.pathname.endsWith('/onboarding') ? onboarding() : { items: [] }))
     }
-    if (url.pathname === '/backend/api/v1/resource-order') return Promise.resolve(healthResponse({ lists: {} }))  // v0.30.2: the Resources display order
+    if (url.pathname === '/backend/api/v1/resource-order') return Promise.resolve(healthResponse({ lists: {} }))  // the Resources display order
     return fetchMock(input, init)
   })
   return Object.assign(fetchMock, { mcpRequests, apiRequests })
 }
 
 type RecordingFixture = { state: { offline: boolean; calls: Array<{ method: string; path: string; body: Record<string, unknown> | null }> }; fetchMock: typeof fetch }
-// P6: the Library page reads GET /backend/api/v1/library/folders; strict fixtures answer it with an empty list (or the offline failure).
+// The Library page reads GET /backend/api/v1/library/folders; strict fixtures answer it with an empty list (or the offline failure).
 export function serveEmptyLibrary(api: RecordingFixture) {
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = typeof input === 'object' && 'url' in input ? input : undefined

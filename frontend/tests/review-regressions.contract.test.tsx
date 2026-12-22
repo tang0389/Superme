@@ -13,7 +13,7 @@ beforeEach(() => {
 
 afterEach(() => expectOnlyReadOnlyHealthRequests(fetchMock))
 
-describe('P1a review additions frozen from contract 58e390c', () => {
+describe('review regressions', () => {
   it('queries local health while initially offline and never claims connected before a successful response', async () => {
     const previousOnline = onlineManager.isOnline()
     let resolveHealth!: (response: Response) => void

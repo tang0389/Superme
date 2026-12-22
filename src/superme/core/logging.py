@@ -93,14 +93,14 @@ def _safe_fields(fields: dict) -> dict:
     status = fields.get("status")
     if isinstance(status, str) and _IDENTIFIER.fullmatch(status):
         result["status"] = status
-    for key, maximum in (("client", 64), ("tool", 128)):  # P13 client_call: self-reported names, printable only
+    for key, maximum in (("client", 64), ("tool", 128)):  # client_call: self-reported names, printable only
         value = fields.get(key)
         if isinstance(value, str) and 0 < len(value) <= maximum and value.isprintable():
             result[key] = value
-    step = fields.get("step")  # P22 mcp_oauth
+    step = fields.get("step")  # mcp_oauth
     if step in {"start", "callback", "refresh", "sign_out"}:
         result["step"] = step
-    layer = fields.get("layer")  # P11 memory_index
+    layer = fields.get("layer")  # memory_index
     if layer == "semantic":
         result["layer"] = layer
     count = fields.get("count")
@@ -144,7 +144,7 @@ class StructuredLogger:
         level = fields.get("level", "ERROR" if error_event else "INFO")
         if not isinstance(level, str) or level not in _LEVELS:
             level = "INFO"
-        if _LEVELS[level] < self.threshold and event != "client_call":  # P13: Activity reads client_call at any log level
+        if _LEVELS[level] < self.threshold and event != "client_call":  # Activity reads client_call at any log level
             return
         record = {
             "time": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
@@ -172,7 +172,7 @@ class StructuredLogger:
                 raise HubError("log_error", "Diagnostic log could not be written.", 500) from None
 
     def records(self, marker: str) -> list[str]:
-        """P13: raw lines containing marker, newest first, read under the write mutex so a rotation cannot interleave."""
+        """Raw lines containing marker, newest first, read under the write mutex so a rotation cannot interleave."""
         lines: list[str] = []
         with self._mutex:
             for path in [self.paths.log, *(Path(f"{self.paths.log}.{number}") for number in range(1, BACKUP_COUNT + 1))]:

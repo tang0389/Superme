@@ -28,7 +28,7 @@
   --map-technique: #2f7bd0;
   --map-finding: #3a8f5c;
   --shadow: 0 18px 70px #20202b22;
-  --lift-shadow: 0 12px 28px #20202b29, 0 2px 6px #20202b14;  /* v0.30.2: a held Resources row */
+  --lift-shadow: 0 12px 28px #20202b29, 0 2px 6px #20202b14;  /* A held Resources row */
 }
 
 :root[data-theme="dark"] {
@@ -131,7 +131,7 @@ h1, h2, h3, p { margin: 0; }
 .group-count { color: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums; }
 .resource-list { border-top: 1px solid var(--line); }
 .resource-row { display: flex; align-items: center; gap: 13px; min-height: 85px; border-bottom: 1px solid var(--line-soft); }
-/* v0.30.2: a held row lifts and follows the pointer within its own list. */
+/* A held row lifts and follows the pointer within its own list. */
 .sort-row { border-radius: 8px; transition: transform .15s ease, box-shadow .15s ease; }
 /* The page's own colour: lifted, not lit. The card reaches 6px past the row on the left and 12px on the right; the content stays where it was. */
 .sort-row.lifted { position: relative; z-index: 2; margin: 0 -12px 0 -6px; padding: 0 12px 0 6px; background: var(--bg); box-shadow: var(--lift-shadow); transform: translateY(-2px) scale(1.012); }
@@ -171,11 +171,11 @@ h1, h2, h3, p { margin: 0; }
 .collection-item.selected { background: var(--accent-soft); }
 .collection-item.selected strong, .collection-item.selected > svg:first-child { color: var(--accent-text); }
 .item-chevron { color: var(--muted); align-self: center; opacity: 0; }
-/* P17: paths hidden from Agents stay readable here, dimmed with an eye-off mark; folder rows carry a settings button. */
+/* Paths hidden from Agents stay readable here, dimmed with an eye-off mark; folder rows carry a settings button. */
 .collection-item.agent-hidden > svg:first-child, .collection-item.agent-hidden > span { opacity: 0.5; }
 .agent-mark { color: var(--muted); align-self: center; flex-shrink: 0; }
 .library-folder-row { position: relative; }
-.library-folder-row > .collection-item > span { margin-right: 34px; }  /* room for the settings button at the row's end (v0.21.1: no chevron) */
+.library-folder-row > .collection-item > span { margin-right: 34px; }  /* Room for the settings button at the row's end (no chevron) */
 .library-folder-row > .row-action { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); }
 .library-rules { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 220px; overflow: auto; }
 .library-rules li { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
@@ -490,7 +490,7 @@ select:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .list-search .scope-filter:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
 .memory-item em { display: flex; align-items: center; gap: 3px; color: var(--accent-text); }
 .memory-editor .dialog-form { margin-top: 20px; }
-/* v0.21.1: one line; long names shrink with an ellipsis and show in full on hover (title). */
+/* One line; long names shrink with an ellipsis and show in full on hover (title). */
 .library-crumbs { display: flex; flex-wrap: nowrap; align-items: center; gap: 2px; padding: 0 15px 9px; font-size: 11px; color: var(--muted); min-width: 0; overflow: hidden; }
 .library-crumbs button { border: 0; background: none; color: var(--secondary); font: inherit; padding: 2px 3px; border-radius: 4px; cursor: pointer; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .library-crumbs > button { flex-shrink: 0; }
@@ -552,9 +552,9 @@ select:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .endpoint-open strong { font-weight: 500; }
 .endpoint-open small { color: var(--muted); font-size: 10.5px; }
 .endpoint-open:hover strong { color: var(--accent-text); }
-.endpoint-fieldset.focused { border-color: var(--accent); }  /* P13: the endpoint opened from Resources */
+.endpoint-fieldset.focused { border-color: var(--accent); }  /* The endpoint opened from Resources */
 .collection-chevron.open { transform: rotate(90deg); }
-/* P11 Memory: row badges, the Enabled switch, entities and relationships, history, the Retrieval dialog */
+/* Memory: row badges, the Enabled switch, entities and relationships, history, the Retrieval dialog */
 .memory-filters button { padding: 6px 4px; }
 .memory-meta { display: flex; flex-wrap: wrap; gap: 3px 9px; margin-top: 8px; }
 .memory-item .memory-meta em { margin-top: 0; }
@@ -575,7 +575,7 @@ select:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .ranking-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 14px 12px; margin-top: 14px; }
 .ranking-grid label { display: block; }
 
-/* P13: a left column for the expand control; rows without children keep it empty so names line up; text and endpoint
+/* A left column for the expand control; rows without children keep it empty so names line up; text and endpoint
    rows under a row follow the name, which moved right by the column (18px) plus one gap (13px) */
 .resource-row:has(> .row-disclosure) ~ .row-help, .resource-row:has(> .row-disclosure) ~ .row-error { margin-left: 83px; }
 .endpoint-rows { padding-left: 83px; }
@@ -586,7 +586,7 @@ button.row-disclosure:hover, button.row-disclosure:focus-visible { color: var(--
 .resource-split > .resource-open > span { display: flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 550; overflow-wrap: anywhere; }
 .resource-split > .resource-open:hover > span { color: var(--accent-text); }
 .resource-split > .resource-count small { color: var(--muted); font-size: 10px; }
-/* P13: the client row's More menu (Activity, Delete) and its activity list */
+/* The client row's More menu (Activity, Delete) and its activity list */
 .row-menu { position: relative; flex: none; }
 .row-menu .icon-button { min-width: 24px; min-height: 24px; }
 .row-menu-items { position: absolute; right: 0; top: calc(100% + 4px); z-index: 5; display: flex; flex-direction: column; min-width: 140px; padding: 4px; border: 1px solid var(--line-soft); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow); }
@@ -603,13 +603,13 @@ button.row-disclosure:hover, button.row-disclosure:focus-visible { color: var(--
 .client-activity .activity-error, .client-activity .activity-refused { color: var(--danger); }
 .resource-icon-open { flex: none; padding: 0; border: 0; background: transparent; cursor: pointer; }
 
-/* P18: topic links and the Memories / Topics switch */
+/* Topic links and the Memories / Topics switch */
 .link-button { padding: 0; border: 0; background: none; color: var(--accent-text); font: inherit; text-align: left; cursor: pointer; }
 .link-button:hover { text-decoration: underline; }
 .memory-views { margin-bottom: 8px; }
 .memory-graph li .icon-button { margin-left: auto; }
 
-/* P19: the Library Graph view (direction tree, node and paper pages, relations table, derived card, edit log) */
+/* The Library Graph view (direction tree, node and paper pages, relations table, derived card, edit log) */
 .graph-filters { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
 .list-search .graph-filters .scope-filter { flex: 1; width: auto; min-width: 0; margin-top: 0; }
 .graph-filters button:disabled { opacity: .5; }
@@ -669,7 +669,7 @@ button.row-disclosure:hover, button.row-disclosure:focus-visible { color: var(--
 .graph-change small { color: var(--muted); }
 .graph-change pre { max-height: 240px; overflow: auto; margin-top: 4px; }
 .graph-more { margin-top: 10px; }
-/* P20c: Back / Forward in the top bar; node details in a dialog; Files' Show in graph sections, one per node, collapsible. */
+/* Back / Forward in the top bar; node details in a dialog; Files' Show in graph sections, one per node, collapsible. */
 .history-buttons { display: flex; gap: 2px; }
 .history-buttons .icon-button:disabled { opacity: .35; cursor: default; }
 .graph-map-bar .button + .button { margin-left: 0; }
@@ -686,14 +686,14 @@ button.row-disclosure:hover, button.row-disclosure:focus-visible { color: var(--
 .graph-paper-detail .detail-facts { margin: 0; }
 .graph-paper-detail .detail-facts > div > span { flex: none; }
 .graph-paper-detail .detail-facts strong { display: block; flex: 1; text-align: right; overflow-wrap: break-word; }
-/* P21: results of a technique, with the ranking on one evaluation and metric */
+/* Results of a technique, with the ranking on one evaluation and metric */
 .graph-results .graph-value, .graph-ranking .graph-value { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .graph-results .graph-quote { display: block; margin-top: 4px; }
 .graph-ranking { margin: 4px 0 4px 22px; padding-left: 18px; font-size: 12px; }
 .graph-ranking li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .graph-ranking li.current { font-weight: 600; }
 .graph-ranking small { color: var(--muted); font-weight: 400; }
-/* P24 Library wiki: links Agents cannot read, the version view and the import report */
+/* Library wiki: links Agents cannot read, the version view and the import report */
 .wiki-unavailable { color: var(--muted); text-decoration: line-through; }
 .wiki-version { max-height: 60vh; overflow: auto; margin-top: 12px; }
 .wiki-history-dialog { width: min(760px, 92vw); }

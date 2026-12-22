@@ -10,18 +10,18 @@ export interface Client {
   last_seen: string
   calls: number
   enabled: boolean
-  /** v0.34.1: a new client waiting for the user's Allow or Don't allow */
+  /** A new client waiting for the user's Allow or Don't allow */
   pending: boolean
-  /** P9: made a request in the last 30 minutes and has not ended its session */
+  /** Made a request in the last 30 minutes and has not ended its session */
   online: boolean
 }
 export type Snippets = Record<'codex_toml' | 'codex_command' | 'claude_code_command' | 'claude_code_mcp_json' | 'generic_http' | 'claude_code_skills_commands' | 'codex_skills_command', string>
-/** P16: skills_folder is the folder Superme keeps current with the enabled skills (read by Claude Code, Codex and ChatGPT). */
+/** skills_folder is the folder Superme keeps current with the enabled skills (read by Claude Code, Codex and ChatGPT). */
 export interface Onboarding { mcp_url: string; version: string; node_required: boolean; skills_folder: string; skills: string[]; snippets: Snippets }
 /** Same shape as MCPError so displayError treats every backend client alike. */
 export class ClientError extends MCPError {}
 
-// P13: one call through /mcp; tool names and outcomes only, never arguments or results.
+// One call through /mcp; tool names and outcomes only, never arguments or results.
 export interface ClientCall { time: string; tool: string | null; status: 'ok' | 'error' | 'refused' | 'unavailable'; duration_ms: number | null }
 const activity = (value: unknown): ClientCall[] => {
   const items = isObject(value) && Array.isArray(value.items) ? value.items : null
@@ -33,7 +33,7 @@ const activity = (value: unknown): ClientCall[] => {
 }
 
 export const clientKeys = { all: ['clients'] as const, onboarding: ['onboarding'] as const }
-// P8b §4: the archives need the token like every API request, so the UI fetches them and saves the Blob under a fixed name.
+// The archives need the token like every API request, so the UI fetches them and saves the Blob under a fixed name.
 export const exportFiles = { mcpb: { path: '/backend/api/v1/onboarding/claude-desktop.mcpb', filename: 'superme.mcpb' }, chatgpt: { path: '/backend/api/v1/onboarding/chatgpt-plugin.zip', filename: 'superme-chatgpt-plugin.zip' }, skills: { path: '/backend/api/v1/onboarding/skills.zip', filename: 'superme-skills.zip' }, backup: { path: '/backend/api/v1/backup', filename: 'superme-backup.zip' } }
 export type ExportFile = keyof typeof exportFiles
 const snippetKeys: Array<keyof Snippets> = ['codex_toml', 'codex_command', 'claude_code_command', 'claude_code_mcp_json', 'generic_http', 'claude_code_skills_commands', 'codex_skills_command']
@@ -80,7 +80,7 @@ async function request<T>(path: string, parse: (value: unknown) => T, method = '
 /** The backup archive and the file name the backend chose for it (Content-Disposition). */
 async function backup(modules?: readonly string[]): Promise<{ blob: Blob; filename: string }> {
   let response: Response
-  const path = modules ? `${exportFiles.backup.path}?modules=${modules.join(',')}` : exportFiles.backup.path  // P26: chosen modules
+  const path = modules ? `${exportFiles.backup.path}?modules=${modules.join(',')}` : exportFiles.backup.path  // chosen modules
   try { response = await fetch(path, { headers: authHeaders(), credentials: 'omit', cache: 'no-store' }) } catch { throw new ClientError('Could not read backend data. Make sure the backend is running and retry.') }
   if (!response.ok) throw new ClientError(errorMessage(response.status), response.status)
   const filename = /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') ?? '')?.[1] ?? exportFiles.backup.filename
@@ -94,7 +94,7 @@ async function download(file: ExportFile): Promise<Blob> {
   try { return await response.blob() } catch { throw new ClientError('Backend response has an unexpected shape. Retry.', response.status) }
 }
 
-// Contract §2: the self-reported name is the key and travels URL-encoded in the path.
+// The self-reported name is the key and travels URL-encoded in the path.
 const encode = encodeURIComponent
 export const clientsAPI = {
   list: () => request('/clients', many),

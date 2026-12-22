@@ -30,7 +30,7 @@ IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gi
 GUIDES = ("agents.md", "readme.md", "index.md")
 FIELDS = ("id", "name", "path", "description", "excluded", "included", "version", "created_at", "updated_at")
 _ANCHOR = re.compile(r"""\b(?:id|name)\s*=\s*["']([^"']+)["']""")
-_HEADING = re.compile(r"(#{1,6})\s+")  # P24: the title is cut with string methods; the old one-regex form backtracked for seconds
+_HEADING = re.compile(r"(#{1,6})\s+")  # the title is cut with string methods; the old one-regex form backtracked for seconds
 _PAGES = re.compile(r"(\d{1,6})(?:\s*-\s*(\d{1,6}))?\Z")
 _BLOCKS = {"p", "div", "br", "li", "ul", "ol", "tr", "table", "section", "article", "header", "footer", "pre",
            "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "dt", "dd", "figure", "figcaption", "main", "nav"}
@@ -58,7 +58,7 @@ def _iso(timestamp: float) -> str:
 
 
 def _state(joined: str, folder: dict, *, strict: bool = False) -> bool:
-    """True when the nearest rule at (strict: above) the folded path hides it; no rule means visible (P17 §2)."""
+    """True when the nearest rule at (strict: above) the folded path hides it; no rule means visible."""
     best, hidden = -1, False
     for items, value in ((folder.get("excluded") or (), True), (folder.get("included") or (), False)):
         for item in items:
@@ -127,7 +127,7 @@ def fingerprint(path: str) -> dict:
 
 
 class Finder:
-    """Files of one content in any registered folder, hidden ones too (P19 §5, shared with the P24 wiki); one stat-only walk
+    """Files of one content in any registered folder, hidden ones too (shared by the graph and the wiki); one stat-only walk
     per read, then only files of the same size are hashed."""
 
     def __init__(self, folders: list[dict]):
@@ -169,13 +169,13 @@ def excluded_paths(value) -> list[str]:
         normal = os.path.normpath(item).replace(os.sep, "/")
         if not item or normal in (".", "..") or normal.startswith("../") or os.path.isabs(item):
             raise validation_error()
-        if _fold(normal) not in {_fold(existing) for existing in result}:  # case and Unicode variants are one path (P6)
+        if _fold(normal) not in {_fold(existing) for existing in result}:  # case and Unicode variants are one path
             result.append(normal)
     return result
 
 
 def rules(excluded, included) -> dict:
-    """P17 §2 / §4: valid hidden and visible paths, never both, at most 200 in all, without rules that repeat the state
+    """Valid hidden and visible paths, never both, at most 200 in all, without rules that repeat the state
     already inherited from above (each list keeps its order)."""
     excluded, included = excluded_paths(excluded), excluded_paths(included)
     if len(excluded) + len(included) > MAX_RULES or {_fold(item) for item in excluded} & {_fold(item) for item in included}:
@@ -414,7 +414,7 @@ class Library:
         return {key: row[key] for key in FIELDS}
 
     def set_hidden(self, folder_id: str, expected_version: int, path, hidden) -> dict:
-        """P17 §2: hide or show a path and everything below it; showing it keeps the folders above it visible."""
+        """Hide or show a path and everything below it; showing it keeps the folders above it visible."""
         _version(expected_version)
         if type(hidden) is not bool:
             raise validation_error()
@@ -432,7 +432,7 @@ class Library:
                 raise conflict()
             kept = {key: [item for item in current[key] if not (_fold(item) == folded or _fold(item).startswith(folded + "/"))]
                     for key in ("excluded", "included")}
-            if _state(folded, kept, strict=True) != hidden:  # §2: a rule only where the parent's state differs
+            if _state(folded, kept, strict=True) != hidden:  # a rule only where the parent's state differs
                 kept["excluded" if hidden else "included"].append(relative)
             kept = rules(kept["excluded"], kept["included"])  # the same checks as PATCH (path form, 512 characters, 200 rules)
             row = connection.execute(update(library_folders).where(library_folders.c.id == folder["id"])
@@ -454,7 +454,7 @@ class Library:
     # ----- read-only access -----
 
     def browse(self, folder: dict, path=None, offset=0, *, agents: bool = True) -> dict:
-        """agents=False is the Web UI: it also sees paths hidden from Agents, each marked `hidden` (P17 §4)."""
+        """agents=False is the Web UI: it also sees paths hidden from Agents, each marked `hidden`."""
         if type(offset) is not int or offset < 0:
             raise validation_error()
         root = folder["path"]
@@ -539,7 +539,7 @@ class Library:
                 raise validation_error()
             start, stop = _section(lines, _text(anchor, MAX_DESCRIPTION))
         else:
-            # P9 (user feedback 2026-11-02): past the last line is an error, as a page past the last PDF page already is.
+            # Past the last line is an error, as a page past the last PDF page already is.
             if start_line is not None and (type(start_line) is not int or not 1 <= start_line <= len(lines)):
                 raise validation_error()
             start, stop = (start_line or 1) - 1, len(lines)

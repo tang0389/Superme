@@ -38,7 +38,7 @@ def metadata_fields(name, description="") -> dict:
 
 
 def _extras(value, header: bool) -> dict:
-    """P9: env (stdio) or headers (HTTP): name -> plain string, {"credential": id}, a secret typed into the form
+    """Env (stdio) or headers (HTTP): name -> plain string, {"credential": id}, a secret typed into the form
     ({"secret": value}, write-only: saved to the keyring) or {"stored": true} (keep this server's saved secret)."""
     if not isinstance(value, dict) or len(value) > MAX_EXTRAS:
         raise validation_error()
@@ -70,7 +70,7 @@ def _extras(value, header: bool) -> dict:
 
 
 def _auth(value, headers: dict) -> dict:
-    """P22: {"type": "oauth"} with an optional client the user registered: client_id, and client_secret written like a
+    """{"type": "oauth"} with an optional client the user registered: client_id, and client_secret written like a
     header secret ({"secret": ...} write-only, {"credential": id} or {"stored": true})."""
     if (not isinstance(value, dict) or value.get("type") != "oauth" or not value.keys() <= {"type", "client_id", "client_secret"}
             or any(name.lower() == "authorization" for name in headers)):
@@ -96,7 +96,7 @@ def _auth(value, headers: dict) -> dict:
 
 
 def _secret_items(config: dict) -> dict:
-    """Every secret-bearing value of a validated config by its keyring name (P22: the OAuth client secret is oauth:client_secret, a name no header or variable can have)."""
+    """Every secret-bearing value of a validated config by its keyring name (the OAuth client secret is oauth:client_secret, a name no header or variable can have)."""
     items = dict(config.get("env") or config.get("headers") or {})
     if isinstance((config.get("auth") or {}).get("client_secret"), dict):
         items["oauth:client_secret"] = config["auth"]["client_secret"]

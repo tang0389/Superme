@@ -1,5 +1,5 @@
 #!/bin/sh
-# P11 debugging: show how Superme's memory recall ranks entries for a question, using the backend the window started.
+# debugging: show how Superme's memory recall ranks entries for a question, using the backend the window started.
 # Usage: scripts/memory-explain.sh "question" [--scope SCOPE] [--tag TAG ...]
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)

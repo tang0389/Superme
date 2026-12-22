@@ -1,4 +1,4 @@
-"""P18 topic pages: agent-kept navigation over the memory entries, the same pattern as a wiki index (index -> topic -> sources)
+"""Topic pages: agent-kept navigation over the memory entries, the same pattern as a wiki index (index -> topic -> sources)
 but memory's own. A topic holds no facts: its summary cites entries by id, checked against its references, and the entries stay
 the evidence. Synchronous operations; callers run them off the event loop."""
 

@@ -21,7 +21,7 @@ export interface MemoryEntry {
   updated_by: string | null
   use_count: number
   last_used_at: string | null
-  /** P18: typed details, the precise part of the evidence (agents add them; the user may remove them). */
+  /** Typed details, the precise part of the evidence (agents add them; the user may remove them). */
   details: Detail[]
 }
 export type Detail = { kind: 'version'; subject: string; version: string; condition?: string }
@@ -65,7 +65,7 @@ const isCount = (value: unknown) => Number.isInteger(value) && Number(value) >= 
 function isP5Entry(value: unknown): value is Record<string, unknown> {
   return isObject(value) && typeof value.id === 'string' && typeof value.title === 'string' && typeof value.approach === 'string' && typeof value.outcome === 'string' && typeof value.scope === 'string' && typeof value.verified === 'boolean' && stringArray(value.tags) && (value.source_client === null || typeof value.source_client === 'string') && typeof value.pinned === 'boolean' && typeof value.suppressed === 'boolean' && typeof value.content_hash === 'string' && Number.isInteger(value.version) && Number(value.version) > 0 && typeof value.created_at === 'string' && typeof value.updated_at === 'string'
 }
-// P11 fields are checked when present; a P5-shaped entry reads as never used.
+// Newer fields are checked when present; an entry without them reads as never used.
 const p11Fields: Array<[string, (value: unknown) => boolean]> = [['updated_by', nullableString], ['use_count', isCount], ['last_used_at', nullableString]]
 const p11Defaults = { updated_by: null, use_count: 0, last_used_at: null, details: [] }
 const isDetail = (value: unknown) => isObject(value) && (value.kind === 'version' ? isString(value.subject) && isString(value.version)
@@ -110,12 +110,12 @@ function retrieval(value: unknown): Retrieval {
   return value as unknown as Retrieval
 }
 
-// Fixed texts per contract §4: a refusal carries only its code, and the UI never renders the backend message.
+// Fixed texts per a refusal carries only its code, and the UI never renders the backend message.
 const codeText: Record<string, string> = {
   memory_exists: 'A memory with the same content already exists.',
   version_conflict: 'This memory was updated elsewhere. Refresh and retry.',
 }
-// P11 Retrieval: a failed endpoint test shows the backend's own error (it names the format or upstream problem).
+// Retrieval: a failed endpoint test shows the backend's own error (it names the format or upstream problem).
 const retrievalText: Record<string, string> = {
   memory_no_endpoint: 'Register an API first.',
   memory_endpoint_format: 'The endpoint request or response format was not recognized.',
@@ -123,7 +123,7 @@ const retrievalText: Record<string, string> = {
   validation_error: 'A value is out of range.',
   version_conflict: 'Retrieval settings changed elsewhere. Refresh and retry.',
 }
-// P18 topics: the backend's own text names the problem (which cited ids, which existing title).
+// topics: the backend's own text names the problem (which cited ids, which existing title).
 const topicMessages = new Set(['topic_citation', 'topic_exists', 'memory_topic'])
 const topicText: Record<string, string> = { version_conflict: 'This topic was updated elsewhere. Refresh and retry.' }
 export const limitsText = 'Fields failed validation (title 1–120, approach 1–4000, outcome ≤4000, scope 1–200, up to 10 tags of ≤32 characters each).'
@@ -167,7 +167,7 @@ async function request<T>(path: string, parse: (value: unknown) => T, method = '
 }
 
 const encode = encodeURIComponent
-// Only non-default filters travel; the bare list is the contract default (no suppressed entries, limit 50).
+// Only non-default filters travel; the bare list is the default (no suppressed entries, limit 50).
 function search(filter: MemoryFilter): string {
   const params = new URLSearchParams()
   if (filter.q) params.set('q', filter.q)
@@ -199,7 +199,7 @@ export const memoryAPI = {
 }
 export const sourceLabel = (entry: MemoryEntry) => entry.source_client && entry.source_client !== 'user' ? entry.source_client : 'User'
 export const editorName = (name: string | null) => name === 'user' ? 'User' : name || 'Unknown'
-/** The last editor; an entry never changed since P11 counts its creator. */
+/** The last editor; an entry never changed counts its creator. */
 export const editorLabel = (entry: MemoryEntry) => entry.updated_by ? editorName(entry.updated_by) : sourceLabel(entry)
 // Tags split on the ASCII comma and the full-width comma (U+FF0C) alike, so CJK input keeps working.
 export const parseTags = (text: string) => [...new Set(text.split(/[,\uFF0C]/).map(tag => tag.trim()).filter(Boolean))]

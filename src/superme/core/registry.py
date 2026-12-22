@@ -111,7 +111,7 @@ class ResourceRegistry:
             return [self._project(connection, row) for row in rows.mappings()]
 
     def display_order(self) -> dict:
-        """v0.30.2 (user 2026-11-19): the order the Resources page shows each list in. Display only: no list Superme returns follows it."""
+        """The order the Resources page shows each list in. Display only: no list Superme returns follows it."""
         with self.store.transaction() as connection:
             return {row.list: row.keys for row in connection.execute(select(ui_order))}
 

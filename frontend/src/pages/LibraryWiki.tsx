@@ -15,12 +15,12 @@ type Target = NonNullable<ReturnType<typeof libraryTarget>> & { dir?: boolean }
 const when = (time: string) => new Date(time).toLocaleString()
 const fold = (name: string) => name.trim().normalize('NFC').toLowerCase()
 
-// P24 §7: page links move within the wiki; library: links and images open or show the file in Files; links Agents cannot read are marked.
+// Page links move within the wiki; library: links and images open or show the file in Files; links Agents cannot read are marked.
 function WikiMarkdown({ text, folders, links, dirs, pages, onPage, onOpen, root }: { text: string; folders: Folder[]; links?: Record<string, LinkState>; dirs?: string[]; pages?: Set<string>; onPage: (name: string, anchor?: string) => void; onOpen: (target: Target) => void; root: () => HTMLElement | null }) {
   const components: Components = {
     a: ({ href = '', children }) => {
       const follow = (action: () => void) => (event: MouseEvent) => { event.preventDefault(); action() }
-      // §7: a link to a page that no longer exists (deleted by the user) shows as unavailable.
+      // A link to a page that no longer exists (deleted by the user) shows as unavailable.
       const page = (name: string, anchor?: string) => pages && !pages.has(fold(name)) ? <span className="wiki-unavailable" title="Unavailable">{children}</span> : <a href="#" className="wiki-link" onClick={follow(() => onPage(name.trim(), anchor?.trim()))}>{children}</a>
       if (href.startsWith('anchor:')) return <span className="md-anchor" data-anchor={decode(href.slice(7))} />
       if (href.startsWith('wiki:')) { const [name, anchor] = decode(href.slice(5)).split('#') as [string, string?]; return page(name, anchor) }

@@ -27,7 +27,7 @@ def directory(path: Path) -> Path:
 def environment(scope: str) -> dict[str, str]:
     if not re.fullmatch(r"[a-z0-9_-]+", scope):
         raise ValueError("invalid scope")
-    spec = importlib.util.spec_from_file_location("superme_environment", ROOT / "p0/manage.py")
+    spec = importlib.util.spec_from_file_location("superme_environment", ROOT / "scripts/environment.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     env = module.environment("frontend-" + scope)
@@ -61,7 +61,7 @@ def environment(scope: str) -> dict[str, str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--scope", default="supervisor")
+    parser.add_argument("--scope", default="dev")
     parser.add_argument("--cwd", type=Path, default=ROOT / "frontend")
     parser.add_argument("action", choices=["install", "lock", "link", "dev", "build", "typecheck", "test", "cache-clean"])
     parser.add_argument("arguments", nargs=argparse.REMAINDER)
@@ -86,7 +86,7 @@ def main() -> int:
         parser.error("npm is required")
     if args.action in {"install", "lock"}:
         if cwd != ROOT / "frontend":
-            parser.error("only the supervisor frontend may install dependencies")
+            parser.error("only the main checkout may install dependencies")
         inside(cwd / "node_modules")
         inside(cwd / "package-lock.json")
         if args.action == "lock":

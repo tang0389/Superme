@@ -6,13 +6,13 @@ import { APIError, authLabel, connectionKeys, connectionStatus, connectionsAPI, 
 import { displayError } from '../api/mcp'
 import { APIForm } from './APIForms'
 
-// v0.30.2: endpointList lays out the folded endpoint rows (the Resources page shows them in the user's display order).
+// endpointList lays out the folded endpoint rows (the Resources page shows them in the user's display order).
 export function APIRow({ connection, onOpen, onOpenEndpoint, endpointList, stale }: { connection: APIConnection; onOpen: () => void; onOpenEndpoint?: (name: string) => void; endpointList?: (rows: { key: string; node: React.ReactNode }[]) => React.ReactNode; stale: boolean }) {
   const toggle = useConnectionMutation(connection.id, (enabled: boolean) => connectionsAPI.enabled(connection.id, connection.version, enabled))
   const client = useQueryClient()
   const [refreshError, setRefreshError] = useState('')
-  const [open, setOpen] = useState(false)  // P9: a connection with several endpoints folds them under its row
-  // P9 (user 2026-11-03): each folded endpoint has its own "expose to Agents" switch; only that flag changes, so no retest.
+  const [open, setOpen] = useState(false)  // a connection with several endpoints folds them under its row
+  // Each folded endpoint has its own "expose to Agents" switch; only that flag changes, so no retest.
   const exposure = useConnectionMutation(connection.id, (name: string) => connectionsAPI.edit(connection.id, { expected_version: connection.version,
     endpoints: connection.endpoints.map(({ gateway_name: _, ...endpoint }) => endpoint.name === name ? { ...endpoint, enabled: !endpoint.enabled } : endpoint) }), 'exposure')
   const reason = connection.enabled ? '' : disabledReason(connection)
@@ -26,10 +26,10 @@ export function APIRow({ connection, onOpen, onOpenEndpoint, endpointList, stale
       toggle.reset()
     } catch (error) { setRefreshError(displayError(error)) }
   }
-  const grouped = connection.endpoints.length > 0  // user 2026-11-26: one endpoint expands too
+  const grouped = connection.endpoints.length > 0  //one endpoint expands too
   const exposed = connection.endpoints.filter(endpoint => endpoint.enabled).length
   const panel = `api-endpoints-${connection.id}`
-  // P13 (user 2026-11-06): the name opens the connection; the left chevron and the count line expand its endpoints.
+  // The name opens the connection; the left chevron and the count line expand its endpoints.
   return <div className="mcp-row-wrap"><div className="resource-row">
     {grouped ? <button type="button" className="row-disclosure" aria-expanded={open} aria-controls={panel} aria-label={`Show endpoints of ${connection.name}`} onClick={() => setOpen(!open)}><ChevronRight className={`collection-chevron ${open ? 'open' : ''}`} size={14} /></button> : <span className="row-disclosure" aria-hidden="true" />}
     <button type="button" className="resource-icon-open" tabIndex={-1} aria-hidden="true" onClick={onOpen}><ResourceIcon name={connection.name} icon={siteIcon(connection.base_url)} /></button>
@@ -45,7 +45,7 @@ export default function APIDetail({ id, onDeleted, onRenamed }: { id: string; on
   const [editing, setEditing] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [notice, setNotice] = useState('')
-  // P9 (user 2026-11-03): each endpoint shows its own spinner and its own last test result.
+  // Each endpoint shows its own spinner and its own last test result.
   const [running, setRunning] = useState<string | null>(null)
   const [results, setResults] = useState<Record<string, { ok: boolean; text: string; body?: string; truncated?: boolean }>>({})
   const testing = useConnectionMutation(id, (input: { version: number; endpoint: string }) => connectionsAPI.test(id, input.version, input.endpoint), 'test')

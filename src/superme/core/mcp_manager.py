@@ -54,13 +54,13 @@ def server_dto(resource: dict, server: dict, oauth: dict | None = None) -> dict:
 
 
 def _oauth_identity(config: dict) -> tuple:
-    """What a sign-in is bound to: the server URL and the client the user gave (P22)."""
+    """What a sign-in is bound to: the server URL and the client the user gave."""
     auth = config.get("auth") or {}
     return config.get("url"), bool(auth), auth.get("client_id"), json.dumps(auth.get("client_secret"), sort_keys=True)
 
 
 def server_icon(info) -> str | None:
-    """P9: the server's own logo from its MCP serverInfo.icons (an https URL or a small data:image URI), if it has one."""
+    """The server's own logo from its MCP serverInfo.icons (an https URL or a small data:image URI), if it has one."""
     icons = list(getattr(info, "icons", None) or [])[:16]
     for icon in sorted(icons, key=lambda item: getattr(item, "theme", None) == "dark"):
         src = getattr(icon, "src", None)
@@ -154,7 +154,7 @@ async def _reject_redirect(response):
 
 
 async def _reject_redirect_only(response):
-    # P22: with OAuth the auth flow answers 401 and 403 itself; hooks run before it sees the response.
+    # With OAuth the auth flow answers 401 and 403 itself; hooks run before it sees the response.
     if 300 <= response.status_code < 400:
         raise HubError("upstream_redirect", "MCP redirects are not supported.", 502)
 
@@ -194,7 +194,7 @@ def _upstream_error(exc: BaseException) -> HubError:
 
 
 class SecretFields:
-    """P9 env / header secrets kept in the keyring under `<prefix>:<resource id>:<NAME>`; shared with P10 Tools."""
+    """Env / header secrets kept in the keyring under `<prefix>:<resource id>:<NAME>`; shared with Tools."""
 
     SECRET_PREFIX = "mcp"
     credentials = None
@@ -222,7 +222,7 @@ class SecretFields:
         field = "env" if "env" in config else "headers" if "headers" in config else None
         if field is not None:
             config = {**config, field: {name: keep(name, item) for name, item in config[field].items()}}
-        if isinstance((config.get("auth") or {}).get("client_secret"), dict):  # P22
+        if isinstance((config.get("auth") or {}).get("client_secret"), dict):  
             config = {**config, "auth": {**config["auth"], "client_secret": keep("oauth:client_secret", config["auth"]["client_secret"])}}
         return config, written
 
@@ -247,12 +247,12 @@ class SecretFields:
 class MCPManager(SecretFields):
     def __init__(self, runtime, credentials=None):
         self.runtime = runtime
-        self.credentials = credentials  # P9: env / headers may name a stored credential
+        self.credentials = credentials  # env / headers may name a stored credential
         self._slots = asyncio.Semaphore(4)
         self._pending = 0
         self._tasks: set[asyncio.Task] = set()
         self._closing = False
-        self.oauth = SignIns()  # P22: pending sign-ins, the providers sessions share, what the keyring holds per server
+        self.oauth = SignIns()  # pending sign-ins, the providers sessions share, what the keyring holds per server
         self._providers: dict[str, tuple] = {}
         self._oauth_state: dict[str, dict] = {}
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -347,14 +347,14 @@ class MCPManager(SecretFields):
                 self._check_credentials(connection, config)
                 config, written = self._keep_secrets(resource_id, config, previous)
             if config is not None and (config != previous or written):
-                # P9 (user 2026-11-03): the switch and the tool selection stay; the server is not
+                # The switch and the tool selection stay; the server is not
                 # served again until a test of the new configuration succeeds.
                 server.update(config=config, tested=False, last_test_at=None, last_error=None)
             row = self._cas(connection, resource_id, expected_version, **values)
             connection.execute(update(mcp_servers).where(mcp_servers.c.resource_id == resource_id).values(**server))
         self._forget_secrets(resource_id, stored_names(previous) - stored_names(server["config"]))
         if config is not None and (retyped or _oauth_identity(previous) != _oauth_identity(server["config"])):
-            self._forget_oauth(resource_id)  # P22: another server or client signs in again
+            self._forget_oauth(resource_id)  # another server or client signs in again
         return server_dto(row, server)
 
     def select_tools(self, resource_id: str, expected_version: int, selected_tools: list[str]) -> dict:
@@ -409,7 +409,7 @@ class MCPManager(SecretFields):
                 raise
             server.update(tested=error is None, last_test_at=_now(),
                           last_error=None if error is None else {"code": error.code, "message": error.message})
-            # P9 (user 2026-11-03): the first discovery of a newly added server selects every tool and
+            # The first discovery of a newly added server selects every tool and
             # switches it on; every later test keeps the selection and the switch as they are, a failed one
             # too: tested=false keeps its tools off the gateway until a good test serves them again.
             first = tools is not None and not server["tools"]
@@ -548,10 +548,10 @@ class MCPManager(SecretFields):
             error = _upstream_error(exc)
         else:
             if tools:
-                if icon is None:  # P9: no icon of its own; try its publisher's logo or its site's favicon
+                if icon is None:  # no icon of its own; try its publisher's logo or its site's favicon
                     icon = await asyncio.to_thread(icons.mcp_icon, snapshot["config"], website if isinstance(website, str) else None)
                 return await asyncio.to_thread(self._finish_test, snapshot, tools, None, icon)
-            # P9 review: an empty listing fails the test and keeps the stored tools and selections, so the
+            # An empty listing fails the test and keeps the stored tools and selections, so the
             # next good test is not mistaken for a first discovery (which selects every tool).
             error = HubError("upstream_no_tools", "The MCP server listed no tools.", 502)
         await asyncio.to_thread(self._finish_test, snapshot, None, error)
@@ -579,7 +579,7 @@ class MCPManager(SecretFields):
         except Exception as exc:
             raise _upstream_error(exc) from None
 
-    # ----- P22 OAuth sign-in -----
+    # ----- OAuth sign-in -----
 
     def with_oauth(self, dto: dict) -> dict:
         """The DTO's `oauth` view; reads the keyring once per server and process (worker thread)."""

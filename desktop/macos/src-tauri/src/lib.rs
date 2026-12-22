@@ -46,7 +46,7 @@ pub fn run() {
                     }
                     true
                 })
-                // P6 Library: the page asks for the folder picker or a Finder reveal by navigating to
+                // Library: the page asks for the folder picker or a Finder reveal by navigating to
                 // superme-window://…; the window cancels that navigation and acts itself (no Tauri IPC).
                 .on_navigation(move |url| {
                     if url.scheme() != "superme-window" {
@@ -72,13 +72,13 @@ pub fn run() {
             Ok(())
         })
         // The close button only hides the window (macOS convention) and the backend keeps serving Agents;
-        // Quit Superme (Cmd+Q) exits the window and stops the backend it shows (user 2026-11-05: one Quit).
+        // Quit Superme (Cmd+Q) exits the window and stops the backend it shows (one Quit).
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 // A full-screen window has its own Space: hiding the window there leaves that Space empty (a
                 // black screen) and hiding the app only switches away from it. Leave full screen first, then
-                // hide once the exit animation (about half a second) is over (user 2026-11-03).
+                // hide once the exit animation (about half a second) is over.
                 if window.is_fullscreen().unwrap_or(false) {
                     let _ = window.set_fullscreen(false);
                     let window = window.clone();
@@ -102,7 +102,7 @@ pub fn run() {
                     let _ = window.reload(); // the page keeps its token in localStorage, so a reload stays signed in
                 }
             }
-            // P20c: Back and Forward (Cmd+[ / Cmd+]) reach the menu before the page, so the page hears them as events.
+            // Back and Forward (Cmd+[ / Cmd+]) reach the menu before the page, so the page hears them as events.
             "back" | "forward" => {
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.eval(format!("window.dispatchEvent(new Event('superme-{}'))", event.id().0));
@@ -189,7 +189,7 @@ fn connect(window: &WebviewWindow, shared: &SharedUrl) {
     }
 }
 
-/// A new client waits until the user allows it (user 2026-12-22): bring the window to the front once per waiting client,
+/// A new client waits until the user allows it: bring the window to the front once per waiting client,
 /// hidden or not, and tell the page, which asks. The page hears it on every round, so a reload asks again.
 fn watch_new_clients(window: &WebviewWindow, shared: &SharedUrl) {
     use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
@@ -231,7 +231,7 @@ fn reveal_in_finder(path: &std::path::Path) {
     NSWorkspace::sharedWorkspace().selectFile_inFileViewerRootedAtPath(Some(&full), &NSString::from_str(""));
 }
 
-/// superme-window://pick-folder (or pick-file, P10) hands the chosen path to the page; superme-window://reveal?path=… shows a file in Finder.
+/// superme-window://pick-folder (or pick-file) hands the chosen path to the page; superme-window://reveal?path=… shows a file in Finder.
 fn window_action(app: &AppHandle, request: &Url) {
     match request.host_str() {
         Some(kind @ ("pick-folder" | "pick-file")) => {
@@ -248,7 +248,7 @@ fn window_action(app: &AppHandle, request: &Url) {
                 reveal_in_finder(&path);
             }
         }
-        // P22: an OAuth sign-in page opens in the default browser; https only.
+        // An OAuth sign-in page opens in the default browser; https only.
         Some("open-url") => {
             let target = request.query_pairs().find(|(key, _)| key == "url").map(|(_, value)| value.into_owned());
             if let Some(target) = target.filter(|url| Url::parse(url).map(|url| url.scheme() == "https").unwrap_or(false)) {

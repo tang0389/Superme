@@ -1,6 +1,0 @@
-{
-  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-  "name": "superme-p0",
-  "version": "0.0.0",
-  "description": "Local Superme P0 gateway probe and shared connectivity skill."
-}

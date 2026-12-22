@@ -1,6 +1,6 @@
 fn main() {
     // Development builds record the repository root and the interpreters: a Finder-launched app has no
-    // useful PATH, and the backend is started through the repo runner. A packaged build (P23,
+    // useful PATH, and the backend is started through the repo runner. A packaged build (
     // SUPERME_PACKAGED=1) records none of them: it finds its Python and UI inside its own bundle.
     println!("cargo:rerun-if-env-changed=SUPERME_PACKAGED");
     let packaged = std::env::var("SUPERME_PACKAGED").is_ok_and(|value| value == "1");

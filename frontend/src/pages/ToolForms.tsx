@@ -24,7 +24,7 @@ export function ToolForm({ initial, onSaved, onCancel }: { initial?: Tool; onSav
   const [validation, setValidation] = useState<{ field: Field; message: string } | null>(null)
   const [checked, setChecked] = useState<string | null>(null)
   const [refreshError, setRefreshError] = useState('')
-  // User 2026-11-05: leaving the File box (or choosing a file in the window) lists its functions to pick from; a new Tool
+  // Leaving the File box (or choosing a file in the window) lists its functions to pick from; a new Tool
   // takes the function's name until Name is typed.
   const inWindow = useInWindow()
   const [found, setFound] = useState<ToolFunction[] | null>(null)

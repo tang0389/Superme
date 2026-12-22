@@ -14,7 +14,7 @@ pub const REPO_ROOT: &str = env!("SUPERME_REPO_ROOT");
 pub const PYTHON3: &str = env!("SUPERME_DESKTOP_PYTHON3");
 pub const UV: &str = env!("SUPERME_DESKTOP_UV");
 pub const DEFAULT_DATA_DIR: &str = ".local/backend/state/desktop";
-/// P23: the packaged app's data directory under the user's home folder.
+/// The packaged app's data directory under the user's home folder.
 pub const PACKAGED_DATA_DIR: &str = "Library/Application Support/Superme";
 pub const MACOS_KEYRING: &str = "keyring.backends.macOS.Keyring";
 pub const LOG_FILE: &str = "logs/desktop-backend.log";
@@ -75,7 +75,7 @@ pub fn read_server_file(data_dir: &Path) -> Option<ServerInfo> {
     std::fs::read_to_string(server_file(data_dir)).ok().and_then(|text| parse_server_file(&text))
 }
 
-/// Where the backend comes from: this checkout (development) or the app bundle itself (P23).
+/// Where the backend comes from: this checkout (development) or the app bundle itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Layout {
     Repo { root: PathBuf },
@@ -167,7 +167,7 @@ pub fn spawn_backend(layout: &Layout, data_dir: &Path) -> Result<u32, String> {
     let launch = layout.launch(data_dir);
     let program = launch.program.clone();
     let mut command = Command::new(&launch.program);
-    // The user's own Superme keeps secrets in the macOS Keychain (user 2026-11-02);
+    // The user's own Superme keeps secrets in the macOS Keychain;
     // tests and development runs keep the runner's null or in-memory backend.
     command.args(&launch.args).current_dir(&launch.cwd).envs(launch.env).stdin(Stdio::null())
         .stdout(Stdio::from(log)).stderr(Stdio::from(errors)).process_group(0);

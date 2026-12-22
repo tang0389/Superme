@@ -10,12 +10,12 @@ import { useNav, usePlace } from '../nav'
 
 type Chip = 'all' | 'pinned' | 'unfiled' | 'disabled'
 type View = 'memories' | 'topics'
-/** P18: one line per detail; the condition follows in small text. */
+/** One line per detail; the condition follows in small text. */
 const detailText = (detail: Detail) => detail.kind === 'version' ? `${detail.subject} ${detail.version}` : detail.kind === 'number' ? `${detail.name} = ${detail.value}${detail.unit ? ` ${detail.unit}` : ''}` : detail.value
 type Form = { title: string; scope: string; approach: string; outcome: string; tags: string; verified: boolean }
 const NEW = 'new'
 const empty: Form = { title: '', scope: '', approach: '', outcome: '', tags: '', verified: false }
-// P11: "Disabled" is the P5 suppressed flag (Enabled off = Agents never get the entry). P20b: no more "Superseded".
+// "Disabled" is the suppressed flag (Enabled off = Agents never get the entry).
 const chips: Array<[Chip, string, MemoryFilter, string]> = [['all', 'All', {}, 'All memories'], ['pinned', 'Pinned', {}, 'Pinned memories'], ['unfiled', 'Unfiled', { unfiled: true }, 'Memories in no topic'], ['disabled', 'Disabled', { suppressed: true }, 'Disabled memories']]
 const toForm = (entry: MemoryEntry): Form => ({ title: entry.title, scope: entry.scope, approach: entry.approach, outcome: entry.outcome, tags: entry.tags.join(', '), verified: entry.verified })
 const toInput = (form: Form): MemoryInput => ({ title: form.title.trim(), approach: form.approach.trim(), outcome: form.outcome.trim(), scope: form.scope.trim(), tags: parseTags(form.tags), verified: form.verified })
@@ -42,7 +42,7 @@ export default function MemoryPage() {
   const client = useQueryClient()
   const [search, setSearch] = useState('')
   const [scope, setScope] = useState('')
-  // P20c §4: the open entry or topic and the view are places for Back / Forward; an entry keeps the chip it was listed under, so a
+  // The open entry or topic and the view are places for Back / Forward; an entry keeps the chip it was listed under, so a
   // disabled one comes back where it can be seen (filters themselves are not steps).
   const [place, go] = usePlace<{ view: View; entry?: string; topic?: string; chip?: Chip }>('memory', { view: 'memories' })
   const { view, entry: selectedId, topic: topicId } = place

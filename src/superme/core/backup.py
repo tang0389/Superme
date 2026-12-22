@@ -1,4 +1,4 @@
-"""Backups by module (P26): data modules as SQLite, resources as YAML without keyring values; restores that keep what they replace."""
+"""Backups by module: data modules as SQLite, resources as YAML without keyring values; restores that keep what they replace."""
 
 from __future__ import annotations
 
@@ -23,10 +23,10 @@ from .locking import InstanceLock
 from .paths import RuntimePaths
 from .store import SCHEMA_VERSION
 
-FORMAT, FORMAT_VERSION, READABLE = "superme-backup", 2, (1, 2)  # P26: format 2 holds one file per module; format 1 still restores
-DAILY, KEEP = re.compile(r"superme\.sqlite\.bak\.(\d{8})(\.partial)?"), 7  # P18b's whole-database copies, removed since P18d
-DAILY_ZIP = re.compile(r"superme-backup-(\d{8})\.zip(\.partial)?")  # P18d: one backup per local day, the newest KEEP kept
-# P26 (user 2026-12-07): backups and restores go by module. A data module is a SQLite file holding only its own rows (parents first);
+FORMAT, FORMAT_VERSION, READABLE = "superme-backup", 2, (1, 2)  # format 2 holds one file per module; format 1 still restores
+DAILY, KEEP = re.compile(r"superme\.sqlite\.bak\.(\d{8})(\.partial)?"), 7  # the whole-database copies, no longer made
+DAILY_ZIP = re.compile(r"superme-backup-(\d{8})\.zip(\.partial)?")  # one backup per local day, the newest KEEP kept
+# Backups and restores go by module. A data module is a SQLite file holding only its own rows (parents first);
 # a resource module is YAML recording how each resource was added, without any value kept in the keyring.
 DATA = {"memory": ("memory_entries", "memory_history", "memory_details", "memory_topics", "memory_topic_entries"),
         "library": ("library_folders",),
@@ -41,14 +41,14 @@ COUNTS = {"memory": "memory_entries", "library": "library_folders", "graph": "gr
 LABELS = {"memory": (("memories", "memory_entries"), ("memory topics", "memory_topics")), "library": (("library folders", "library_folders"),),
           "graph": (("graph nodes", "graph_nodes"),), "wiki": (("wiki pages", "wiki_pages"),)}
 TABLES = {"mcp": "mcp_servers", "api": "api_connections", "tools": "tools", "skills": "skills"}
-PENDING, SQLITE, UPLOAD_LIMIT = "restore-pending", b"SQLite format 3\x00", 256 << 20  # P18c
-UPLOAD = re.compile(r"[0-9a-f]{32}")  # P26: an uploaded backup, kept between checking it and restoring it
-CACHES = ("skill_downloads", "tool_caches", "old_logs", "cached_images")  # P18c: what Clear cache may remove (v0.30.1: images, user 2026-11-18)
+PENDING, SQLITE, UPLOAD_LIMIT = "restore-pending", b"SQLite format 3\x00", 256 << 20  
+UPLOAD = re.compile(r"[0-9a-f]{32}")  # an uploaded backup, kept between checking it and restoring it
+CACHES = ("skill_downloads", "tool_caches", "old_logs", "cached_images")  # what Clear cache may remove (images)
 DATABASE, SETTINGS, SKILLS, CHECKLIST = "state/superme.sqlite", "config/settings.yaml", "skills", "resources.html"  # the last: format 1 only
 
 
 def modules(value) -> tuple[str, ...]:
-    """P26: the chosen modules in their fixed order; None means all."""
+    """The chosen modules in their fixed order; None means all."""
     if value is None:
         return MODULES
     if not isinstance(value, (list, tuple)) or not value or any(item not in MODULES for item in value):
@@ -74,7 +74,7 @@ def _json(value):
 
 
 def _home(value, out: bool):
-    """P26 (user 2026-12-09): paths under this Mac's home folder travel as ~ (at the start of a value or after '=' or ':'), so a
+    """Paths under this Mac's home folder travel as ~ (at the start of a value or after '=' or ':'), so a
     restore under another user name finds them under its own."""
     if isinstance(value, list):
         return [_home(item, out) for item in value]
@@ -100,7 +100,7 @@ def _extras(items: dict, names: dict) -> dict:
 
 
 def _resources(connection: sqlite3.Connection, module: str, root: Path) -> list[dict]:
-    """P26: each resource of one module as the user added it (contract §2); never a keyring value. An MCP server's default working
+    """Each resource of one module as the user added it; never a keyring value. An MCP server's default working
     directory (this machine's root, filled in when none was typed) is left out, so another Mac uses its own."""
     names = dict(connection.execute("SELECT id, name FROM credentials"))
     connection.row_factory = sqlite3.Row
@@ -139,7 +139,7 @@ def _resources(connection: sqlite3.Connection, module: str, root: Path) -> list[
 
 
 def _skill_files(paths: RuntimePaths, skills: list[dict]) -> dict[str, bytes]:
-    """P26 (§0.2): the copy of each skill Superme keeps, as skills/<name>/<file>; links are not followed."""
+    """The copy of each skill Superme keeps, as skills/<name>/<file>; links are not followed."""
     files = {}
     for skill in skills:
         root = paths.data / SKILLS / skill.pop("id") / skill["name"]
@@ -178,7 +178,7 @@ def _reduced(full: sqlite3.Connection, tables: tuple[str, ...]) -> bytes:
 
 
 def daily(paths: RuntimePaths, today: date | None = None) -> None:
-    """P18b/P18d: today's backup ZIP in backups/daily; only the newest KEEP stay; P18b's whole-database copies are removed."""
+    """today's backup ZIP in backups/daily; only the newest KEEP stay; the whole-database copies are removed."""
     folder, day = paths.data / "backups" / "daily", (today or date.today()).strftime("%Y%m%d")
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     target = folder / f"superme-backup-{day}.zip"
@@ -203,7 +203,7 @@ def daily(paths: RuntimePaths, today: date | None = None) -> None:
 
 
 def create(paths: RuntimePaths, chosen=None) -> bytes:
-    """P26: ZIP bytes with manifest.json and one file per chosen module (all when none are given)."""
+    """ZIP bytes with manifest.json and one file per chosen module (all when none are given)."""
     paths.validate()
     chosen = modules(chosen)
     full = sqlite3.connect(":memory:")
@@ -233,7 +233,7 @@ def create(paths: RuntimePaths, chosen=None) -> bytes:
 
 
 def current(paths: RuntimePaths) -> list[dict]:
-    """P26: how many items each module holds now (the Back up dialog)."""
+    """How many items each module holds now (the Back up dialog)."""
     connection = sqlite3.connect(f"{paths.database.as_uri()}?mode=ro", uri=True)
     try:
         return [{"key": module, "count": connection.execute(f'SELECT COUNT(*) FROM "{COUNTS[module]}"').fetchone()[0]} for module in MODULES]
@@ -250,9 +250,9 @@ class RestoreError(Exception):
 def _allowed(name: str, version: int) -> bool:
     path = PurePosixPath(name)
     if path.is_absolute() or ".." in path.parts or not path.parts or any(part in ("", ".") for part in name.split("/")):
-        return False  # P26 review: an empty or "." segment (skills/b//abs) must not slip through PurePosixPath's collapsing; "\\" is
+        return False  # an empty or "." segment (skills/b//abs) must not slip through PurePosixPath's collapsing; "\\" is
         # an ordinary character in a macOS file name (a skill may hold one), and skill files are written only inside the scratch folder
-    if path.parts[0] == SKILLS and len(path.parts) > 1:  # format 1 ZIPs from P9 carry skills too; a restore ignores them there
+    if path.parts[0] == SKILLS and len(path.parts) > 1:  # format 1 ZIPs carry skills too; a restore ignores them there
         return True
     if version == 1:
         return name in (DATABASE, SETTINGS, CHECKLIST)  # older ZIPs carry settings
@@ -302,7 +302,7 @@ def _read(archive_path) -> tuple[dict, dict[str, bytes]]:
         if not isinstance(name, str) or not _allowed(name, version):
             raise RestoreError("The backup contains a path outside the data directory.")
         if version > 1 and name.endswith(".yaml"):
-            continue  # P26 (user 2026-12-09): edited by hand or by an AI before a restore; every entry still goes through the add path
+            continue  # edited by hand or by an AI before a restore; every entry still goes through the add path
         if item.get("size") != len(files[name]) or item.get("sha256") != hashlib.sha256(files[name]).hexdigest():
             raise RestoreError("A file in the backup is damaged (size or checksum mismatch).")
     for name, data in files.items():
@@ -312,7 +312,7 @@ def _read(archive_path) -> tuple[dict, dict[str, bytes]]:
 
 
 def _read_copy(data: bytes) -> dict[str, bytes]:
-    """P18b: a daily copy is a bare Superme database; nothing newer than this code."""
+    """A daily copy is a bare Superme database; nothing newer than this code."""
     connection = sqlite3.connect(":memory:")
     try:
         connection.deserialize(data)
@@ -328,12 +328,12 @@ def _read_copy(data: bytes) -> dict[str, bytes]:
 
 
 def _files(data: bytes) -> dict[str, bytes]:
-    """The files a backup restores: a bare daily copy (P18b) or a P9 / P26 ZIP, checked the same way."""
+    """The files a backup restores: a bare daily copy or a ZIP of either format, checked the same way."""
     return _read_copy(data) if data[:16] == SQLITE else _read(io.BytesIO(data))[1]
 
 
 def _sources(files: dict[str, bytes]) -> dict[str, bytes]:
-    """P26: module -> its file; a format 1 ZIP or a bare copy holds the four data modules in one database (tables it lacks are empty)."""
+    """Module -> its file; a format 1 ZIP or a bare copy holds the four data modules in one database (tables it lacks are empty)."""
     if DATABASE in files:
         return {module: files[DATABASE] for module in DATA}
     return {module: files[f"{module}.{'sqlite' if module in DATA else 'yaml'}"] for module in MODULES
@@ -352,7 +352,7 @@ def _count(data: bytes, table: str) -> int:
 
 
 def contents(path: Path) -> list[dict]:
-    """P26: the modules a backup holds and how many items each has (the Restore dialog)."""
+    """The modules a backup holds and how many items each has (the Restore dialog)."""
     try:
         sources = _sources(_files(path.read_bytes()))
     except OSError:
@@ -373,14 +373,14 @@ def contents(path: Path) -> list[dict]:
 
 
 def upload_target(paths: RuntimePaths) -> tuple[str, Path, int]:
-    """P26: a backup uploaded to be checked, kept until it is restored or the next start."""
+    """A backup uploaded to be checked, kept until it is restored or the next start."""
     token = uuid4().hex
     path = paths.data / f"restore-upload.{token}"
     return token, path, os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
 
 
 def located(paths: RuntimePaths, token) -> tuple[Path, bool]:
-    """P26: (file, uploaded) for a daily backup's name or an upload's token."""
+    """(file, uploaded) for a daily backup's name or an upload's token."""
     if isinstance(token, str) and (match := DAILY_ZIP.fullmatch(token)) and not match[2]:
         path, uploaded = paths.data / "backups" / "daily" / token, False
     elif isinstance(token, str) and UPLOAD.fullmatch(token):
@@ -409,7 +409,7 @@ def _plain(values, names: dict, needs: list, missing: list) -> dict:
 
 
 def _resource(state, module: str, item: dict, names: dict, files: dict, scratch: Path) -> dict:
-    """One resource through the same add path as the UI (P26 §4)."""
+    """One resource through the same add path as the UI."""
     needs, missing = [], []
     if module == "skills":
         if PurePosixPath(item["name"]).parts != (item["name"],) or item["name"] in (".", ".."):
@@ -459,7 +459,7 @@ def _resource(state, module: str, item: dict, names: dict, files: dict, scratch:
 
 
 def restore_resources(state, paths: RuntimePaths, path: Path, chosen) -> list[dict]:
-    """P26: fill gaps from the backup's resource modules in the running Superme: same names are skipped, every item reported."""
+    """Fill gaps from the backup's resource modules in the running Superme: same names are skipped, every item reported."""
     try:
         files = _files(path.read_bytes())
     except (OSError, RestoreError):
@@ -493,7 +493,7 @@ def restore_resources(state, paths: RuntimePaths, path: Path, chosen) -> list[di
                     result = {"result": "exists" if exc.status_code == 409 else "refused", "reason": exc.message}
                 except (TypeError, AttributeError, ValueError, KeyError):  # an entry edited into another shape
                     result = {"result": "refused", "reason": "Unreadable entry."}
-                except OSError:  # P26 review: a file or folder this user cannot enter is that item's refusal, not the whole restore's
+                except OSError:  # a file or folder this user cannot enter is that item's refusal, not the whole restore's
                     result = {"result": "refused", "reason": "A file or folder it names cannot be read."}
                 if result["result"] == "added":
                     taken.add(item["name"])
@@ -504,7 +504,7 @@ def restore_resources(state, paths: RuntimePaths, path: Path, chosen) -> list[di
 
 
 def copies(paths: RuntimePaths) -> list[dict]:
-    """P18c/P18d: the daily backups, newest first."""
+    """The daily backups, newest first."""
     folder = paths.data / "backups" / "daily"
     found = sorted(((match[1], path) for path in (folder.iterdir() if folder.is_dir() else ())
                     if (match := DAILY_ZIP.fullmatch(path.name)) and not match[2]), reverse=True)
@@ -512,15 +512,15 @@ def copies(paths: RuntimePaths) -> list[dict]:
 
 
 def upload_path(paths: RuntimePaths) -> tuple[Path, int]:
-    """P18c: a new private file for an upload; concurrent requests never share one."""
+    """A new private file for an upload; concurrent requests never share one."""
     path = paths.data / f"{PENDING}.{uuid4().hex}.partial"
     return path, os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
 
 
 def stage(paths: RuntimePaths, *, copy: str | None = None, upload: Path | None = None, chosen=None) -> None:
-    """P18c: a daily copy or an uploaded file, checked like --restore, kept as restore-pending for the next start.
+    """A daily copy or an uploaded file, checked like --restore, kept as restore-pending for the next start.
     Read from the file, never copied whole in memory, so a large backup does not hold the interpreter for long.
-    P26: the chosen data modules go beside it in restore-pending.modules; without it every data module is restored."""
+    the chosen data modules go beside it in restore-pending.modules; without it every data module is restored."""
     source = upload
     if copy is not None:
         match, source = DAILY_ZIP.fullmatch(copy), paths.data / "backups" / "daily" / copy
@@ -554,8 +554,8 @@ def stage(paths: RuntimePaths, *, copy: str | None = None, upload: Path | None =
 
 
 def apply_pending(data_dir: Path) -> str | None:
-    """P18c: run by `python -m superme` before the backend starts; a refused restore keeps the data and drops the file.
-    P26: uploads checked in Settings but never restored are removed here."""
+    """Run by `python -m superme` before the backend starts; a refused restore keeps the data and drops the file.
+    uploads checked in Settings but never restored are removed here."""
     for left in data_dir.glob("restore-upload.*"):
         left.unlink(missing_ok=True)
     pending, choice = data_dir / PENDING, data_dir / f"{PENDING}.modules"
@@ -606,12 +606,12 @@ def _size(path: Path) -> int:
 
 
 def storage(paths: RuntimePaths) -> list[dict]:
-    """P18c: the size of each clearable category, in bytes."""
+    """The size of each clearable category, in bytes."""
     return [{"key": key, "size": sum(_size(path) for path in _cache_paths(paths, key))} for key in CACHES]
 
 
 def clear(paths: RuntimePaths, keys: list[str]) -> list[dict]:
-    """P18c: remove only the chosen categories; a file that cannot be removed is skipped."""
+    """Remove only the chosen categories; a file that cannot be removed is skipped."""
     if not keys or any(key not in CACHES for key in keys):
         raise HubError("validation_error", "Invalid resource fields.", 422)
     for key in dict.fromkeys(keys):
@@ -631,8 +631,8 @@ def _counts(sources: dict[str, bytes], chosen) -> list[str]:
 
 
 def _transplant(paths: RuntimePaths, sources: dict[str, bytes]) -> None:
-    """P26: bring each module file to this schema on a private copy, then replace only those modules' tables in one transaction
-    (P18d did all of memory and Library at once). Memory restored: its full-text index is rebuilt and every entry indexed again."""
+    """Bring each module file to this schema on a private copy, then replace only those modules' tables in one transaction
+    Memory restored: its full-text index is rebuilt and every entry indexed again."""
     from .store import SQLiteStore
 
     def migrate(target: RuntimePaths) -> None:
@@ -684,8 +684,8 @@ def _transplant(paths: RuntimePaths, sources: dict[str, bytes]) -> None:
 
 
 def restore(data_dir: Path, archive_path: Path, chosen=None) -> str:
-    """P18d: replace data with the backup while no backend runs; the whole current database is kept in backups/pre-restore-* first.
-    P26: only the chosen data modules (all the backup holds when none are given); resources, clients, settings and skill files stay."""
+    """Replace data with the backup while no backend runs; the whole current database is kept in backups/pre-restore-* first.
+    only the chosen data modules (all the backup holds when none are given); resources, clients, settings and skill files stay."""
     paths = RuntimePaths.from_data_dir(data_dir)
     try:
         paths.prepare()  # a fresh data directory is a valid restore target
@@ -725,7 +725,7 @@ def restore(data_dir: Path, archive_path: Path, chosen=None) -> str:
                     _copy(paths.database, copy)
                 finally:
                     copy.close()
-            if "memory" in sources and qdrant.exists():  # P11: the vectors are not in backups; restored entries are indexed again
+            if "memory" in sources and qdrant.exists():  # the vectors are not in backups; restored entries are indexed again
                 vectors.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
                 os.rename(qdrant, vectors)
             _transplant(paths, sources)

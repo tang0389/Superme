@@ -1,4 +1,4 @@
-"""P22: OAuth sign-in for remote MCP servers (MCP authorization 2026-07-28, through the SDK's OAuthClientProvider).
+"""OAuth sign-in for remote MCP servers (MCP authorization 2026-07-28, through the SDK's OAuthClientProvider).
 
 Sign-in runs one in-process flow per server: the SDK discovers the authorization server and registers a client (or
 uses the client ID the user gave), Superme hands the authorization URL to the UI, and GET /oauth/callback hands the

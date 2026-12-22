@@ -13,7 +13,7 @@ from .registry import _now
 from .store import clients
 
 MAX_NAME, MAX_VERSION = 64, 32
-ACTIVITY = 50  # P13: the newest calls shown per client
+ACTIVITY = 50  # the newest calls shown per client
 UNKNOWN = "unknown"
 ENABLED, DISABLED, PENDING = "enabled", "disabled", "pending"
 IDLE_SECONDS = 1800  # the SDK closes an MCP session idle this long (app.py session_idle_timeout)
@@ -35,7 +35,7 @@ def client_version(value) -> str | None:
 
 
 class Presence:
-    """In memory only (P9, user 2026-11-02): a client is online while one of its MCP sessions made a request within
+    """In memory only: a client is online while one of its MCP sessions made a request within
     IDLE_SECONDS and was not ended by the client (DELETE, e.g. the bridge when its app quits). A restart forgets it all."""
 
     def __init__(self):
@@ -68,7 +68,7 @@ class ClientRegistry:
         self.runtime = runtime
         self.presence = Presence()
         self.enable_new = enable_new
-        # P13 (user 2026-11-06): the state last read or set per client, so a transient store error does not take the tools
+        # The state last read or set per client, so a transient store error does not take the tools
         # away from an enabled client for its whole session (clients list tools once); never-seen clients stay refused.
         self._known: dict[str, str] = {}
 
@@ -94,7 +94,7 @@ class ClientRegistry:
 
     def touch(self, name: str, version: str | None, *, call: bool = False) -> str:
         """Register or update a client when it lists or calls tools; return its state. A client seen for the first time
-        waits (pending) until the user allows it (user 2026-12-22)."""
+        waits (pending) until the user allows it."""
         now = _now()
         with self.store.transaction(write=True) as connection:
             row = connection.execute(select(clients).where(clients.c.name == name)).mappings().first()
@@ -117,7 +117,7 @@ class ClientRegistry:
         return ENABLED if enabled else PENDING if pending else DISABLED
 
     def state(self, name: str) -> str:
-        """P14: the client's state without registering it (P9 registers only on a list or call); a client never seen gets
+        """The client's state without registering it (only a list or call registers it); a client never seen gets
         the state a first list would give it."""
         with self.store.transaction() as connection:
             row = connection.execute(select(clients.c.enabled, clients.c.pending).where(clients.c.name == name)).first()
@@ -141,7 +141,7 @@ class ClientRegistry:
         return result
 
     def activity(self, name: str) -> list[dict]:
-        """P13: this client's newest tool calls from the rotating hub log (newest first): time, tool, status, duration."""
+        """This client's newest tool calls from the rotating hub log (newest first): time, tool, status, duration."""
         with self.store.transaction() as connection:
             since = self._get(connection, name)["first_seen"]  # a forgotten client starts over when it returns
         items: list[dict] = []

@@ -27,7 +27,7 @@ function expectNoSamplePersistence() {
   expect(storageSnapshot(sessionStorage)).toEqual(sessionBefore)
 }
 
-describe('P1a frozen user behavior contract', () => {
+describe('user behavior contract', () => {
   it('opens the resource library by default and exposes five keyboard-operable pages', async () => {
     const user = userEvent.setup()
     render(<App />)
@@ -36,7 +36,7 @@ describe('P1a frozen user behavior contract', () => {
     expect(within(screen.getByRole('region', { name: 'MCP' })).queryAllByRole('switch')).toHaveLength(0)
     for (const category of ['Tools']) {
       const group = screen.getByRole('region', { name: category })
-      const switches = await within(group).findAllByRole('switch')  // P10: real Tools load from the backend
+      const switches = await within(group).findAllByRole('switch')  // real Tools load from the backend
       expect(switches.length).toBeGreaterThanOrEqual(2)
       for (const control of switches) expect(control).toHaveAccessibleName(/^Enable\s+\S/)
     }
@@ -50,7 +50,7 @@ describe('P1a frozen user behavior contract', () => {
     for (const button of screen.getAllByRole('button')) expect(button).not.toHaveAccessibleName('')
   })
 
-  // P10: Tools became real, so the in-memory sample switches and their reset are gone; nothing sample remains.
+  // Tools became real, so the in-memory sample switches and their reset are gone; nothing sample remains.
   it('shows no sample data, sample badge or sample reset', async () => {
     const user = userEvent.setup()
     render(<App />)

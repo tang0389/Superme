@@ -2,9 +2,9 @@ import { isObject } from './api'
 import { MCPError } from './mcp'
 import { authHeaders, tokenRequired } from './token'
 
-// P6 contract §5: the Library is read-only; only folder registrations change, under expected_version CAS.
+// The Library is read-only; only folder registrations change, under expected_version CAS.
 export interface Folder { id: string; name: string; path: string; description: string; excluded: string[]; included: string[]; version: number; created_at: string; updated_at: string }
-// P17 §4: `hidden` marks what Agents cannot see; the Web UI still lists and reads it.
+// `hidden` marks what Agents cannot see; the Web UI still lists and reads it.
 export interface Entry { name: string; type: 'dir' | 'file'; kind?: string; size?: number; modified?: string; hidden?: boolean }
 export interface Listing { folder: string; path: string; hidden?: boolean; entries: Entry[]; truncated: boolean; guide?: { name: string; text: string } | null }
 export interface ReadResult { folder: string; path: string; kind: string; hidden?: boolean; text?: string; total_lines?: number; start_line?: number; end_line?: number; next_start_line?: number | null; size?: number; modified?: string; mime_type?: string }

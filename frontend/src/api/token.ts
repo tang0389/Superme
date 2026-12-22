@@ -1,4 +1,4 @@
-// P8b contract §4: the macOS window (or the user, once) opens the UI at /#token=<value>; the page keeps the value in
+// The macOS window (or the user, once) opens the UI at /#token=<value>; the page keeps the value in
 // localStorage and sends it as a Bearer header with every /backend/api/v1 request. /health needs no token.
 const key = 'superme.token'
 export const tokenRequired = 'Access token required: open this page from the Superme window menu (Open in Browser), or append #token=<contents of <data dir>/config/token> to the address.'

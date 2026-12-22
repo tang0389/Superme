@@ -1,4 +1,4 @@
-// P20c §4 (user 2026-11-16): Back and Forward over the places the user went to: a page, and inside it what the page keeps under its
+// Back and Forward over the places the user went to: a page, and inside it what the page keeps under its
 // key (Library: folder, directory, file, Files / Graph, the selected node; Memory: entry, topic, view). At most 50 steps; a reload starts
 // again. Filters, searches, edits, deletes and dialogs are not places, and nothing moves while a dialog is open.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
@@ -35,7 +35,7 @@ export function NavProvider({ children }: { children: ReactNode }) {
     return step(previous, { path: current.path, states: { ...current.states, [key]: next(current.states[key]) } }, replace)
   }), [])
   // Cmd+[ and Cmd+] here and in a browser; the window's View menu sends the same as events. Not while a dialog is open over the page,
-  // except a node's details (v0.30.1, user 2026-11-18): there they step through the nodes visited.
+  // except a node's details (there they step through the nodes visited.
   useEffect(() => {
     const free = () => [...document.querySelectorAll('[role="dialog"]')].every(dialog => dialog.classList.contains('nav-through'))
     const key = (event: KeyboardEvent) => { if ((event.metaKey || event.ctrlKey) && !event.altKey && (event.key === '[' || event.key === ']')) { event.preventDefault(); if (free()) move(event.key === '[' ? -1 : 1) } }

@@ -30,7 +30,7 @@ export interface APIConnection {
 }
 export type NewConnection = { name: string; description: string; base_url: string; auth: Auth; headers: Record<string, string>; endpoints: EndpointInput[] }
 export type EditConnection = { expected_version: number; name?: string; description?: string; base_url?: string; auth?: Auth; headers?: Record<string, string>; endpoints?: EndpointInput[] }
-/** Same shape as MCPError so displayError and the P2a dialogs treat both alike. */
+/** Same shape as MCPError so displayError and the MCP dialogs treat both alike. */
 export class APIError extends MCPError {}
 
 export const methods: Method[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']
@@ -121,7 +121,7 @@ export const connectionsAPI = {
   get: (id: string) => request(`/api/connections/${encode(id)}`, connection.one),
   add: (body: NewConnection) => request('/api/connections', connection.one, 'POST', body),
   edit: (id: string, body: EditConnection) => request(`/api/connections/${encode(id)}`, connection.one, 'PATCH', body),
-  // P9: a passed test also carries test_result (status, duration and the first 4 KiB of the answer).
+  // A passed test also carries test_result (status, duration and the first 4 KiB of the answer).
   test: (id: string, version: number, endpoint: string): Promise<APIConnection & { test_result?: TestResult }> => request(`/api/connections/${encode(id)}/test`, connection.one, 'POST', { expected_version: version, endpoint }, true),
   enabled: (id: string, version: number, enabled: boolean) => request(`/api/connections/${encode(id)}/enabled`, connection.one, 'PUT', { expected_version: version, enabled }),
   remove: (id: string, version: number) => request(`/api/connections/${encode(id)}?expected_version=${version}`, () => undefined, 'DELETE'),

@@ -27,7 +27,7 @@ function CredentialSection() {
   </section>
 }
 
-// P18d: a day's local date, its age, and the restore dialog: daily backups as an Activity-like table, a file as its own row.
+// A day's local date, its age, and the restore dialog: daily backups as an Activity-like table, a file as its own row.
 const day = (value: string) => { const [y, m, d] = value.split('-').map(Number); return new Date(y, m - 1, d) }
 const longDate = (value: string) => day(value).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
 function age(value: string) {
@@ -37,7 +37,7 @@ function age(value: string) {
 }
 type Source = ({ copy: string } | { file: File }) & { label: string }
 
-// P26: one row per module, checked by default, with All on top; only Restore says what each row will do.
+// One row per module, checked by default, with All on top; only Restore says what each row will do.
 const moduleText: Record<ModuleKey, string> = { memory: 'Memory', library: 'Library folders', graph: 'Graph', wiki: 'Wiki', mcp: 'MCP servers', api: 'API connections', tools: 'Tools', skills: 'Skills' }
 function ModuleChoices({ counts, chosen, onChange, hint, column }: { counts: ModuleCount[]; chosen: ModuleKey[]; onChange: (next: ModuleKey[]) => void; hint?: (key: ModuleKey) => string; column?: string }) {
   const all = counts.every(({ key }) => chosen.includes(key))
@@ -148,7 +148,7 @@ function RestoreDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
   </Modal>
 }
 
-// P18c: like a browser's clear-data dialog; only the checked categories are removed.
+// Like a browser's clear-data dialog; only the checked categories are removed.
 const cacheText: Record<CacheKey, [string, string]> = {
   skill_downloads: ['Skill downloads', 'Re-import from GitHub to update those skills.'],
   tool_caches: ['Tool caches', 'Rebuilt on the next run.'],
@@ -171,7 +171,7 @@ function ClearDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (ope
   </Modal>
 }
 
-// P18d (user 2026-11-14): one grouped card like macOS System Settings; each row is a name, one short line and its button.
+// One grouped card like macOS System Settings; each row is a name, one short line and its button.
 function DataSection() {
   const [backingUp, setBackingUp] = useState(false)
   const [restoring, setRestoring] = useState(false)

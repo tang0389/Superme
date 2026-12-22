@@ -60,7 +60,7 @@ def environment(scope: str, cwd: Path) -> dict[str, str]:
     if not re.fullmatch(r"[a-z0-9_-]+", scope):
         raise ValueError("invalid scope")
     cwd = checkout(cwd)
-    spec = importlib.util.spec_from_file_location("superme_environment", ROOT / "p0/manage.py")
+    spec = importlib.util.spec_from_file_location("superme_environment", ROOT / "scripts/environment.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     env = module.environment("backend-" + scope)
@@ -151,19 +151,19 @@ def managed_run(command: list[str], cwd: Path, env: dict[str, str]) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--scope", default="supervisor")
+    parser.add_argument("--scope", default="dev")
     parser.add_argument("--cwd", type=Path, default=ROOT)
     parser.add_argument("action", choices=["env", "lock", "sync", "run", "test"])
     parser.add_argument("arguments", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     cwd = checkout(args.cwd)
     env = environment(args.scope, cwd)
-    python = ROOT / ".local/p0/venv/bin/python"
+    python = ROOT / ".local/venv/bin/python"
     # Validate the symlink target but execute the venv path: resolving the path
     # for execution would select the base interpreter and lose its site-packages.
     inside(python)
-    if not python.is_file():
-        parser.error("the supervisor-managed Python environment is missing")
+    if not python.is_file() and args.action in {"run", "test"}:
+        parser.error("the Python environment is missing; run: python3 scripts/backend.py sync")
     if args.action == "env":
         text = {key: env[key] for key in (
             "SUPERME_WORKSPACE_ROOT", "SUPERME_DATA_DIR", "PYTHONPATH",
@@ -174,16 +174,17 @@ def main() -> int:
         return 0
     if args.action in {"lock", "sync"}:
         if cwd != ROOT:
-            parser.error("only the supervisor root may manage dependencies")
+            parser.error("only the main checkout may manage dependencies")
         inside(ROOT / "pyproject.toml")
         inside(ROOT / "uv.lock")
         uv = shutil.which("uv")
         if not uv:
             parser.error("uv is required")
-        command = [uv, "--no-config", args.action, "--project", str(ROOT), "--python", str(python)]
+        command = [uv, "--no-config", args.action, "--project", str(ROOT), "--python", "3.12", "--managed-python"]
         if args.action == "sync":
-            # Preserve P0's additional packages in the already shared environment.
-            command.extend(["--locked", "--inexact"])
+            command.append("--locked")
+        for name in ("UV_OFFLINE", "UV_PYTHON_DOWNLOADS"):  # the only actions that may download
+            del env[name]
     elif args.action == "test":
         temp = directory(ROOT / ".local/backend/pytest" / args.scope)
         cache = directory(ROOT / ".cache/pytest" / ("backend-" + args.scope))

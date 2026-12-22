@@ -52,7 +52,7 @@ class ResourceChanges(TypedDict, total=False):
 
 
 class DisplayOrder(BaseModel):
-    """v0.30.2: the order the Resources page shows one list in (resource ids of a type, or a connection's endpoint names)."""
+    """The order the Resources page shows one list in (resource ids of a type, or a connection's endpoint names)."""
     model_config = ConfigDict(extra="forbid", strict=True)
 
     name: Annotated[str, StringConstraints(pattern=r"^(mcp|api|skill|tool|endpoints:[0-9a-f-]{36})$")]
@@ -100,7 +100,7 @@ class MCPEnabled(MCPVersion):
     enabled: bool
 
 
-class ToolCreate(MCPCreate):  # P10: config = {file, function, interpreter?, cwd?, env?}
+class ToolCreate(MCPCreate):  # config = {file, function, interpreter?, cwd?, env?}
     pass
 
 
@@ -159,7 +159,7 @@ class SkillCreate(BaseModel):
 
 MemoryText = Annotated[str, Field(min_length=1, max_length=4000)]
 MemoryTags = Annotated[list[Annotated[str, Field(min_length=1, max_length=32)]], Field(max_length=10)]
-MemoryDetails = Annotated[list[dict[str, Any]], Field(max_length=20)]  # P18: validated by kind in core/memory.py
+MemoryDetails = Annotated[list[dict[str, Any]], Field(max_length=20)]  # validated by kind in core/memory.py
 EntryIds = Annotated[list[Annotated[str, Field(max_length=36)]], Field(max_length=50)]
 
 

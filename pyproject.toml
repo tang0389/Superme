@@ -31,4 +31,4 @@ package = false
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-testpaths = ["tests/p1b", "tests/p2a", "tests/p3", "tests/p4", "tests/p5", "tests/p7"]
+testpaths = ["tests"]

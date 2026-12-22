@@ -15,7 +15,7 @@ beforeEach(() => {
 
 afterEach(() => expectOnlyReadOnlyHealthRequests(fetchMock))
 
-describe('P1a real health boundary represented by deterministic fetch fixtures', () => {
+describe('real health boundary represented by deterministic fetch fixtures', () => {
   it('shows connected only for a valid health result and reveals its instance only in requested diagnostics', async () => {
     const user = userEvent.setup()
     render(<App />)
@@ -60,7 +60,7 @@ describe('P1a real health boundary represented by deterministic fetch fixtures',
     fetchMock.mockResolvedValue({
       ok: true,
       status: 200,
-      json: async () => { throw new SyntaxError('P1a invalid JSON fixture') },
+      json: async () => { throw new SyntaxError('invalid JSON fixture') },
     } as unknown as Response)
     render(<App />)
     expect(await screen.findByText('Backend unavailable', { exact: true })).toBeVisible()
@@ -71,10 +71,10 @@ describe('P1a real health boundary represented by deterministic fetch fixtures',
 
   it('keeps resource and Library example operations available when the network fails', async () => {
     const user = userEvent.setup()
-    fetchMock.mockRejectedValue(new TypeError('P1a offline fixture'))
+    fetchMock.mockRejectedValue(new TypeError('offline fixture'))
     render(<App />)
     expect(await screen.findByText('Backend unavailable', { exact: true })).toBeVisible()
-    await user.click(screen.getByRole('button', { name: 'Tools', pressed: false }))  // P10: no sample switch; filtering stays local
+    await user.click(screen.getByRole('button', { name: 'Tools', pressed: false }))  // no sample switch; filtering stays local
     expect(screen.getByRole('button', { name: 'Tools', pressed: true })).toBeVisible()
     await navigate(user, 'Library')
     await user.click(screen.getByRole('button', { name: 'Add folder' }))
@@ -83,7 +83,7 @@ describe('P1a real health boundary represented by deterministic fetch fixtures',
 
   it('retries an unavailable backend on request and replaces the status with the actual successful result', async () => {
     const user = userEvent.setup()
-    fetchMock.mockRejectedValue(new TypeError('P1a retry fixture'))
+    fetchMock.mockRejectedValue(new TypeError('retry fixture'))
     render(<App />)
     expect(await screen.findByText('Backend unavailable', { exact: true })).toBeVisible()
     const callsBefore = fetchMock.mock.calls.length
@@ -106,7 +106,7 @@ describe('P1a real health boundary represented by deterministic fetch fixtures',
       else signal?.addEventListener('abort', abort, { once: true })
     }))
     render(<App />)
-    const control = screen.getByRole('button', { name: 'Tools', pressed: false })  // P10: no in-memory sample switch remains
+    const control = screen.getByRole('button', { name: 'Tools', pressed: false })  // no in-memory sample switch remains
     // RTL's async user-event wrapper waits on a zero-delay timer that detects
     // Jest but not Vitest. Keep this clock-specific fixture free of that wait.
     fireEvent.click(control)

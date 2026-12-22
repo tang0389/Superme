@@ -26,7 +26,7 @@ const extension = (path: string) => path.slice(path.lastIndexOf('.') + 1).toLowe
 const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1)
 const parent = (path: string) => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : ''
 const isMarkdown = (path: string) => ['md', 'markdown'].includes(extension(path))
-// Kind by extension (contract §2); anything else is settled by the read endpoint (text or binary).
+// Kind by extension; anything else is settled by the read endpoint (text or binary).
 const guessKind = (path: string) => extension(path) === 'pdf' ? 'pdf' : ['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(extension(path)) ? 'image' : ['html', 'htm'].includes(extension(path)) ? 'html' : 'text'
 function resolve(from: string, href: string) {
   const parts = href.startsWith('/') ? [] : from.split('/').slice(0, -1)
@@ -71,7 +71,7 @@ export function BlobImage({ folderId, path, alt }: { folderId: string; path: str
   const blob = useBlob(folderId, path)
   return blob.url ? <img className="library-image" src={blob.url} alt={alt} /> : blob.error ? <span className="field-error">{alt || baseName(path)}: {blob.error}</span> : <LoaderCircle size={14} className="spin" />
 }
-// P17 §5: the eye shows only whether Agents can see this path; pressed means hidden.
+// The eye shows only whether Agents can see this path; pressed means hidden.
 function EyeToggle({ hidden, busy, onToggle }: { hidden: boolean; busy: boolean; onToggle: () => void }) {
   return <button type="button" className="icon-button" aria-label="Hidden from Agents" aria-pressed={hidden} title={hidden ? 'Hidden from Agents' : 'Visible to Agents'} disabled={busy} onClick={onToggle}>{hidden ? <EyeOff size={16} /> : <Eye size={16} />}</button>
 }
@@ -89,7 +89,7 @@ function MarkdownView({ text, folder, path, onOpen, onWiki, root }: { text: stri
       const follow = (action: () => void) => (event: MouseEvent) => { event.preventDefault(); action() }
       if (href.startsWith('anchor:')) return <span className="md-anchor" data-anchor={decode(href.slice(7))} />
       if (href.startsWith('wiki:')) return <a href="#" className="wiki-link" onClick={follow(() => onWiki(decode(href.slice(5))))}>{children}</a>
-      if (href.startsWith('library:')) return <span>{children}</span>  // P24: Library links belong to the built-in wiki
+      if (href.startsWith('library:')) return <span>{children}</span>  // Library links belong to the built-in wiki
       if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>
       const [target, anchor] = href.split('#') as [string, string | undefined]
       return <a href={href} onClick={follow(() => target ? onOpen(resolve(path, decode(target)), anchor && decode(anchor)) : scrollTo(root(), decode(anchor ?? '')))}>{children}</a>
@@ -192,8 +192,8 @@ function BlobFrame({ folderId, path, page }: { folderId: string; path: string; p
 export default function LibraryPage() {
   const client = useQueryClient()
   const inWindow = useInWindow()
-  // P20c §4: the folder, directory, open file, Files / Graph and the graph's selected node are places for Back / Forward.
-  // P24: the Wiki view and its page (with an anchor) are places too.
+  // The folder, directory, open file, Files / Graph and the graph's selected node are places for Back / Forward.
+  // the Wiki view and its page (with an anchor) are places too.
   const [place, go] = usePlace<{ view: 'files' | 'graph' | 'wiki'; folder?: string; dir: string; opened?: Opened; node?: string; page?: string; anchor?: string }>('library', { view: 'files', dir: '' })
   const { view, folder: folderId, dir, opened, node: graphNode, page: wikiPage, anchor: wikiAnchor } = place
   const { moves } = useNav()
@@ -297,7 +297,7 @@ export default function LibraryPage() {
         {notice && <p role="status" className="mcp-notice">{notice}</p>}
         {folder && opened ? <FileView key={`${folder.id}:${opened.path}:${opened.anchor ?? ''}:${opened.page ?? ''}`} folder={folder} opened={opened} onOpen={(path, anchor) => open(folder, path, guessKind(path), anchor)} onWiki={name => { void wiki(name) }} actions={readHidden => { const hidden = fileHidden ?? readHidden; return <><PathActions folder={folder} path={opened.path} inWindow={inWindow} onCopied={setNotice} /><ShowInGraph folder={folder.id} path={opened.path} onOpen={jump} onPick={(node, locate) => go(previous => ({ ...previous, node, ...(locate ? { view: 'graph' as const } : {}) }), !locate)} />{hidden !== undefined && <EyeToggle hidden={hidden} busy={visibility.isPending} onToggle={() => toggle(opened.path, !hidden)} />}<button type="button" className="icon-button" aria-label={focused ? 'Exit focus mode' : 'Focus mode'} aria-pressed={focused} title={focused ? 'Exit focus mode (Esc)' : 'Focus mode'} onClick={() => setFocused(value => !value)}>{focused ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button></> }} />
           : folder ? <><div className="reader-kicker"><span className="type-label">Folder</span>{dir && <span className="truncate" title={`${folder.name}${parent(dir) && ` / ${parent(dir)}`}`}>{folder.name}{parent(dir) && ` / ${parent(dir)}`}</span>}<span className="reader-actions"><PathActions folder={folder} path={dir} inWindow={inWindow} onCopied={setNotice} />{dir && dirHidden !== undefined && <EyeToggle hidden={dirHidden} busy={visibility.isPending} onToggle={() => toggle(dir, !dirHidden)} />}</span></div>
-            {/* v0.21.1 (user 2026-11-09): a folder shows only its name, located like an open file; nothing inside is rendered, not even README.md. */}
+            {/* A folder shows only its name, located like an open file; nothing inside is rendered, not even README.md. */}
             <h2>{dir ? baseName(dir) : folder.name}</h2></>
           : <EmptyState title="Select a folder" detail={note} icon={BookOpen} />}
       </article>
@@ -322,7 +322,7 @@ export default function LibraryPage() {
         <div className="dialog-actions"><button type="button" className="button danger library-remove" onClick={() => { removal.reset(); setTarget(settings.folder); setDialog('delete') }}><Trash2 size={15} />Remove folder</button><button type="button" className="button" onClick={() => setDialog(undefined)}>Cancel</button><button type="submit" className="button primary" disabled={edit.isPending}>{edit.isPending && <LoaderCircle size={15} className="spin" />}Save</button></div>
       </form>}
     </Modal>
-    {/* v0.21.1: the confirmation opens from Folder settings, so cancelling returns there with the unsaved edits intact. */}
+    {/* The confirmation opens from Folder settings, so cancelling returns there with the unsaved edits intact. */}
     <Modal open={dialog === 'delete'} onOpenChange={value => { if (!value) setDialog('settings') }} title="Remove this folder?" description={`"${target?.name ?? ''}" will be removed from the Library. The folder and its files are not touched.`}>{removal.isError && <p role="alert" className="field-error">{displayError(removal.error)}</p>}<div className="dialog-actions"><button type="button" className="button" onClick={() => setDialog('settings')}>Cancel</button><button type="button" className="button danger" disabled={removal.isPending || !target} onClick={() => { if (target) removal.mutate(target) }}>{removal.isPending ? <LoaderCircle size={15} className="spin" /> : <Trash2 size={15} />}Remove folder</button></div></Modal>
   </section>
 }

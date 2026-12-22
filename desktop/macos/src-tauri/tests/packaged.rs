@@ -1,4 +1,4 @@
-//! P23 contract §4: the pure `superme_desktop::backend::Layout` (packaged data directory and backend Launch; Repo keeps today's command),
+//! The pure `superme_desktop::backend::Layout` (packaged data directory and backend Launch; Repo keeps today's command),
 //! without Tauri, a bundle or a backend. Paths are literals: nothing is created or started.
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

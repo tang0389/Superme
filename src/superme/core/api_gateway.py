@@ -351,7 +351,7 @@ class APIGateway:
         else:
             error = None if 200 <= status < 300 else HubError("upstream_status", f"Upstream returned HTTP {status}.", 502)
         if error is None:
-            # P9 (user 2026-11-03): the UI shows what the endpoint answered, next to its Test button.
+            # The UI shows what the endpoint answered, next to its Test button.
             elapsed = round((time.monotonic() - started) * 1000)
             preview = await asyncio.to_thread(lambda: body if isinstance(body, str) else json.dumps(body, ensure_ascii=False))
             try:

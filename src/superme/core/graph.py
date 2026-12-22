@@ -1,9 +1,9 @@
-"""P19: the Library knowledge graph. Concepts are nodes (direction, problem, technique, finding); papers attach to nodes with a
+"""The Library knowledge graph. Concepts are nodes (direction, problem, technique, finding); papers attach to nodes with a
 role; relations are checked by the node types at both ends; a quote given as evidence must be found in the cited Library text.
-AI writes take effect at once and every write leaves a log row in the same transaction (user 2026-11-12/13).
+AI writes take effect at once and every write leaves a log row in the same transaction.
 
 External rules (read 2026-11-13): arXiv identifiers (info.arxiv.org/help/arxiv_identifier.html, /help/doi.html), DOI suffixes are
-case-insensitive (Crossref), Zotero duplicate detection (zotero.org/support/duplicate_detection), near names by P12's Graphiti rule."""
+case-insensitive (Crossref), Zotero duplicate detection (zotero.org/support/duplicate_detection), near names by the Graphiti rule."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from sqlalchemy import delete, insert, select, update
 
 from . import memory_rules
 from .errors import HubError
-from .library import Finder, fingerprint, hidden_from_agents, resolve  # noqa: F401 (fingerprint: P24 moved it to library)
+from .library import Finder, fingerprint, hidden_from_agents, resolve  # noqa: F401 (fingerprint lives in library)
 from .store import graph_attachments as A, graph_identifiers as I, graph_log as L, graph_nodes as N, graph_papers as P
 from .store import graph_record_links as K, graph_records as C, graph_relations as R, graph_results as S
 
@@ -33,7 +33,7 @@ RELATIONS = {"belongs_to": (TYPES, ("direction",)), "solves": (("technique",), (
              "reveals": (("finding",), ("problem",))}
 ROLES, FINDING_ROLES = ("proposes", "improves", "surveys", "evaluates", "applies"), ("supports", "refutes")
 LIMIT, SEARCH_LIMIT, LOG_PAGE, MAP_LIMIT = 50, 20, 50, 100
-# P21 (user 2026-11-17): training data and evaluations are records attached to nodes, like papers.
+# Training data and evaluations are records attached to nodes, like papers.
 RECORD_KINDS = {"training_data": ("dataset", "feedback_loop"), "evaluation": ("benchmark", "suite", "metric", "protocol")}
 RECORD_ROLES = {("training_data", "technique"): ("pretraining", "continued_pretraining", "sft", "preference", "rl", "validation", "builds"),
                 ("evaluation", "technique"): ("evaluated_on",), ("evaluation", "direction"): ("measures",)}
@@ -50,19 +50,19 @@ def invalid(message: str = "Invalid graph fields.") -> HubError:
 
 
 def numbers(text: str) -> set[float]:
-    """P21 (user 2026-11-16): the numbers a text writes, read as values (thousands commas, decimals, a minus sign; no unit change)."""
+    """The numbers a text writes, read as values (thousands commas, decimals, a minus sign; no unit change)."""
     read = lambda match: (-1 if match[1] else 1) * float(match[2].replace(",", ""))  # noqa: E731
     found = {read(match) for match in _THOUSANDS.finditer(text)}
     return found | {read(match) for match in _NUMBER.finditer(_THOUSANDS.sub(" ", text))}  # a 1,234.5 is not also a 234.5
 
 
 def _holds(value: float, unit: str | None, found: set[float]) -> bool:
-    """The value is a number of the text; a percentage may also be a fraction of the text times 100 (v0.30.1, user 2026-11-18)."""
+    """The value is a number of the text; a percentage may also be a fraction of the text times 100."""
     return value in found or (unit == "%" and any(abs(n) <= 1 and math.isclose(value, 100 * n, rel_tol=1e-9, abs_tol=1e-9) for n in found))
 
 
 def stated(passage: str, quote: str) -> list[str]:
-    """User 2026-11-16: the cited text itself where a quote was found (whitespace and hyphens ignored, as P19 finds it), widened to whole
+    """The cited text itself where a quote was found (whitespace and hyphens ignored, as found), widened to whole
     numbers and their sign at both ends, so a quote cut out of "150" or missing a minus sign does not state another number."""
     text, squashed, at = unicodedata.normalize("NFKC", passage), [], []
     for index, char in enumerate(text):
@@ -228,7 +228,7 @@ class View:
         self.resolved, self.fixes, self.texts, self.finder = other.resolved, other.fixes, other.texts, other.finder
 
     def resolve(self, location: dict, quote: str | None = None) -> dict | None:
-        """§5 (user 2026-11-15): the location as the file reads now, found by its fingerprint after a move, or None."""
+        """The location as the file reads now, found by its fingerprint after a move, or None."""
         key = (json.dumps(location, sort_keys=True), quote)
         if key not in self.resolved:
             self.resolved[key] = self._resolve(location, quote, key)
@@ -310,7 +310,7 @@ class View:
         return bool(paper["locations"]) and all([self.hidden_at(place) for place in paper["locations"]])
 
     def record_hidden(self, record: dict) -> bool:
-        """P21 §5: a record has no place of its own; Agents miss it when all its attachments and results are hidden from them. One only
+        """A record has no place of its own; Agents miss it when all its attachments and results are hidden from them. One only
         named in other records' lists (an upstream dataset) follows them: hidden when every record naming it is."""
         key = record["id"]
         if key not in self.secret_records:
@@ -404,7 +404,7 @@ class View:
         return found
 
     def spawned(self, node_id: str, depth: int) -> list[tuple[str, int]]:
-        """P21: directions its follow-ups belong to and it does not, with how many follow-ups each, most first."""
+        """Directions its follow-ups belong to and it does not, with how many follow-ups each, most first."""
         out_of = lambda key: {r["target"] for r in self.edges("belongs_to") if r["source"] == key}  # noqa: E731
         own, counts = out_of(node_id), {}
         for key in self.walk(node_id, "based_on", False, depth):
@@ -472,7 +472,7 @@ class View:
 
 
 def _unhidden(value):
-    """A write answers an Agent: anything marked hidden (or holding a hidden location) is left out (contract §5)."""
+    """A write answers an Agent: anything marked hidden (or holding a hidden location) is left out."""
     if isinstance(value, dict):
         return None if value.get("hidden") else {key: _unhidden(item) for key, item in value.items()}
     if isinstance(value, list):
@@ -520,7 +520,7 @@ class Graph:
         return View(connection, self.library.list(), agents, self._passage)
 
     def _settle(self, view: View) -> None:
-        """Writes back what a read resolved (§5): a moved file's new path, an edited file's new fingerprint. Not an edit, not logged."""
+        """Writes back what a read resolved: a moved file's new path, an edited file's new fingerprint. Not an edit, not logged."""
         if not view.fixes:
             return
         with self.store.transaction(write=True) as connection:
@@ -556,7 +556,7 @@ class Graph:
         return result
 
     def listing(self, kind: str | None) -> dict:
-        """P20: the user's lists by type (hidden items marked), names in order; every node is listed (P20b, user 2026-11-16)."""
+        """The user's lists by type (hidden items marked), names in order; every node is listed."""
         if kind is not None and kind not in TYPES:
             raise invalid("type is direction, problem, technique or finding.")
         with self.store.transaction() as connection:
@@ -573,7 +573,7 @@ class Graph:
         return result
 
     def papers_at(self, folder_id, path) -> dict:
-        """P20c (user 2026-11-16): the papers whose locations resolve to this file, each with the nodes whose details show it
+        """The papers whose locations resolve to this file, each with the nodes whose details show it
         (attached with a role, or cited as the source of the node or of one of its relations). The user's view, hidden marked."""
         if not isinstance(folder_id, str) or not folder_id or not isinstance(path, str) or not path.strip():
             raise invalid("folder and path are required.")
@@ -591,7 +591,7 @@ class Graph:
             for r in view.relations.values():
                 if (r["evidence"] or {}).get("paper") == key:
                     uses += [{"node": view.head(r[end]), "role": None, "relation": view.relation(r["id"])} for end in ("source", "target", "problem") if r[end]]
-            uses += [{"node": view.head(link["node_id"]), "role": None, "record": view.record_head(link["record_id"])}  # P21: records and results
+            uses += [{"node": view.head(link["node_id"]), "role": None, "record": view.record_head(link["record_id"])}  # records and results
                      for link in view.links.values() if link["evidence"].get("paper") == key]
             uses += [{"node": view.head(r["technique"]), "role": None, "result": view.result(r["id"])}
                      for r in view.results.values() if r["evidence"].get("paper") == key]
@@ -600,8 +600,8 @@ class Graph:
         return {"items": items}
 
     def map(self, node_id: str, depth: int) -> dict:
-        """P20: the user's map around a node, hidden items marked: nodes within depth of it, directions then names ordering each
-        layer; at most MAP_LIMIT nodes, the rest counted in more. v0.30.1 (user 2026-11-18): no whole-graph map."""
+        """The user's map around a node, hidden items marked: nodes within depth of it, directions then names ordering each
+        layer; at most MAP_LIMIT nodes, the rest counted in more. no whole-graph map."""
         depth = _depth(depth)
         with self.store.transaction() as connection:
             view = self._view(connection, False)
@@ -639,7 +639,7 @@ class Graph:
                       key=lambda key: view.nodes[key]["name"].lower())
         counts = {kind: sum(1 for key in visible if view.nodes[key]["type"] == kind) for kind in TYPES}
         counts["paper"] = sum(1 for key in view.papers if view.paper_head(key) is not None)
-        for kind in RECORD_KINDS:  # P21: records and results are counted, not listed
+        for kind in RECORD_KINDS:  # records and results are counted, not listed
             counts[kind] = sum(1 for key, r in view.records.items() if r["type"] == kind and view.record_head(key) is not None)
         counts["result"] = sum(1 for key in view.results if view.result(key) is not None)
         return {"directions": [tree(key, 1) for key in tops], "counts": counts}
@@ -658,10 +658,10 @@ class Graph:
     def _node_page(self, view: View, node_id, depth: int) -> dict:
         if not isinstance(node_id, str) or node_id not in view.nodes or view.head(node_id) is None:
             raise missing("Node")
-        def placed(paper_id: str) -> dict | None:  # §5: an attached paper shows its role, identifiers and locations
+        def placed(paper_id: str) -> dict | None:  # an attached paper shows its role, identifiers and locations
             head, paper = view.paper_head(paper_id), view.papers[paper_id]
             places = [place for place in map(view.place, paper["locations"]) if not (view.agents and place.get("hidden"))]
-            more = {} if view.agents else {name: paper[name] for name in ("authors", "venue", "updated_by", "updated_at")}  # P20c: no paper page
+            more = {} if view.agents else {name: paper[name] for name in ("authors", "venue", "updated_by", "updated_at")}  # no paper page
             return None if head is None else dict(head, locations=places, **more)
 
         papers = [{"attachment": a["id"], "role": a["role"], "paper": placed(a["paper_id"])}
@@ -671,7 +671,7 @@ class Graph:
             paper_list = name in ("supported_by", "refuted_by")
             derived[name] = capped([view.paper_head(key) if paper_list else view.head(key) for key in dict.fromkeys(keys)])
         technique = view.nodes[node_id]["type"] == "technique"
-        if technique:  # P21: the directions its follow-ups opened
+        if technique:  # the directions its follow-ups opened
             derived["spawned_directions"] = capped([dict(head, count=count) for key, count in view.spawned(node_id, depth)
                                                     if (head := view.head(key)) is not None])
         page = {"node": view.node(node_id), "papers": capped([p for p in papers if p["paper"] is not None]),
@@ -682,7 +682,7 @@ class Graph:
                 "derived": derived}
         if technique:
             page["results"] = [item for key, r in view.results.items() if r["technique"] == node_id and (item := view.result(key))]
-        if not view.agents:  # P20c (user 2026-11-16): a paper lives in node details, so the user's details also list the cited ones
+        if not view.agents:  # a paper lives in node details, so the user's details also list the cited ones
             cites = [(view.nodes[node_id]["evidence"] or {}).get("paper"), *((r["evidence"] or {}).get("paper") for r in view.relations.values()
                                                                              if node_id in (r["source"], r["target"], r["problem"])),
                      *(link["evidence"].get("paper") for link in view.links.values() if link["node_id"] == node_id),
@@ -691,7 +691,7 @@ class Graph:
         return page
 
     def _record_page(self, view: View, record_id, depth: int) -> dict:
-        """P21: where a record is attached, its lineage, overlaps and adoptions, and an evaluation's results by metric (best first)."""
+        """Where a record is attached, its lineage, overlaps and adoptions, and an evaluation's results by metric (best first)."""
         if not isinstance(record_id, str) or record_id not in view.records or view.record_head(record_id) is None:
             raise missing("Record")
         record, heads = view.records[record_id], lambda keys: [h for key in keys if key in view.records and (h := view.record_head(key))]  # noqa: E731
@@ -704,7 +704,7 @@ class Graph:
             page["upstream"], page["downstream"] = (heads(view.record_walk(record_id, up, depth)) for up in (True, False))
             return page
         page["adopted_by"], page["overlapped_by"] = heads(users("adopts")), heads(users("overlaps"))
-        groups: dict[tuple[str, str], list[dict]] = {}  # v0.30.1: by metric and unit, so 0.267 and 30.7% never rank together
+        groups: dict[tuple[str, str], list[dict]] = {}  # by metric and unit, so 0.267 and 30.7% never rank together
         for key, r in view.results.items():
             if r["evaluation"] == record_id and (item := view.result(key)) is not None:
                 groups.setdefault((_key(item["metric"]), item["unit"] or ""), []).append(item)
@@ -712,7 +712,7 @@ class Graph:
         for key in sorted(groups):
             low = any(item["lower_is_better"] for item in groups[key])
             rows = sorted(groups[key], key=lambda item: (item["value"] if low else -item["value"], item["technique"]["name"].lower()))
-            kept = rows[:LIMIT] if view.agents else rows  # user 2026-11-17: Agents get at most 50 per metric
+            kept = rows[:LIMIT] if view.agents else rows  #Agents get at most 50 per metric
             page["comparison"].append({"metric": rows[0]["metric"], "unit": rows[0]["unit"], "lower_is_better": low, "results": kept,
                                        "more": len(rows) - len(kept)})
         return page
@@ -738,12 +738,12 @@ class Graph:
         secret |= {key for key, paper in view.papers.items() if view.paper_hidden(paper)}
         secret |= {key for key, relation in view.relations.items() if view.relation_hidden(relation)}
         secret |= {key for key, a in view.attachments.items() if a["paper_id"] in secret or a["node_id"] in secret}
-        secret |= {key for key, link in view.links.items() if view.evidence_hidden(link["evidence"])}  # P21
+        secret |= {key for key, link in view.links.items() if view.evidence_hidden(link["evidence"])}  
         secret |= {key for key, r in view.results.items() if view.evidence_hidden(r["evidence"])}
         secret |= {key for key, record in view.records.items() if view.record_hidden(record)}
-        with self.store.transaction() as connection:  # P21: a record has no place of its own; one deleted in an entry hidden from Agents
+        with self.store.transaction() as connection:  # a record has no place of its own; one deleted in an entry hidden from Agents
             deletes = connection.execute(select(L.c.kind, L.c.item, L.c.before, L.c.cascade).where(L.c.op == "delete")).mappings().all()
-        for row in deletes:  # (its last use was) stays hidden in every entry about it, as P19 hides every entry about a hidden item
+        for row in deletes:  # (its last use was) stays hidden in every entry about it, like every entry about a hidden item
             gone = [row["item"]] * (row["kind"] == "record") + [c["id"] for c in row["cascade"] or [] if isinstance(c, dict) and c.get("kind") == "record"]
             if gone and (row["item"] in secret or any(view.hidden_at(place, quote) for place, quote in _places_in([row["before"], row["cascade"]]))):
                 secret |= set(gone)
@@ -769,7 +769,7 @@ class Graph:
                     if agents:
                         continue
                     row["hidden"] = True
-                found.append({key: _bare(value) for key, value in row.items()})  # fingerprints are never shown (§5)
+                found.append({key: _bare(value) for key, value in row.items()})  # fingerprints are never shown
         self._settle(view)
         page = found[:LOG_PAGE]
         return {"items": page, "next": page[-1]["id"] if len(found) > LOG_PAGE else None}
@@ -795,7 +795,7 @@ class Graph:
         ready.warm()
         kept = ready.results.get(fields.get("id")) if arguments["op"] == "result" and "evidence" not in fields and "value" in fields else None
         if kept and kept["evidence"].get("location") and (found := ready.resolve(kept["evidence"]["location"], kept["evidence"]["quote"])):
-            with suppress(HubError, OSError, ValueError):  # P21: a new value is checked against the kept quote's text, read here too
+            with suppress(HubError, OSError, ValueError):  # a new value is checked against the kept quote's text, read here too
                 passages[_spot(kept["evidence"]["location"])] = passages[_spot(found)] = self._passage(found)  # _settle may move it
         self._settle(ready)
         handler = {"node": self._node, "relation": self._relation, "paper": self._paper, "record": self._record, "attach": self._attach,
@@ -813,11 +813,11 @@ class Graph:
         return _unhidden(result)
 
     def tidy(self) -> int:
-        """P20c (user 2026-11-16): papers from before P20c that no node or relation uses are deleted at start, each logged as a delete
+        """Papers from older versions that no node or relation uses are deleted at start, each logged as a delete
         by superme (the write rules keep new ones from appearing, so later starts find none). Library files are never touched."""
         with self.store.transaction(write=True) as connection:
             view = self._view(connection, False)
-            gone = self._drop_records(connection, view, set(view.records))  # P21: records first, then the papers they freed
+            gone = self._drop_records(connection, view, set(view.records))  # records first, then the papers they freed
             gone += self._drop_unused(connection, view, set(view.papers))
             for item in gone:
                 before = {key: value for key, value in item.items() if key not in ("kind", "record_kind")}
@@ -827,12 +827,12 @@ class Graph:
         return len(gone)
 
     def remove(self, kind: str, item_id: str) -> None:
-        """The user's delete in the Graph view (contract §6), logged like any write; the user also reaches hidden items."""
+        """The user's delete in the Graph view, logged like any write; the user also reaches hidden items."""
         self.write({"op": "delete", "kind": kind, "id": item_id}, "user", agents=False)
 
     @staticmethod
     def _reachable(fields: dict, op: str, view: View) -> None:
-        """An Agent can only change what library_graph_read shows it (contract §5)."""
+        """An Agent can only change what library_graph_read shows it."""
         hidden = {"node": lambda key: key in view.nodes and view.node_hidden(view.nodes[key]),
                   "paper": lambda key: key in view.papers and view.paper_hidden(view.papers[key]),
                   "relation": lambda key: key in view.relations and view.relation_hidden(view.relations[key]),
@@ -858,7 +858,7 @@ class Graph:
 
     def _fingerprinted(self, location: dict) -> dict:
         """A new location names a file Agents can read; its folder id (a rename keeps the link and its hidden paths) and the
-        file's fingerprint (a move is followed, §5) are kept."""
+        file's fingerprint (a move is followed) are kept."""
         folder = self.library.by_name(location["folder"])
         target = resolve(folder, location["path"])
         if not os.path.isfile(target):
@@ -901,7 +901,7 @@ class Graph:
             try:
                 result, _ = self.library.read(folder, location["path"], anchor=location.get("anchor"), start_line=start,
                                               pages=pages if last is None else f"{pages.split('-')[0]}-{last}", agents=True)
-            except HubError as exc:  # §2: a place that cannot be read (anchor, PDF text) is not found
+            except HubError as exc:  # a place that cannot be read (anchor, PDF text) is not found
                 raise exc if exc.code == "validation_error" else missing("Location") from None
             if result.get("text") is None:
                 raise invalid("That location has no text.")
@@ -961,7 +961,7 @@ class Graph:
         if "evidence" in fields:
             row["evidence"] = self._evidence(fields["evidence"], view) if node_type in ("problem", "finding") else None
         if node_type in ("problem", "finding") and status(row["evidence"]) == "none":
-            raise unsourced()  # P20b (user 2026-11-16): a source is required when written, a paper or a quote
+            raise unsourced()  # a source is required when written, a paper or a quote
         similar = [] if current else self._similar_nodes([name, *aliases], view)
         if similar and fields.get("allow_similar") is not True:
             return {"status": "similar", "similar": similar}, None
@@ -1011,7 +1011,7 @@ class Graph:
                 return {"status": "exists", "relation": view.relation(key)}, None
         evidence = self._evidence(fields.get("evidence"), view)
         if kind != "belongs_to" and status(evidence) == "none":
-            raise unsourced()  # P20b: every relation but membership has a source
+            raise unsourced()  # every relation but membership has a source
         row = dict(self._stamped(view.client, {"source": source, "type": kind, "target": target, "problem": problem, "problem_key": problem or "",
                                         "condition": condition, "evidence": evidence}, True),
                    id=str(uuid4()))
@@ -1028,7 +1028,7 @@ class Graph:
         if fields.get("id") is not None and current is None:
             raise missing("Paper")
         attach = {key: fields[key] for key in ("node", "role") if fields.get(key) is not None}
-        if (attach or not current) and len(attach) != 2:  # P20c (user 2026-11-16): a paper exists only as material of a node
+        if (attach or not current) and len(attach) != 2:  # a paper exists only as material of a node
             raise invalid("a paper needs a node: give node and role.")
         merged = dict(current or {"authors": [], "year": None, "venue": None, "identifiers": [], "locations": []},
                       **{k: v for k, v in fields.items() if k in allowed - {"id", "allow_similar", "node", "role"}})
@@ -1101,7 +1101,7 @@ class Graph:
                                                                  "before": None, "after": row}
 
     def _record(self, fields: dict, connection, view: View):
-        """P21 (user 2026-11-17): a training data or evaluation record, material of nodes like a paper; a new one comes attached."""
+        """A training data or evaluation record, material of nodes like a paper; a new one comes attached."""
         allowed = {"id", "type", "kind", "name", "aliases", "description", *LISTS, "allow_similar", "node", "role", "evidence"}
         if not fields.keys() <= allowed:
             raise invalid("record takes id, type, kind, name, aliases, description, derived_from, overlaps, adopts, allow_similar, node, role, "
@@ -1113,7 +1113,7 @@ class Graph:
         if kind_of not in RECORD_KINDS or (current and fields.get("type") not in (None, kind_of)):
             raise invalid("type is training_data or evaluation, and cannot change.")
         attach = {key: fields[key] for key in ("node", "role", "evidence") if fields.get(key) is not None}
-        if (attach or not current) and len(attach) != 3:  # as a paper (P20c): a record exists only as material of a node
+        if (attach or not current) and len(attach) != 3:  # as a paper: a record exists only as material of a node
             raise invalid("a record needs a node: give node, role and evidence.")
         merged = dict(current or {"aliases": [], "description": "", **{name: [] for name in LISTS}},
                       **{k: v for k, v in fields.items() if k in allowed - {"id", "type", "allow_similar", "node", "role", "evidence"}})
@@ -1134,7 +1134,7 @@ class Graph:
                                                   for key in value):
                 raise invalid(f"{list_name} is a list of other {target} record ids.")
             row[list_name] = list(dict.fromkeys(value))
-            if current and getattr(view, "by_agent", False):  # an Agent never drops a reference it cannot see (P19 §5)
+            if current and getattr(view, "by_agent", False):  # an Agent never drops a reference it cannot see
                 row[list_name] += [key for key in current[list_name] if key not in row[list_name] and view.record_hidden(view.records[key])]
             if owner == target:  # derived_from and adopts never loop back
                 seen, frontier = set(), list(row[list_name])
@@ -1148,7 +1148,7 @@ class Graph:
         if not current and fields.get("allow_similar") is not True:
             keys, similar = {_key(part) for part in (name, *aliases)}, []
             for rows, head, kind in ((view.records, view.record_head, kind_of),  # and a technique node: a dataset or benchmark once
-                                     (view.nodes, view.head, "technique")):     # recorded as a technique (user 2026-11-17)
+                                     (view.nodes, view.head, "technique")):     # recorded as a technique
                 pool = {k: r["name"] for k, r in rows.items() if r["type"] == kind}
                 index, fuzzy = memory_rules.shingle_index(pool), {}
                 for part in (name, *aliases):
@@ -1176,7 +1176,7 @@ class Graph:
         return result, entries
 
     def _link(self, fields: dict, connection, view: View):
-        """P21: a record attached to a technique or direction with a role checked by both types; it needs a paper or a quote (P20b)."""
+        """A record attached to a technique or direction with a role checked by both types; it needs a paper or a quote."""
         if fields.keys() != {"record", "node", "role", "evidence"}:
             raise invalid("attach takes record, node, role and evidence.")
         if fields["record"] not in view.records:
@@ -1202,7 +1202,7 @@ class Graph:
                                                                  "after": row}
 
     def _result(self, fields: dict, connection, view: View):
-        """P21: technique x evaluation record x setting -> value, with a quote stating it, in the file as well (user 2026-11-16)."""
+        """Technique x evaluation record x setting -> value, with a quote stating it, in the file as well."""
         allowed = {"id", "technique", "evaluation", "metric", "value", "unit", "lower_is_better", "setting", "evidence"}
         if not fields.keys() <= allowed:
             raise invalid("result takes id, technique, evaluation, metric, value, unit, lower_is_better, setting, evidence.")
@@ -1244,7 +1244,7 @@ class Graph:
                 raise invalid("The quoted text cannot be read.")
             found = {n for part in stated(passage, row["evidence"]["quote"]) for n in numbers(part)}
             if not _holds(row["value"], row["unit"], numbers(row["evidence"]["quote"])) or not _holds(row["value"], row["unit"], found):
-                raise invalid("The value is not in the quote.")  # user 2026-11-16: as the file states it
+                raise invalid("The value is not in the quote.")  #as the file states it
         same = (row["technique"], row["evaluation"], _key(row["metric"]), json.dumps(setting, sort_keys=True))
         for key, r in view.results.items():
             if key != (current or {}).get("id") and (r["technique"], r["evaluation"], _key(r["metric"]), json.dumps(r["setting"], sort_keys=True)) == same:
@@ -1265,8 +1265,8 @@ class Graph:
 
     @staticmethod
     def _drop_records(connection, view: View, candidates: set) -> list[dict]:
-        """P21: records nothing uses any more (no attachment, result or other record's list) go, layer by layer, since one that goes frees
-        those its lists named. An Agent's write that would take one hidden from it is refused whole (user 2026-11-16)."""
+        """Records nothing uses any more (no attachment, result or other record's list) go, layer by layer, since one that goes frees
+        those its lists named. An Agent's write that would take one hidden from it is refused whole."""
         gone, candidates = [], {key for key in candidates if key in view.records}
         while candidates:
             rows = connection.execute(select(C.c.id, *(C.c[name] for name in LISTS))).mappings().all()
@@ -1297,15 +1297,15 @@ class Graph:
             used.add((rows[item_id]["evidence"] or {}).get("paper"))
         if kind == "attachment" and table is A:
             used.add(rows[item_id]["paper_id"])
-        if table is K or kind == "result":  # P21
+        if table is K or kind == "result":  
             used.add(rows[item_id]["evidence"].get("paper"))
             records.add(rows[item_id]["record_id" if table is K else "evaluation"])
-        if kind in ("node", "record"):  # P21: a node's or a record's attachments and results go with it
+        if kind in ("node", "record"):  # a node's or a record's attachments and results go with it
             end = "node_id" if kind == "node" else "record_id"
             links = [link for link in view.links.values() if link[end] == item_id]
             results = [r for r in view.results.values() if r["technique" if kind == "node" else "evaluation"] == item_id]
             if getattr(view, "by_agent", False) and any(view.evidence_hidden(item["evidence"]) for item in links + results):
-                raise invalid("Only the user can delete this.")  # user 2026-11-16: never one hidden from the Agent
+                raise invalid("Only the user can delete this.")  #never one hidden from the Agent
             used |= {item["evidence"].get("paper") for item in links + results}
             records |= {link["record_id"] for link in links} | {r["evaluation"] for r in results}
             cascade += [dict(link, kind="attachment") for link in links] + [dict(r, kind="result") for r in results]
@@ -1331,9 +1331,9 @@ class Graph:
             cascade += [dict(a, kind="attachment") for a in view.attachments.values() if a["paper_id"] == item_id]
             connection.execute(delete(A).where(A.c.paper_id == item_id))
             connection.execute(delete(I).where(I.c.paper_id == item_id))
-            # P20b: an item this paper was the only source of goes with it; one that keeps a quote, is membership, or is hidden from the
+            # An item this paper was the only source of goes with it; one that keeps a quote, is membership, or is hidden from the
             # Agent deleting the paper only loses the paper reference, and so does a node still linked by another relation or paper
-            # (user 2026-11-16). A node that goes takes its remaining memberships.
+            # A node that goes takes its remaining memberships.
             cites = lambda item: (item.get("evidence") or {}).get("paper") == item_id  # noqa: E731
             sole = lambda item, hidden: (status(dict(item["evidence"], paper=None)) == "none" and item["type"] != "belongs_to"  # noqa: E731
                                          and not (getattr(view, "by_agent", False) and hidden))
@@ -1347,7 +1347,7 @@ class Graph:
                     if cites(item) and key not in dropped:
                         connection.execute(update(table_).where(table_.c.id == key).values(evidence=dict(item["evidence"], paper=None)))
                         cascade.append({"kind": "source", "id": key, "evidence": item["evidence"]})
-            for key, link in view.links.items():  # P21: an attachment only this paper sourced goes; one with a quote, and every result, keeps it
+            for key, link in view.links.items():  # an attachment only this paper sourced goes; one with a quote, and every result, keeps it
                 if link["evidence"].get("paper") == item_id:
                     if status(dict(link["evidence"], paper=None)) == "none":
                         cascade.append(dict(link, kind="attachment"))
@@ -1376,14 +1376,14 @@ class Graph:
 
     @staticmethod
     def _drop_unused(connection, view: View, candidates: set) -> list[dict]:
-        """P20c (user 2026-11-16): a paper exists only as material of nodes. One that a write left unattached and uncited goes
+        """A paper exists only as material of nodes. One that a write left unattached and uncited goes
         with it, its Library file untouched. An Agent's write that would take a paper hidden from it is refused whole (user's choice B):
         an Agent never removes what it cannot see, and no record is left that nobody sees; the user's delete takes it."""
         candidates = {key for key in candidates if key in view.papers}
         if not candidates:
             return []
         used = set(connection.execute(select(A.c.paper_id).where(A.c.paper_id.in_(candidates))).scalars())
-        for table in (N, R, K, S):  # P21: record attachments and results cite papers too
+        for table in (N, R, K, S):  # record attachments and results cite papers too
             used |= {(evidence or {}).get("paper") for evidence in connection.execute(select(table.c.evidence)).scalars()}
         gone = sorted(candidates - used)
         if getattr(view, "by_agent", False) and any(view.paper_hidden(view.papers[key]) for key in gone):

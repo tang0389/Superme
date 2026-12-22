@@ -1,4 +1,4 @@
-//! P8b contract §3/§5: the pure token helpers of `superme_desktop::backend`, without Tauri or a real backend.
+//! The pure token helpers of `superme_desktop::backend`, without Tauri or a real backend.
 use superme_desktop::backend::{read_token, with_token};
 
 const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";

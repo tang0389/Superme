@@ -1,4 +1,4 @@
-// P24: the Library wiki over HTTP (the user's view: full addresses, every file link's state). Agents write it; the user reads,
+// The Library wiki over HTTP (the user's view: full addresses, every file link's state). Agents write it; the user reads,
 // restores an old version, deletes a page or imports a folder once.
 import { isObject } from './api'
 import { json, query, request } from './library'

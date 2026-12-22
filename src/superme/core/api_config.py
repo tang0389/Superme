@@ -67,7 +67,7 @@ def validate_headers(value) -> dict:
 
 
 def schema_from_sample(value, depth: int = 0) -> dict:
-    """P9 (user 2026-11-03): an endpoint without an input schema gets one from its sample request, so agents
+    """An endpoint without an input schema gets one from its sample request, so agents
     send arrays and objects as JSON instead of text. Top-level keys of the sample are required. Nested objects are
     only typed: their keys may be free names (Clef's questions), so the example in the description shows them."""
     if depth > 8:

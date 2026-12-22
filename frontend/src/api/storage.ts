@@ -1,10 +1,10 @@
-// P18c: restore from Settings (the backend restarts itself to apply it) and Clear cache.
+// Restore from Settings (the backend restarts itself to apply it) and Clear cache.
 import { isObject } from './api'
 import { ClientError } from './clients'
 import { authHeaders, tokenRequired } from './token'
 
 export interface BackupCopy { name: string; date: string; size: number }
-// P26: backups and restores by module; data modules are replaced, resources only fill gaps.
+// Backups and restores by module; data modules are replaced, resources only fill gaps.
 export const moduleKeys = ['memory', 'library', 'graph', 'wiki', 'mcp', 'api', 'tools', 'skills'] as const
 export type ModuleKey = typeof moduleKeys[number]
 export const dataModules: readonly ModuleKey[] = ['memory', 'library', 'graph', 'wiki']
@@ -75,7 +75,7 @@ async function restarted(previous: string | null): Promise<boolean> {
   return false
 }
 
-/** v0.30.1: a resource's official icon from Superme's image cache, as an object URL (Superme downloads it on first view). */
+/** A resource's official icon from Superme's image cache, as an object URL (Superme downloads it on first view). */
 async function icon(src: string): Promise<string> {
   const response = await fetch(`/backend/api/v1/icons?src=${encodeURIComponent(src)}`, { headers: authHeaders(), credentials: 'omit' })
   if (!response.ok) throw failure(response.status)

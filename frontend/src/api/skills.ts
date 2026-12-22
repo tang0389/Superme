@@ -20,9 +20,9 @@ export interface Skill {
   frontmatter: Record<string, unknown>
   file_count: number
   byte_count: number
-  icon?: string | null  // P9: the publisher's logo, when a GitHub organization publishes it
-  collection?: string | null  // P9: the folder or owner/repo of a batch import; the list groups by it
-  origin?: string | null  // v0.24.1: the GitHub address Reimport pulls again; null for a local folder
+  icon?: string | null  // the publisher's logo, when a GitHub organization publishes it
+  collection?: string | null  // the folder or owner/repo of a batch import; the list groups by it
+  origin?: string | null  // the GitHub address Reimport pulls again; null for a local folder
   commit?: string | null  // the GitHub commit last downloaded, when known
   imported_at: string
 }
@@ -36,12 +36,12 @@ function isSkill(value: unknown): value is Skill {
 }
 const one = (value: unknown): Skill => { if (!isSkill(value)) throw new Error('invalid_response'); return value }
 export type FolderImport = { items: Skill[]; updated: Skill[]; skipped: Array<{ path: string; code: string; message: string }> }
-const oneOrBatch = (value: unknown): Skill | FolderImport => isSkill(value) ? value : batch(value)  // P9: a folder without SKILL.md imports every skill inside
+const oneOrBatch = (value: unknown): Skill | FolderImport => isSkill(value) ? value : batch(value)  // a folder without SKILL.md imports every skill inside
 const batch = (value: unknown): FolderImport => { if (!isObject(value) || !Array.isArray(value.skipped) || !value.skipped.every(item => isObject(item) && typeof item.path === 'string' && typeof item.code === 'string')) throw new Error('invalid_response'); return { items: many(value), updated: Array.isArray(value.updated) && value.updated.every(isSkill) ? value.updated : [], skipped: value.skipped as FolderImport['skipped'] } }
 const many = (value: unknown): Skill[] => { if (!isObject(value) || !Array.isArray(value.items) || !value.items.every(isSkill)) throw new Error('invalid_response'); return value.items }
 const text = (value: unknown): string => { if (!isObject(value) || typeof value.skill_md !== 'string') throw new Error('invalid_response'); return value.skill_md }
 
-// Fixed texts per contract §5: the backend never echoes the path or SKILL.md, and the UI never renders its message.
+// Fixed texts per the backend never echoes the path or SKILL.md, and the UI never renders its message.
 const codeText: Record<string, string> = {
   path_not_found: 'Path does not exist or is not a directory.',
   skill_invalid: 'No valid SKILL.md found. Its frontmatter needs a name (lowercase letters, digits and single hyphens, at most 64) and a description (at most 1024 characters).',

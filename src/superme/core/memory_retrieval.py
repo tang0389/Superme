@@ -1,5 +1,5 @@
-"""P11 optional semantic layer over the memory entries (local Qdrant), the in-process indexing task and the fused recall.
-P18: the knowledge graph is gone; entries and their details are the evidence, FTS5 and the vectors only find them, topic pages
+"""Optional semantic layer over the memory entries (local Qdrant), the in-process indexing task and the fused recall.
+the knowledge graph is gone; entries and their details are the evidence, FTS5 and the vectors only find them, topic pages
 (memory_topics) only navigate. Detail and unfiled conditions filter both lanes and never change a score.
 
 SQLite stays the primary format: everything here can be rebuilt from it. Models are API endpoints registered in the
@@ -30,7 +30,7 @@ from .store import memory_entries, memory_index_state, memory_retrieval
 
 LOG = logging.getLogger(__name__)
 LAYERS = ("semantic",)
-# P12 defaults (user 2026-11-06): min_similarity is Mem0's per-lane semantic floor (0.1, mem0/memory/main.py) until the user
+# defaults: min_similarity is Mem0's per-lane semantic floor (0.1, mem0/memory/main.py) until the user
 # calibrates it on their own data; duplicate_threshold is memory-lancedb-pro's 0.7 on its score 1/(1 + cosine distance),
 # i.e. cosine >= 2 - 1/0.7 = 0.57 (smart-extractor.ts SIMILARITY_THRESHOLD, store.ts score).
 RANKING = {"keyword_weight": 1.0, "semantic_weight": 0.6, "min_similarity": 0.1, "duplicate_threshold": 0.57, "recency_weight": 0.3,
@@ -65,7 +65,7 @@ def _pauses(exc: BaseException) -> bool:
     return isinstance(exc, HubError) and exc.status_code >= 500
 
 
-# ----- endpoint formats: read from the shapes of the sample and the reply, no provider assumed (user 2026-11-20) -----
+# ----- endpoint formats: read from the shapes of the sample and the reply, no provider assumed -----
 
 def embed_request(sample, texts: list[str]) -> dict:
     """The texts go under the key the sample uses: input (OpenAI-compatible: LM Studio, Ollama, llama.cpp, vLLM, SGLang,
@@ -241,7 +241,7 @@ class MemoryRetrieval:
             semantic_on = self._config(connection)[0]["semantic"]["enabled"]
         if not semantic_on:
             return
-        with self._lock:  # P18: the P11 entity vectors went with the graph; entry vectors stay
+        with self._lock:  # the entity vectors of older versions are gone; entry vectors stay
             try:
                 client = self._client()
                 for collection in client.get_collections().collections:
@@ -582,7 +582,7 @@ class MemoryRetrieval:
         vector, near = None, []
         if semantic["enabled"]:
             vector = await self._query_vector(semantic, entry_text(fields))
-            if vector is not None:  # P12: meaning candidates are shown even when the agent already decided to create
+            if vector is not None:  # meaning candidates are shown even when the agent already decided to create
                 near = await asyncio.to_thread(self._near, semantic["key"], vector, config["ranking"]["duplicate_threshold"])
         result = await asyncio.to_thread(self.memory.remember, fields, allow_similar, client, near)
         if result["status"] == "created":
@@ -677,7 +677,7 @@ class MemoryRetrieval:
                                      limit=CANDIDATES if query else limit, allowed=allowed)
         rows = {row["id"]: row for row in keyword}
         found = {"rows": rows, "lanes": {}, "fused": {}, "recency": {}, "final": {}}
-        if not query:  # filters only: newest first, as before P11
+        if not query:  # filters only: newest first
             found["ordered"] = [row["id"] for row in keyword]
             return found
         lanes: dict[str, list[tuple[str, float | None]]] = {"keyword": [(row["id"], None) for row in keyword]}

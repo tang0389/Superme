@@ -6,8 +6,8 @@ import { useCredentials, type Credential } from '../api/api'
 
 export interface ExtraRow { name: string; value: string; secret: boolean; stored: boolean; touched: boolean }
 interface Fields { name: string; description: string; transport: MCPConfig['transport']; command: string; args: string; cwd: string; url: string; extras: ExtraRow[]
-  sign: 'none' | 'headers' | 'oauth'; clientId: string; clientSecret: string; secretStored: boolean }  // P22: how a remote server authenticates
-// P9: env (stdio) or headers (HTTP), one row each. A secret row is sent once and kept in the macOS Keychain
+  sign: 'none' | 'headers' | 'oauth'; clientId: string; clientSecret: string; secretStored: boolean }  // how a remote server authenticates
+// Env (stdio) or headers (HTTP), one row each. A secret row is sent once and kept in the macOS Keychain
 // (the server answers {stored: true}); ${credential:NAME} names a credential from Settings.
 const PLACEHOLDER = /^(.*)\$\{credential:([^}]+)\}$/
 const SECRET_NAME = /key|token|secret|password|passwd|auth|cookie|credential/i

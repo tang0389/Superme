@@ -1,4 +1,4 @@
-//! v0.34.1: which clients of GET /api/v1/clients bring the window to the front.
+//! Which clients of GET /api/v1/clients bring the window to the front.
 use superme_desktop::backend::parse_pending;
 
 #[test]

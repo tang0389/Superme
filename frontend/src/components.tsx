@@ -4,9 +4,9 @@ import { Search, X, Inbox, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { storageAPI } from './api/storage'
 
-// P9: a resource's logo when one was found (its own MCP icon or its publisher's), else a letter tile coloured from the name.
+// A resource's logo when one was found (its own MCP icon or its publisher's), else a letter tile coloured from the name.
 const hue = (name: string) => [...name].reduce((sum, char) => (sum * 31 + char.codePointAt(0)!) % 360, 7)
-// P9: the favicon of the site behind an https service address (api.example.com -> example.com); the tile falls back to a letter if it fails to load.
+// The favicon of the site behind an https service address (api.example.com -> example.com); the tile falls back to a letter if it fails to load.
 export function siteIcon(address: string): string | null {
   try {
     const url = new URL(address)
@@ -15,7 +15,7 @@ export function siteIcon(address: string): string | null {
     return `https://${(labels.length > 2 && ['api', 'mcp', 'gateway'].includes(labels[0]) ? labels.slice(1) : labels).join('.')}/favicon.ico`
   } catch { return null }
 }
-// v0.30.1 (user 2026-11-18): https icons come from Superme's image cache, one request per icon per window.
+// Https icons come from Superme's image cache, one request per icon per window.
 const images = new Map<string, Promise<string>>()
 function cachedImage(src: string): Promise<string> {
   let image = images.get(src)

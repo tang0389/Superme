@@ -11,8 +11,8 @@ import codexLogo from '../assets/clients/codex.svg'
 import mcpLogo from '../assets/clients/mcp.svg'
 import openaiLogo from '../assets/clients/openai.svg'
 
-// Contract §4: every export is a download or a snippet plus 2–4 steps; the software never writes a client's configuration.
-// P9: one card per client (logo, name, one action); the steps and the copied text sit behind "How to install".
+// Every export is a download or a snippet plus 2–4 steps; the software never writes a client's configuration.
+// one card per client (logo, name, one action); the steps and the copied text sit behind "How to install".
 // A card whose client (matched by its self-reported name) has connected shows "Connected" in place of its button, which
 // moves into "How to install" for a reinstall (e.g. after a token change); installation
 // itself is never detected. ChatGPT, the Codex CLI and the IDE extension report the same name, so both OpenAI cards follow it.
@@ -24,10 +24,10 @@ const downloads: Array<Mark & { name: string; title: string; label: string; file
 const skills: (typeof downloads)[number] = { name: 'Skills', title: 'Skills', icon: Sparkles, label: 'zip', file: 'skills', steps: ['For clients that cannot read Superme\'s skills folder on this machine (for example claude.ai): download the zip and upload each directory the way that client asks', 'Claude Code, Codex and the ChatGPT desktop app do not need it: they read the skills folder directly'] }
 type Extra = { title: string; text: string; step: string }
 const snippets = (guide: Onboarding): Array<Mark & { name: string; action: string; text: string; steps: string[]; extras?: Extra[] }> => [
-  // P9: one install item per client, through the client's own documented entry point; Superme never writes client files.
+  // one install item per client, through the client's own documented entry point; Superme never writes client files.
   { name: 'Claude Code', logo: claudeCodeLogo, client: 'claude-code', action: 'Copy install command', text: guide.snippets.claude_code_command, steps: ['Paste the command into a terminal and run it; Claude Code adds the server itself', 'Run claude mcp list to check that superme is connected'],
     extras: [{ title: 'Claude Code project file', text: guide.snippets.claude_code_mcp_json, step: 'Alternative to the command: save as .mcp.json at the project root (keeps the token out of shell history)' },
-      // P16: a local marketplace that Claude Code loads in place from the skills folder Superme keeps current
+      // a local marketplace that Claude Code loads in place from the skills folder Superme keeps current
       { title: 'Claude Code skills', text: guide.snippets.claude_code_skills_commands, step: 'Skills (one-time): run these two commands. Skills appear as superme:<name>; changes in Superme apply in a new session or after /reload-plugins. Delete Superme skills you copied into ~/.claude/skills/ earlier (both would load). After moving the data directory, run claude plugin marketplace remove superme-local before these commands' }] },
   { name: 'Codex', logo: codexLogo, client: 'codex-mcp-client', action: 'Copy config snippet', text: guide.snippets.codex_toml, steps: ['Skip this if the ChatGPT plugin is installed; adding both lists superme twice', 'Paste into ~/.codex/config.toml (the Codex CLI cannot add a server with a token header from the command line)', 'Run codex mcp list to check that superme is listed'],
     extras: [{ title: 'Codex skills link', text: guide.snippets.codex_skills_command, step: 'Skills (one-time): only when you use this snippet without the ChatGPT plugin, run this once (move a real folder at ~/.agents/skills/superme away first); skip it if the plugin is installed (its zip already contains the link)' }] },
@@ -45,7 +45,7 @@ function Card({ name, logo, icon: Icon, seen, action, open, onOpen, children }: 
   </div>
 }
 
-// P8b: the archive travels with the token, so the button fetches it and hands the browser a Blob under the fixed filename.
+// the archive travels with the token, so the button fetches it and hands the browser a Blob under the fixed filename.
 function Archive({ name, title, logo, icon, label, file, steps, seen }: (typeof downloads)[number] & Seen) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -99,14 +99,14 @@ function Snippet({ name, logo, action, text, steps, extras = [], seen }: ReturnT
 const outcome = { ok: 'Succeeded', error: 'Failed', refused: 'Refused', unavailable: 'Not checked' } as const
 const duration = (ms: number | null) => ms === null ? '' : ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`
 
-// P13: the client's newest calls through /mcp, one row each, newest first.
+// The client's newest calls through /mcp, one row each, newest first.
 function Activity({ name }: { name: string }) {
   // its own key, so list invalidations do not rescan the log; reopening Activity remounts and refetches
   const query = useQuery({ queryKey: ['client-activity', name], queryFn: () => clientsAPI.activity(name), networkMode: 'always', retry: false, refetchOnMount: 'always' })
   if (query.isPending) return <p className="form-note" role="status">Loading activity…</p>
   if (query.isError) return <p className="field-error" role="alert">{displayError(query.error)}</p>
   if (!query.data.length) return <p className="form-note">No calls recorded yet.</p>
-  // P13 (user 2026-11-06): a framed, scrolling table inside the dialog, one row per call
+  // A framed, scrolling table inside the dialog, one row per call
   return <div className="activity-frame"><table className="client-activity" aria-label={`Activity of ${name}`}>
     <thead><tr><th scope="col">Time</th><th scope="col">Tool</th><th scope="col">Status</th><th scope="col">Duration</th></tr></thead>
     <tbody>{query.data.map((call, index) => <tr key={index}><td><time dateTime={call.time}>{new Date(call.time).toLocaleString()}</time></td><td><code>{call.tool ?? '—'}</code></td><td className={`activity-${call.status}`}>{outcome[call.status]}</td><td>{duration(call.duration_ms)}</td></tr>)}</tbody>
@@ -139,11 +139,11 @@ function ClientRow({ client }: { client: Client }) {
     <div className="client-name"><h3>{client.name}</h3><p>{client.pending && 'Waiting for approval · '}{client.version ?? 'Unknown version'} · Last connected {new Date(client.last_seen).toLocaleString()} · Calls: {client.calls}</p></div>
     <span className="client-presence" title="Online: a request in the last 30 minutes and the session is still open"><span className={`health-dot ${client.online ? 'connected' : 'offline'}`} />{client.online ? 'Online' : 'Offline'}</span>
     {client.pending ? <ApprovalButtons client={client} /> : <button type="button" role="switch" aria-checked={client.enabled} aria-label={`Enable ${client.name}`} disabled={busy || uncertain} className={`switch ${client.enabled ? 'checked' : ''}`} onClick={() => toggle.mutate(!client.enabled)}><span /></button>}
-    {/* P13 (user 2026-11-06): Delete (named Forget until 2026-11-16) lives in the row's "More" menu, away from the switch */}
+    {/* Delete (named Forget until 2026-11-16) lives in the row's "More" menu, away from the switch */}
     <div className="row-menu" ref={menuRef}><button type="button" ref={triggerRef} className="icon-button" aria-label={`More actions for ${client.name}`} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}><MoreHorizontal size={17} /></button>
       {menu && <div className="row-menu-items" role="menu"><button type="button" role="menuitem" onClick={() => { setMenu(false); setShowing(true) }}><History size={14} />Activity</button><button type="button" role="menuitem" className="danger" disabled={busy} onClick={() => { setMenu(false); removal.reset(); setConfirming(true) }}><Trash2 size={14} />Delete</button></div>}</div>
   </div>
-  {/* The confirmation follows the Memory page (user 2026-11-16): a dialog naming the client */}
+  {/* The confirmation follows the Memory page: a dialog naming the client */}
   <Modal open={confirming} onOpenChange={value => { if (!busy) setConfirming(value) }} title="Delete this client?" description={`"${client.name}" will be deleted: only this record and its call count are removed, and when the client connects again Superme asks you first.`}>
     {removal.isError && <p role="alert" className="field-error">{displayError(removal.error)}</p>}
     <div className="dialog-actions"><button type="button" className="button" disabled={busy} onClick={() => setConfirming(false)}>Cancel</button><button type="button" className="button danger" aria-label={`Confirm delete ${client.name}`} disabled={busy || uncertain} onClick={() => removal.mutate()}>{removal.isPending ? <LoaderCircle size={15} className="spin" /> : <Trash2 size={15} />}Confirm delete</button></div></Modal>

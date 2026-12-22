@@ -89,7 +89,7 @@ class RuntimePaths:
                 if not stat.S_ISDIR(info.st_mode):
                     raise _path_error()
             elif info.st_nlink == 0:
-                return  # P13: a SQLite journal unlinked between lookup and stat (seen ~1 in 1000 under load) is gone, not a link
+                return  # a SQLite journal unlinked between lookup and stat (seen ~1 in 1000 under load) is gone, not a link
             elif not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
                 raise _path_error()
         except (OSError, RuntimeError, ValueError):

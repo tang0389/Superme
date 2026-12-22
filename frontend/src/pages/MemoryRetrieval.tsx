@@ -4,12 +4,12 @@ import { Modal } from '../components'
 import { displayError } from '../api/mcp'
 import { memoryAPI, useRetrieval, useRetrievalMutation, type Layer, type LayerConfig, type ModelRef, type Ranking, type Retrieval, type RetrievalEndpoint } from '../api/memory'
 
-// User 2026-11-06: industry terms, and these one-line texts are the only helper text here (P18: the graph layer is gone).
+// Industry terms, and these one-line texts are the only helper text here (the graph layer is gone).
 const layerName: Record<Layer, string> = { semantic: 'Semantic search' }
 const layerHelp: Record<Layer, string> = { semantic: 'Search by meaning.' }
 const SENT = 'Entries are sent to this API.'
 const NO_ENDPOINT = 'Register an API first.'
-// [field, label, min, max, step] per contract §4; step 1 means a whole number.
+// [field, label, min, max, step]; step 1 means a whole number.
 const rankingFields: Array<[keyof Ranking, string, number, number, number]> = [['top_k', 'Top K', 1, 20, 1], ['keyword_weight', 'Keyword weight', 0, 1, 0.05], ['semantic_weight', 'Semantic weight', 0, 1, 0.05],
   ['duplicate_threshold', 'Duplicate threshold', 0.5, 0.99, 0.01], ['min_similarity', 'Min similarity', 0, 0.9, 0.05], ['recency_weight', 'Recency weight', 0, 1, 0.05], ['half_life_days', 'Half-life (days)', 7, 3650, 1]]
 const keyOf = (ref: Pick<ModelRef, 'resource_id' | 'endpoint'> | null | undefined) => ref ? JSON.stringify([ref.resource_id, ref.endpoint]) : ''

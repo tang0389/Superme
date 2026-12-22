@@ -33,7 +33,7 @@ from superme.interfaces.tool_map import tool_map
 _STRING = {"type": "string"}
 _TAGS = {"type": "array", "items": _STRING, "maxItems": 10}
 _ID = {"type": "string", "description": "Entry id from memory_recall or memory_remember."}
-# P18: details are the precise part of the evidence; core/memory.py validates them, the schema stays short (every session reads it).
+# Details are the precise part of the evidence; core/memory.py validates them, the schema stays short (every session reads it).
 _DETAILS = {"type": "array", "maxItems": 20, "items": {"type": "object"}, "description": (
     "Precise facts for exact search, each with an optional condition, e.g. {kind:'version', subject:'qdrant-client', "
     "version:'1.20.0'}, {kind:'number', name:'timeout', value:30, unit:'s'}, {kind:'identifier', value:'HTTP_PROXY'}.")}
@@ -94,7 +94,7 @@ TOPIC_DESCRIPTION = ("Keep a topic page over memory entries: title, one-line des
                      "a topic with that title is already there. Agents cannot delete topics.")
 MEMORY_TOOLS = {"memory_remember": (REMEMBER_SCHEMA, REMEMBER_DESCRIPTION), "memory_update": (UPDATE_SCHEMA, UPDATE_DESCRIPTION),
                 "memory_recall": (RECALL_SCHEMA, RECALL_DESCRIPTION), "memory_topic": (TOPIC_SCHEMA, TOPIC_DESCRIPTION)}
-# P14 (user 2026-11-06): the opening stands alone within about 250 characters, the part ChatGPT keeps of these instructions.
+# The opening stands alone within about 250 characters, the part ChatGPT keeps of these instructions.
 INSTRUCTIONS = (
     "Superme shares the user's tools (MCP servers, model APIs, Python Tools), skills, a document library with an AI-kept wiki "
     "and an R&D memory across AI clients. Call memory_recall before non-trivial work; save reusable lessons with "
@@ -153,7 +153,7 @@ class EndpointTool(Tool):
 
     def __init__(self, gateway: APIGateway, connection: dict, endpoint: dict):
         description = endpoint["description"] or f"{endpoint['method']} {endpoint['path']}"
-        if endpoint["sample"] is not None:  # P9: the sample shows agents a working request
+        if endpoint["sample"] is not None:  # the sample shows agents a working request
             example = json.dumps(endpoint["sample"], ensure_ascii=False)
             description += "\nExample arguments: " + (example if len(example) <= 1500 else example[:1500] + " …")
         super().__init__(name=endpoint["gateway_name"], description=description,
@@ -172,7 +172,7 @@ class EndpointTool(Tool):
 
 
 class PythonTool(Tool):
-    """P10: one user-written Python function, run by ToolManager in a fresh process per call."""
+    """One user-written Python function, run by ToolManager in a fresh process per call."""
     _tools: ToolManager = PrivateAttr()
     _resource_id: str = PrivateAttr()
     _version: int = PrivateAttr()
@@ -225,7 +225,7 @@ class MemoryTool(Tool):
                                                         else "entries" if "entries" in result else "entry")
         except HubError as exc:
             fields["error_type"] = exc.code
-            detail_text = exc.message in (DETAILS_ERROR, FILTER_ERROR)  # P18: the details' own fixed text
+            detail_text = exc.message in (DETAILS_ERROR, FILTER_ERROR)  # the details' own fixed text
             raise ToolError(MEMORY_FIELDS_ERROR if exc.code == "validation_error" and not detail_text else exc.message) from None
         finally:
             fields["duration_ms"] = round((time.perf_counter() - started) * 1000, 3)
@@ -327,7 +327,7 @@ LIBRARY_ERROR = "Invalid library arguments."
 
 
 def _caller() -> str | None:
-    """The calling client's self-reported name (P19: graph writes record it)."""
+    """The calling client's self-reported name (graph writes record it)."""
     try:
         name = getattr(get_context().session.client_params.client_info, "name", None)
         return name[:64] if isinstance(name, str) and name else None
@@ -344,9 +344,9 @@ class LibraryTool(Tool):
         self._library = library
 
     def _call(self, arguments: dict[str, Any], client: str | None = None) -> tuple[dict, bytes | None]:
-        if self.name == "library_graph_write":  # P19: the graph checks its own fields and says what is wrong
+        if self.name == "library_graph_write":  # the graph checks its own fields and says what is wrong
             return self._library.graph.write(arguments, client), None
-        if self.name == "library_wiki_write":  # P24: the wiki says what is wrong, one reason per line
+        if self.name == "library_wiki_write":  # the wiki says what is wrong, one reason per line
             return self._library.wiki.write(arguments, client), None
         if self.name == "library_wiki_read":
             return self._library.wiki.read(arguments), None
@@ -454,7 +454,7 @@ class GatewayProvider(Provider):
 
     def _exposed(self) -> tuple[list, list, list]:
         """The user's exposed MCP tools, API endpoints and Tools (synchronous; callers run it off the event loop); tools/list
-        and the P14 tool map share it so the map always describes what is listed."""
+        and the tool map share it so the map always describes what is listed."""
         if not self.manager.runtime.started:
             return [], [], []
         return self.manager.exposed_tools(), self.gateway.exposed_endpoints(), self.tools.exposed()
@@ -471,7 +471,7 @@ class GatewayProvider(Provider):
             SkillTool(self.skills, name) for name in SKILL_TOOLS]
 
     def tool_map(self) -> str:
-        """P14: the tool map of what _list_tools exposes (synchronous; callers run it off the event loop)."""
+        """The tool map of what _list_tools exposes (synchronous; callers run it off the event loop)."""
         return tool_map(*self._exposed())
 
     async def _get_tool(self, name: str, version=None):
@@ -508,14 +508,14 @@ class ClientMiddleware(Middleware):
 
     async def _touch(self, context, *, call: bool) -> str | None:
         """The client's state. When the registry cannot be read, the one last read or set in this process
-        (P13, user 2026-11-06); None for a client never seen since start (refused, but not reported as disabled)."""
+        None for a client never seen since start (refused, but not reported as disabled)."""
         name, version = self._identity(context)
         try:
             return await asyncio.to_thread(self.registry.touch, name, version, call=call)
         except Exception:
             return self.registry.known(name)
 
-    # P9 (user 2026-11-02): a client is registered when it lists or calls tools, not at the handshake, so probes and
+    # A client is registered when it lists or calls tools, not at the handshake, so probes and
     # health checks that only shake hands (e.g. Claude Desktop's "<name>-era-probe") never appear on the Clients page.
     # Every later request only marks the client present (in memory, per session).
     async def on_request(self, context, call_next):
@@ -525,8 +525,8 @@ class ClientMiddleware(Middleware):
         return await call_next(context)
 
     def _map_for(self, name: str) -> str:
-        """P14: the tool map only for a client that may list tools; read without registering it (P9), and when the registry
-        cannot be read, the state last read in this process (P13), so a client never seen gets none."""
+        """The tool map only for a client that may list tools; read without registering it, and when the registry
+        cannot be read, the state last read in this process, so a client never seen gets none."""
         try:
             state = self.registry.state(name)
         except Exception:
@@ -534,7 +534,7 @@ class ClientMiddleware(Middleware):
         return self.tool_map() if state in (ENABLED, PENDING) else ""
 
     async def _with_map(self, context, result):
-        """P14: append the tool map to the instructions of an initialize or server/discover result."""
+        """Append the tool map to the instructions of an initialize or server/discover result."""
         if result is None or self.tool_map is None:
             return result
         try:
@@ -559,18 +559,18 @@ class ClientMiddleware(Middleware):
 
     async def on_list_tools(self, context, call_next):
         # A pending client sees the tools but cannot call them: most clients list tools once per session, so after
-        # Allow it works without reconnecting (user 2026-12-22).
+        # Allow it works without reconnecting.
         if await self._touch(context, call=False) not in (ENABLED, PENDING):
             return []
         return await call_next(context)
 
     async def on_call_tool(self, context, call_next):
-        """P13: every call through /mcp leaves one `client_call` log record (client, tool, status, duration), never its
+        """Every call through /mcp leaves one `client_call` log record (client, tool, status, duration), never its
         arguments or result."""
         started, status = time.perf_counter(), "error"
         try:
             state = await self._touch(context, call=True)
-            if state is None:  # user 2026-11-06: refuse when the registry cannot be read
+            if state is None:  #refuse when the registry cannot be read
                 status = "unavailable"
                 raise ToolError(self.UNCHECKED)
             if state != ENABLED:

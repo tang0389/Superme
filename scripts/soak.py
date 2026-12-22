@@ -1,4 +1,4 @@
-"""P9 long-running check against a running Superme: periodic tool calls plus resource samples.
+"""long-running check against a running Superme: periodic tool calls plus resource samples.
 
 Run in a terminal (the sandbox cannot reach local ports):
     python3 scripts/backend.py run python scripts/soak.py --hours 8

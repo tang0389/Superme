@@ -9,7 +9,7 @@ const NEW = 'new'
 const blank: TopicInput = { title: '', description: '', summary: '' }
 const toInput = (topic: Topic): TopicInput => ({ title: topic.title, description: topic.description, summary: topic.summary })
 
-/** P18 Topics view: agent-kept topic pages over the memories; the user can edit, take entries out and delete a topic. */
+/** Topics view: agent-kept topic pages over the memories; the user can edit, take entries out and delete a topic. */
 export function TopicsPane({ tabs, selectedId, onSelect, onOpenEntry }: { tabs: React.ReactNode; selectedId: string | undefined; onSelect: (id: string | undefined, replace?: boolean) => void; onOpenEntry: (entry: TopicEntry) => void }) {
   const client = useQueryClient()
   const list = useTopics()

@@ -5,7 +5,7 @@ import { SkillError, skillKeys, skillsAPI, type FolderImport, type Skill } from 
 import { displayError } from '../api/mcp'
 
 const REASONS: Record<string, string> = { skill_exists: 'already imported', skill_invalid: 'invalid SKILL.md', skill_too_large: 'too large', skill_copy_failed: 'copy failed' }
-// P9: one line for the Resources notice after a folder import.
+// One line for the Resources notice after a folder import.
 export function folderSummary(result: FolderImport): string {
   const skipped = result.skipped.map(item => `${item.path} (${REASONS[item.code] ?? item.message})`)
   const updated = result.updated.length ? ` Updated ${result.updated.length} imported from here before.` : ''

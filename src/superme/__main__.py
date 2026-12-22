@@ -1,4 +1,4 @@
-"""Run one loopback management server in the supervisor-managed environment."""
+"""Run one loopback management server in the managed environment."""
 
 from __future__ import annotations
 
@@ -122,7 +122,7 @@ async def _serve(app, port_override: int | None) -> None:
 
 
 def _explain(data_dir: Path, query: str, scope: str | None, tags: list[str]) -> int:
-    """P11 debugging: ask the running backend how recall ranks entries for a question, and print it."""
+    """debugging: ask the running backend how recall ranks entries for a question, and print it."""
     import urllib.error
     import urllib.request
 
@@ -198,7 +198,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         return 0
     try:
-        applied = backup.apply_pending(Path(args.data_dir).absolute())  # P18c: a restore chosen in Settings
+        applied = backup.apply_pending(Path(args.data_dir).absolute())  # a restore chosen in Settings
         if applied:
             print(applied)
     except backup.RestoreError as exc:
@@ -211,7 +211,7 @@ def main(argv: list[str] | None = None) -> int:
         app = create_app(Path(args.data_dir).absolute(),
                          ui_dir=Path(args.ui_dir).absolute() if args.ui_dir else None)
         asyncio.run(_serve(app, args.port))
-        if getattr(app.state, "restart", False):  # P18c: same command line and environment, same process
+        if getattr(app.state, "restart", False):  # same command line and environment, same process
             sys.stdout.flush(); sys.stderr.flush()
             os.execv(sys.executable, sys.orig_argv)
     except KeyboardInterrupt:

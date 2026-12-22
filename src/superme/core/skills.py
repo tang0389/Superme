@@ -28,10 +28,10 @@ MAX_SKILL_MD = 262144
 MAX_FILES = 2000
 MAX_BYTES = 64 * 1024 * 1024
 MAX_FRONTMATTER = 16384
-READ_MAX = 2 * 1024 * 1024  # P9 skill_read: one file
-MAX_BATCH = 200  # P9 folder import
+READ_MAX = 2 * 1024 * 1024  # skill_read: one file
+MAX_BATCH = 200  # folder import
 _NOT_SKILLS = {"node_modules", "__pycache__"}
-# P9 (user 2026-11-03): "owner/repo" or a github.com address, optionally /tree/<ref>/<folder>, is downloaded into
+# "owner/repo" or a github.com address, optionally /tree/<ref>/<folder>, is downloaded into
 # <data>/skill-sources/ and imported from there; nothing is installed into any agent.
 _GITHUB_SOURCE = re.compile(r"(?:https?://github\.com/)?([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9_.-]{1,100}?)(?:\.git)?(?:/tree/([^/\s]+)(?:/(\S*?))?)?/?")
 MAX_ARCHIVE = 64 * 1024 * 1024
@@ -100,7 +100,7 @@ def source_directory(value) -> Path:
 
 
 def read_header(source: Path) -> tuple[str, dict, str]:
-    """Validate SKILL.md of a skill directory. The copy is named after the header (P9, user 2026-11-03:
+    """Validate SKILL.md of a skill directory. The copy is named after the header (
     a folder such as `my-skill-folder` holding `name: my-skill` is accepted)."""
     skill_md = source / "SKILL.md"
     try:
@@ -153,7 +153,7 @@ def copy_files(source: Path, files: list[Path], destination: Path) -> None:
 
 
 def _refreshes(method):
-    """P16: after every skill change (even a failed or partial one) the clients folder follows the database."""
+    """After every skill change (even a failed or partial one) the clients folder follows the database."""
     @functools.wraps(method)
     def wrapper(self, *args, **kwargs):
         try:
@@ -169,7 +169,7 @@ class SkillManager:
     def __init__(self, runtime):
         self.runtime = runtime
         # Commit plus directory swap is short; serializing it keeps two overlapping
-        # reimports (or a reimport and a delete) from interleaving their renames. P16: the clients
+        # reimports (or a reimport and a delete) from interleaving their renames. the clients
         # folder is rewritten under the same lock, so it never copies a copy in mid-swap.
         self._swap = threading.Lock()
 
@@ -183,11 +183,11 @@ class SkillManager:
         return self.runtime.paths.data / "skills" / (resource_id + suffix)
 
     def clients_folder(self) -> Path:
-        """P16: <data_dir>/clients, absolute, as exports and snippets name it."""
+        """<data_dir>/clients, absolute, as exports and snippets name it."""
         return self.runtime.paths.data.resolve() / "clients"
 
     def refresh_clients(self) -> None:
-        """P16: rewrite the clients folder from the enabled skills. Never raises: the skill change itself already
+        """Rewrite the clients folder from the enabled skills. Never raises: the skill change itself already
         succeeded, and the next change or start writes it again."""
         try:
             with self._swap:
@@ -195,7 +195,7 @@ class SkillManager:
         except Exception as exc:
             try:
                 self.runtime.log("clients_refresh_failed", error_type=type(exc).__name__)
-            except Exception:  # an unwritable log must not undo the skill change or stop the start (contract §2)
+            except Exception:  # an unwritable log must not undo the skill change or stop the start
                 pass
 
     def enabled_copies(self) -> list[tuple[str, Path]]:
@@ -292,7 +292,7 @@ class SkillManager:
 
     @_refreshes
     def create(self, path) -> dict:
-        """P9 (user 2026-11-03): a folder holding a SKILL.md is one skill; any other folder imports every skill
+        """A folder holding a SKILL.md is one skill; any other folder imports every skill
         found inside it (at most four levels down, hidden folders skipped), updates the ones already imported
         from the same place, and reports the ones it skipped. A GitHub address is downloaded first."""
         text = path.strip() if isinstance(path, str) else ""
@@ -304,11 +304,11 @@ class SkillManager:
             owner, repo, ref, folder = match.groups()
             origin = f"{owner}/{repo}" + (f"/tree/{ref}" + (f"/{folder}" if folder else "") if ref else "")
         source = source_directory(path)
-        collection = f"{match.group(1)}/{match.group(2)}" if match else source.name  # P9: one group in the list per batch
+        collection = f"{match.group(1)}/{match.group(2)}" if match else source.name  # one group in the list per batch
         if (source / "SKILL.md").exists():
             try:
                 return self._create_one(source, origin=origin, commit=commit)
-            except HubError as exc:  # P9 review: importing the same place again updates it, as the form says
+            except HubError as exc:  # importing the same place again updates it, as the form says
                 existing = self._same_source(source) if exc.code == "skill_exists" else None
                 if existing is None:
                     raise
@@ -368,7 +368,7 @@ class SkillManager:
 
     @_refreshes
     def restored(self, source: Path, record: dict) -> dict:
-        """P26: a skill from a backup's files, keeping where it was first imported from and whether it was on."""
+        """A skill from a backup's files, keeping where it was first imported from and whether it was on."""
         text = lambda key: record.get(key) if isinstance(record.get(key), str) else None  # noqa: E731
         item = self._create_one(source, text("collection"), text("origin"), text("commit"), record.get("enabled") is True)
         with self.store.transaction(write=True) as connection:
@@ -377,7 +377,7 @@ class SkillManager:
 
     @_refreshes
     def reimport(self, resource_id: str, expected_version: int) -> dict:
-        """Reimport: a local folder is read again; a skill from GitHub is pulled again first (user 2026-11-14)."""
+        """Reimport: a local folder is read again; a skill from GitHub is pulled again first."""
         with self.store.transaction() as connection:
             _, skill = self._current(connection, _id(resource_id))
         commit = None
@@ -459,7 +459,7 @@ class SkillManager:
             raise HubError("not_found", "Skill files were not found.", 404) from None
         return {"skill_md": text}
 
-    # ----- P9 gateway tools: skill_list / skill_read over the enabled copies (read-only, nothing is run) -----
+    # ----- gateway tools: skill_list / skill_read over the enabled copies (read-only, nothing is run) -----
 
     def tool_list(self) -> dict:
         return {"skills": [{"name": item["skill_name"], "description": item["frontmatter"].get("description", "")}
@@ -492,7 +492,7 @@ class SkillManager:
         result = {"name": name, "path": relative, "total_lines": len(lines), "start_line": start + 1, "end_line": end,
                   "text": body, "next_start_line": end + 1 if end < len(lines) else None}
         if relative == "SKILL.md":
-            # P9 (user 2026-11-03): where the skill's copy is on this computer, so an agent that can run
+            # Where the skill's copy is on this computer, so an agent that can run
             # commands runs the skill's scripts from there; the path stays the same across re-imports.
             result["directory"] = str(root)
             result["files"] = sorted(file.relative_to(root).as_posix() for file in root.rglob("*")

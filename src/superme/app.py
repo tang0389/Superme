@@ -53,8 +53,8 @@ def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | N
     memory = MemoryStore(runtime)
     retrieval = MemoryRetrieval(runtime, memory, gateway)
     library = Library(runtime)
-    library.graph = Graph(runtime, library)  # P19: the Library knowledge graph
-    library.wiki = Wiki(runtime, library)  # P24: the Library wiki
+    library.graph = Graph(runtime, library)  # the Library knowledge graph
+    library.wiki = Wiki(runtime, library)  # the Library wiki
     clients = ClientRegistry(runtime, enable_new=enable_new_clients)
     skills = SkillManager(runtime)
     tools = ToolManager(runtime, credentials)
@@ -67,7 +67,7 @@ def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | N
     mcp_http = mcp.http_app(path="/mcp", transport="streamable-http", stateless_http=False, session_idle_timeout=1800)
 
     async def daily_backups() -> None:
-        """P18b: checked at start and then hourly; a failed copy only logs and the next hour retries."""
+        """Checked at start and then hourly; a failed copy only logs and the next hour retries."""
         while True:
             try:
                 await run_in_threadpool(backup.daily, runtime.paths)
@@ -83,12 +83,12 @@ def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | N
         try:
             await run_in_threadpool(runtime.start)
             backups = asyncio.create_task(daily_backups())
-            try:  # P20c: papers left unused before P20c; never fails the start
+            try:  # papers left unused by older versions; never fails the start
                 await run_in_threadpool(library.graph.tidy)
             except Exception as exc:
                 with suppress(HubError):
                     await run_in_threadpool(runtime.log, "graph_tidy_failed", error_type=type(exc).__name__)
-            await run_in_threadpool(skills.refresh_clients)  # P16: rebuilt at every start; never fails the start
+            await run_in_threadpool(skills.refresh_clients)  # rebuilt at every start; never fails the start
             manager.open()
             tools.open()
             gateway.open()

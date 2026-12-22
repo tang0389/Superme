@@ -7,7 +7,7 @@ import { displayError } from '../api/mcp'
 import { editorName } from '../api/memory'
 import { GraphError, graphAPI, graphKeys, nodeTypes, type Evidence, type List, type Location, type LogItem, type MapRelation, type NodeHead, type NodeType, type PaperHead, type PaperInfo, type RecordHead, type RecordLink, type Relation, type Result, type SourceStatus } from '../api/graph'
 
-// P19 §6, P20 §3, P20c, P21: the Graph view of the Library: the map, and one kind of page, a node's details, in a dialog (user 2026-11-16).
+// The Graph view of the Library: the map, and one kind of page, a node's details, in a dialog.
 // Read-only apart from deleting a node, a relation or a result and taking a paper or record off a node; hidden items carry a Hidden badge.
 type Select = (node?: string, replace?: boolean) => void
 type Open = (location: Location) => void
@@ -17,12 +17,12 @@ type Removal = { kind: 'node' | 'relation' | 'result'; id: string; name: string 
 
 const label = (text: string) => text.charAt(0).toUpperCase() + text.slice(1).replace(/_/g, ' ')
 const derivedText: Record<string, string> = { children: 'Subdirections', followups: 'Follow-ups', team_followups: 'Same-team follow-ups' }
-const roleText: Record<string, string> = { sft: 'SFT', rl: 'RL', evaluated_on: 'Evaluated on' }  // P21: record roles
+const roleText: Record<string, string> = { sft: 'SFT', rl: 'RL', evaluated_on: 'Evaluated on' }  // record roles
 const roleLabel = (role: string) => roleText[role] ?? label(role)
 const amount = (result: Result) => result.unit === '%' ? `${result.value}%` : result.unit ? `${result.value} ${result.unit}` : String(result.value)
 const settingText = (result: Result) => Object.entries(result.setting).map(([key, value]) => ['model', 'note'].includes(key) ? String(value) : `${label(key)} ${value}`).join(' · ')
 const recordNames = (list?: RecordHead[]) => list?.length ? list.map(item => item.name).join(', ') : null
-const sourceText: Record<SourceStatus, string> = { quote: 'Quote', paper: 'Paper', none: 'Missing' }  // P20b: no Unsourced list; a missing source is tagged
+const sourceText: Record<SourceStatus, string> = { quote: 'Quote', paper: 'Paper', none: 'Missing' }  // no Unsourced list; a missing source is tagged
 const ids = (paper: PaperHead) => paper.identifiers.map(item => `${item.type}:${item.value}`).join(' · ')
 const isPaper = (item: NodeHead | PaperHead): item is PaperHead => 'title' in item
 const named = (value: unknown) => isObject(value) ? [value.name, value.title].find((item): item is string => typeof item === 'string') : undefined
@@ -59,7 +59,7 @@ function Section({ title, list, counted = true, children }: { title: string; lis
 function Facts({ rows }: { rows: [string, ReactNode][] }) {
   return <dl className="detail-facts">{rows.filter(([, value]) => value !== null && value !== undefined && value !== '').map(([name, value]) => <div key={name}><span>{name}</span><strong>{value}</strong></div>)}</dl>
 }
-// Delete confirmations follow the Memory page (user 2026-11-16): a dialog naming the item, then Cancel or Confirm delete.
+// Delete confirmations follow the Memory page: a dialog naming the item, then Cancel or Confirm delete.
 function DeleteDialog({ title, text, pending, error, onCancel, onConfirm, action = 'Confirm delete' }: { title?: string; text: string; pending: boolean; error: unknown; onCancel: () => void; onConfirm: () => void; action?: string }) {
   return <Modal open={!!title} onOpenChange={value => { if (!value) onCancel() }} title={title ?? ''} description={`${text} This cannot be undone.`}>
     {error ? <p role="alert" className="field-error">{displayError(error)}</p> : null}
@@ -69,7 +69,7 @@ function DeleteDialog({ title, text, pending, error, onCancel, onConfirm, action
 function Row({ node, selected, onSelect }: { node: NodeHead; selected: boolean; onSelect: Select }) {
   return <button type="button" className={`collection-item ${selected ? 'selected' : ''} ${node.hidden ? 'agent-hidden' : ''}`} aria-pressed={selected} onClick={() => onSelect(node.id)}><span><strong>{node.name}</strong><small>{label(node.type)}</small></span><Hidden hidden={node.hidden} /></button>
 }
-// P20: a type's nodes nest under the same-type nodes they sit under (kids), opened level by level; a node with several such parents
+// A type's nodes nest under the same-type nodes they sit under (kids), opened level by level; a node with several such parents
 // shows under each.
 function Tree({ items, depth, kids, open, toggle, selected, onSelect }: { items: NodeHead[]; depth: number; kids: (id: string) => NodeHead[]; open: Set<string>; toggle: (id: string) => void; selected?: string; onSelect: Select }) {
   return <>{items.map(item => { const children = kids(item.id)
@@ -82,7 +82,7 @@ function Tree({ items, depth, kids, open, toggle, selected, onSelect }: { items:
     </Fragment> })}</>
 }
 
-// P20c (user 2026-11-16): a paper is material of nodes, so it shows only here: its row opens to its details, and one attached here can be
+// A paper is material of nodes, so it shows only here: its row opens to its details, and one attached here can be
 // taken off this node (a paper nothing uses any more then goes, its file stays). A paper cited as a Source goes with its relation.
 function PaperItem({ paper, role, attachment, node, onOpen }: { paper: PaperInfo; role: string; attachment?: string; node: string; onOpen: Open }) {
   const client = useQueryClient()
@@ -99,7 +99,7 @@ function PaperItem({ paper, role, attachment, node, onOpen }: { paper: PaperInfo
   </li>
 }
 
-// P21 (user 2026-11-17): a training data or evaluation record is material of nodes like a paper: its row opens to its details and it can be
+// A training data or evaluation record is material of nodes like a paper: its row opens to its details and it can be
 // taken off this node (a record nothing uses any more then goes).
 function RecordItem({ link, node, onOpen }: { link: RecordLink; node: string; onOpen: Open }) {
   const client = useQueryClient()
@@ -123,7 +123,7 @@ function RecordItem({ link, node, onOpen }: { link: RecordLink; node: string; on
   </li>
 }
 
-// P21: a result row opens to every technique's value on the same evaluation and metric, best first (from the evaluation's record).
+// A result row opens to every technique's value on the same evaluation and metric, best first (from the evaluation's record).
 function Ranking({ result, onNode }: { result: Result; onNode: Pick }) {
   const page = useQuery({ queryKey: [...graphKeys.all, 'record', result.evaluation.id], queryFn: () => graphAPI.record(result.evaluation.id), ...options })
   if (page.isPending) return loading
@@ -146,7 +146,7 @@ function ResultTable({ results, onNode, onOpen, onDelete }: { results: Result[];
       {open === result.id && <tr><td colSpan={6}><Ranking result={result} onNode={onNode} /></td></tr>}</Fragment>)}</tbody></table></div>
 }
 
-// A node's details (P19 §6): the page the map's Details button and Files' Show in graph open in a dialog.
+// A node's details: the page the map's Details button and Files' Show in graph open in a dialog.
 function NodeView({ id, onNode, onGone, onOpen, onLog }: { id: string; onNode: Pick; onGone: () => void; onOpen: Open; onLog?: (target: LogTarget) => void }) {
   const client = useQueryClient()
   const page = useQuery({ queryKey: [...graphKeys.all, 'node', id], queryFn: () => graphAPI.node(id), ...options })
@@ -202,7 +202,7 @@ function NodeView({ id, onNode, onGone, onOpen, onLog }: { id: string; onNode: P
   </>
 }
 
-// P20c §2 (user 2026-11-16): Files' Show in graph. Every node whose details show a paper of this file, one collapsible section each (as a
+// Files' Show in graph. Every node whose details show a paper of this file, one collapsible section each (as a
 // provider's endpoints), only the first open; a section's locate button shows that node on the map. Grey when no paper points here.
 export function ShowInGraph({ folder, path, onOpen, onPick }: { folder: string; path: string; onOpen: Open; onPick: (node: string, locate: boolean) => void }) {
   const found = useQuery({ queryKey: [...graphKeys.all, 'file', folder, path], queryFn: () => graphAPI.file(folder, path), ...options })
@@ -241,7 +241,7 @@ function itemText(row: LogItem, names: Record<string, string>) {
   if (!record) return ''
   const end = (value: unknown) => typeof value === 'string' ? names[value] : named(value), type = typeof record.type === 'string' ? record.type : ''
   if (row.kind === 'relation') return end(record.source) && end(record.target) ? `${end(record.source)} ${type.replace(/_/g, ' ')} ${end(record.target)}` : label(type)
-  if (row.kind === 'result') return [end(record.technique), record.metric, end(record.evaluation) && `on ${end(record.evaluation)}`].filter(Boolean).join(' ')  // P21
+  if (row.kind === 'result') return [end(record.technique), record.metric, end(record.evaluation) && `on ${end(record.evaluation)}`].filter(Boolean).join(' ')  
   return row.kind === 'attachment' ? roleLabel(typeof record.role === 'string' ? record.role : '') : named(record) ?? ''
 }
 function changes(row: LogItem): [string, unknown][] {
@@ -250,8 +250,8 @@ function changes(row: LogItem): [string, unknown][] {
   const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(key => !key.startsWith('updated_') && JSON.stringify(before[key]) !== JSON.stringify(after[key]))
   return [['Before', Object.fromEntries(keys.map(key => [key, before[key]]))], ['After', Object.fromEntries(keys.map(key => [key, after[key]]))]]
 }
-// P20b: a paper delete also lists the items that only lost their reference to it (kind source); they are not deleted
-const cascaded = (value: unknown, lost = false): number => Array.isArray(value) ? value.filter(item => isObject(item) && item.kind !== 'reference' && (item.kind === 'source') === lost).length : 0  // P21: a reference is only unlinked
+// A paper delete also lists the items that only lost their reference to it (kind source); they are not deleted
+const cascaded = (value: unknown, lost = false): number => Array.isArray(value) ? value.filter(item => isObject(item) && item.kind !== 'reference' && (item.kind === 'source') === lost).length : 0  // a reference is only unlinked
 // Names of every node already loaded in this view, so a relation's ends can be named when the log stores only ids.
 function known(client: QueryClient) {
   const names: Record<string, string> = {}
@@ -282,7 +282,7 @@ function LogTable({ item }: { item?: string }) {
   </>
 }
 
-// P20 §3: the map. Fruchterman–Reingold from a circle in the order the API gives, a fixed number of steps and no randomness, so the
+// The map. Fruchterman–Reingold from a circle in the order the API gives, a fixed number of steps and no randomness, so the
 // same data always draws the same picture, turned to landscape; drawn in SVG so every node is an ordinary focusable button.
 type Point = [number, number]
 type Box = [number, number, number, number]
@@ -392,7 +392,7 @@ export default function LibraryGraph({ tabs, selected, onSelect, onOpen }: { tab
   const [open, setOpen] = useState<Set<string>>(() => new Set())
   const [log, setLog] = useState<LogTarget>()
   const [details, setDetails] = useState(false)
-  // §3 (user 2026-11-15): the sidebar's type groups start closed, a type filter opens its own. v0.30.1 (user 2026-11-18): the right side is
+  // The sidebar's type groups start closed, a type filter opens its own. the right side is
   // empty until a node is selected, then the map around it; any selection recentres it, and Details opens its details in a dialog.
   const [groups, setGroups] = useState<Set<NodeType>>(() => new Set())
   useEffect(() => { const value = search.trim(); if (!value) return setTerm(''); const timer = setTimeout(() => setTerm(value), 300); return () => clearTimeout(timer) }, [search])
@@ -417,11 +417,11 @@ export default function LibraryGraph({ tabs, selected, onSelect, onOpen }: { tab
   if (query.isPending) body = loading
   else if (query.isError) body = <Failed error={query.error} retry={() => { void query.refetch() }} />
   else if (term && results.data) {
-    const nodes = results.data.nodes.filter(fits)  // P20c: papers are not listed; they show in the details of their nodes
+    const nodes = results.data.nodes.filter(fits)  // papers are not listed; they show in the details of their nodes
     heading = 'Results'; count = nodes.length
     body = count ? nodes.map(row) : <EmptyState title="No matches" icon={Search} />
   } else if (overview.data) {
-    // §3 (user 2026-11-15): one expandable group per type (only the filtered one under a type filter); a group opens to its top level
+    // One expandable group per type (only the filtered one under a type filter); a group opens to its top level
     // by name, and a node opens to the same-type nodes under it (subdirections, based_on) as the graph has them; otherwise it stays flat.
     const { counts } = overview.data, kinds = type ? [type as NodeType] : [...nodeTypes]
     const total = (kind: NodeType) => { const found = listed.data?.[kind]; return found ? found.items.length + found.more : counts[kind] }

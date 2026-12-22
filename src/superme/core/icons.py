@@ -1,4 +1,4 @@
-"""P9 (user 2026-11-03): a logo for an MCP server or a skill, found from where it came from.
+"""A logo for an MCP server or a skill, found from where it came from.
 
 The caller first uses the server's own MCP icon. Then: the GitHub organization that publishes the package
 or skill (personal accounts give no icon, so the UI shows a letter), and for a remote server the favicon of
@@ -131,7 +131,7 @@ def skill_icon(source: Path, name: str) -> str | None:
     return _organization_avatar(owner) if owner else None
 
 
-# v0.30.1 (user 2026-11-18): every official icon is downloaded once into <data>/image-cache and shown from there;
+# Every official icon is downloaded once into <data>/image-cache and shown from there;
 # Settings' Clear cache (Cached images) removes them and the next view downloads them again.
 CACHE = "image-cache"
 MAX_IMAGE = 1_048_576

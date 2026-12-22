@@ -1,4 +1,4 @@
-"""Structured work-experience entries maintained by agents (P11), with a table-local FTS5 index and version history; P18 typed
+"""Structured work-experience entries maintained by agents, with a table-local FTS5 index and version history; typed
 details (version, number, identifier) are the precise part of the evidence and filter recall."""
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from .memory_rules import fuzzy_matches, shingle_index
 from .store import memory_details, memory_entries, memory_history, memory_index_state, memory_topic_entries, memory_topics
 
 MAX_TITLE, MAX_BODY, MAX_SCOPE, MAX_TAGS, MAX_TAG = 120, 4000, 200, 10, 32
-RECALL_LIMIT, RECALL_MAX, RECALL_BYTES, SIMILAR = 5, 20, 8192, 5  # P12: 5 candidates as in memory-lancedb-pro and LangMem
+RECALL_LIMIT, RECALL_MAX, RECALL_BYTES, SIMILAR = 5, 20, 8192, 5  # 5 candidates as in memory-lancedb-pro and LangMem
 LIST_LIMIT, LIST_MAX = 50, 200
 _CJK = r"[぀-ヿ㐀-鿿豈-﫿]"
 _TOKEN = re.compile(_CJK + r"+|[^\s぀-ヿ㐀-鿿豈-﫿]+")
@@ -120,7 +120,7 @@ def filter_error() -> HubError:
 
 
 def _detail_text(value, maximum: int, error, *, empty: bool = False) -> str:
-    """Review P18: a lone surrogate cannot be stored as UTF-8 and would make later reads of the entry fail, so it is refused here."""
+    """A lone surrogate cannot be stored as UTF-8 and would make later reads of the entry fail, so it is refused here."""
     try:
         text = _text(value, maximum, empty=empty)
         text.encode("utf-8")
@@ -392,7 +392,7 @@ class MemoryStore:
 
     def recall(self, *, query: str | None = None, scope: str | None = None, tags: list[str] | None = None,
                limit: int = RECALL_LIMIT, suppressed: bool = False, allowed: set[str] | None = None) -> list[dict]:
-        """Rows matching the filters; bm25 order with a query, otherwise newest first; allowed: only these ids (P18 detail and
+        """Rows matching the filters; bm25 order with a query, otherwise newest first; allowed: only these ids (detail and
         unfiled filters)."""
         match = fts_query(query) if query else None
         if query and match is None:
@@ -407,7 +407,7 @@ class MemoryStore:
         sql += " ORDER BY bm25(memory_fts), e.updated_at DESC" if match is not None else " ORDER BY e.updated_at DESC, e.seq DESC"
         with self.store.transaction() as connection:
             rows = [typed(row) for row in connection.exec_driver_sql(sql, tuple(params)).mappings()]
-        if scope is not None:  # P12: ignore case and surrounding blanks, the same comparison as the other lanes
+        if scope is not None:  # ignore case and surrounding blanks, the same comparison as the other lanes
             rows = [row for row in rows if same_scope(row["scope"], scope)]
         if tags:
             rows = [row for row in rows if set(tags) <= set(row["tags"])]
@@ -498,7 +498,7 @@ class MemoryStore:
 
     def remember(self, fields: dict, allow_similar: bool, source_client: str | None,
                  near: list[tuple[str, float]] = ()) -> dict:
-        """P12: candidates are listed for the calling agent to decide, as Mem0, memory-lancedb-pro and LangMem leave it to an
+        """Candidates are listed for the calling agent to decide, as Mem0, memory-lancedb-pro and LangMem leave it to an
         LLM. near: (id, cosine) of entries whose vectors pass the Duplicate threshold, closest first."""
         scores: dict[str, tuple[str, float]] = {}
         if not allow_similar:  # titles: Graphiti's fuzzy name rule, computed before taking the write lock
@@ -533,7 +533,7 @@ class MemoryStore:
 
     @staticmethod
     def _scope_hint(connection, entry_id: str, scope: str) -> dict:
-        """P12: a scope no other enabled entry uses gets the list of known scopes, so agents converge on one vocabulary."""
+        """A scope no other enabled entry uses gets the list of known scopes, so agents converge on one vocabulary."""
         used = connection.exec_driver_sql(
             "SELECT trim(scope), COUNT(*) FROM memory_entries WHERE suppressed = 0 AND id != ? "
             "GROUP BY lower(trim(scope)) ORDER BY COUNT(*) DESC, trim(scope)", (entry_id,)).all()

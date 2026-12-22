@@ -3,7 +3,7 @@ import { isObject } from './api'
 import { MCPError, type MCPExtra } from './mcp'
 import { authHeaders, tokenRequired } from './token'
 
-// P10: a Tool is one user-written Python function, run once per call; the schema comes from its signature at test time.
+// A Tool is one user-written Python function, run once per call; the schema comes from its signature at test time.
 export interface ToolConfig { file: string; function: string; interpreter?: string; cwd?: string; env?: Record<string, MCPExtra> }
 export interface Tool {
   id: string

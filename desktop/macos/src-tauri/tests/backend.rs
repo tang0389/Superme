@@ -1,4 +1,4 @@
-//! P8 contract §3/§5: the pure functions of `superme_desktop::backend`, without Tauri or a real backend.
+//! The pure functions of `superme_desktop::backend`, without Tauri or a real backend.
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};

@@ -1,4 +1,4 @@
-"""P14: the tool map appended to Superme's MCP instructions.
+"""The tool map appended to Superme's MCP instructions.
 
 The user's exposed tools by source (MCP servers, API endpoints by capability, Tools), built from what Superme has saved each
 time a client starts a session, so agents whose clients load tools on demand know what exists and which words to search.
@@ -11,7 +11,7 @@ import re
 
 HEADER = ("Tools from the user's own sources in Superme, listed by source. If your client loads tools on demand, search "
           "with these prefixes, names or capability words.")
-# CORE_SCOPE §2: capability labels only describe an endpoint to the user and agents; their order and glosses are fixed.
+# Capability labels only describe an endpoint to the user and agents; their order and glosses are fixed.
 CAPABILITIES = (("generate", "write or chat"), ("decide", "classify, judge or choose"), ("embed", "text to vectors"),
                 ("rerank", "order candidates by relevance"), ("search", "search the web or a corpus"),
                 ("other", "other or unlabelled endpoints"))

@@ -1,4 +1,4 @@
-// P19 §5/§6, P20 §2, P20c, P21: the Library graph over HTTP. Hidden items come with `hidden: true`; nodes, relations and results can be
+// The Library graph over HTTP. Hidden items come with `hidden: true`; nodes, relations and results can be
 // deleted and a paper or a record taken off a node.
 import { isObject } from './api'
 import { MCPError } from './mcp'
@@ -17,23 +17,23 @@ export interface Relation extends Stamps { id: string; type: string; source: Nod
 export interface List<T> { items: T[]; more: number }
 export interface Direction extends NodeHead { children: Direction[] }
 export interface Overview { directions: Direction[]; counts: Record<NodeType | 'paper' | 'training_data' | 'evaluation' | 'result', number> }
-// P21 (user 2026-11-17): training data and evaluations are records on nodes, like papers; a result is a technique's value on an evaluation.
+// Training data and evaluations are records on nodes, like papers; a result is a technique's value on an evaluation.
 export interface RecordHead { id: string; type: 'training_data' | 'evaluation'; kind: string; name: string; aliases: string[]; hidden?: boolean }
 export interface RecordLink { attachment: string; role: string; record: RecordHead; evidence: Evidence | null; source_status: SourceStatus; hidden?: boolean }
 export interface Result extends Stamps { id: string; technique: NodeHead; evaluation: RecordHead; metric: string; value: number; unit: string | null; lower_is_better: boolean; setting: Record<string, string | number>; evidence: Evidence | null; source_status: SourceStatus; hidden?: boolean }
 export interface Comparison { metric: string; unit?: string | null; lower_is_better: boolean; results: Result[]; more: number }
 export interface RecordPage { record: RecordHead & { description: string; derived_from?: RecordHead[]; overlaps?: RecordHead[]; adopts?: RecordHead[] }; upstream?: RecordHead[]; downstream?: RecordHead[]; adopted_by?: RecordHead[]; overlapped_by?: RecordHead[]; comparison?: Comparison[] }
 export interface SearchResult { nodes: NodeHead[]; papers: PaperHead[] }
-// P20c (user 2026-11-16): a paper is material of nodes, shown only in their details, attached (with a role) or cited as a source.
+// A paper is material of nodes, shown only in their details, attached (with a role) or cited as a source.
 export interface PaperInfo extends PaperHead { locations?: Location[]; authors?: string[]; venue?: string | null; updated_by?: string | null; updated_at?: string }
 export interface NodePage { node: GraphNode; papers: List<{ attachment: string; role: string; paper: PaperInfo }>; cited?: { paper: PaperInfo }[]; outgoing: List<Relation>; incoming: List<Relation>; derived: Record<string, List<(NodeHead & { count?: number }) | PaperHead>>; records?: List<RecordLink>; results?: Result[] }
 export interface PaperUse { node: NodeHead; role: string | null; relation?: Relation | null; record?: RecordHead | null; result?: Result | null }
-export interface FilePapers { items: { paper: PaperHead; uses: PaperUse[] }[] }  // P20c: Show in graph for one file
+export interface FilePapers { items: { paper: PaperHead; uses: PaperUse[] }[] }  // Show in graph for one file
 export interface LogItem { id: number; time: string; client: string; op: 'create' | 'update' | 'delete'; kind: string; item: string; before: unknown; after: unknown; cascade: unknown; hidden?: boolean }
 export interface LogPage { items: LogItem[]; next: number | null }
 export interface MapRelation { id: string; type: string; source: string; target: string; hidden?: boolean }
 export interface GraphMap { nodes: NodeHead[]; relations: MapRelation[]; more: number }
-export interface Listed extends NodeHead { parents: string[] }  // P20: same-type nodes it sits under (subdirections, based_on)
+export interface Listed extends NodeHead { parents: string[] }  // same-type nodes it sits under (subdirections, based_on)
 export type Listing = Partial<Record<NodeType, List<Listed>>>
 export class GraphError extends MCPError {}
 
@@ -106,7 +106,7 @@ export const graphAPI = {
   removeNode: (id: string) => call<void>(`/nodes/${at(id)}`, null, 'DELETE'),
   removeRelation: (id: string) => call<void>(`/relations/${at(id)}`, null, 'DELETE'),
   file: (folder: string, path: string) => call(`/papers${query({ folder, path })}`, as<FilePapers>(isFilePapers)),
-  removeAttachment: (id: string) => call<void>(`/attachments/${at(id)}`, null, 'DELETE'),  // P20c: off this node; an unused paper goes, its file stays
-  record: (id: string) => call(`/records/${at(id)}`, as<RecordPage>(isRecordPage)),  // P21: shown inside node details only
+  removeAttachment: (id: string) => call<void>(`/attachments/${at(id)}`, null, 'DELETE'),  // off this node; an unused paper goes, its file stays
+  record: (id: string) => call(`/records/${at(id)}`, as<RecordPage>(isRecordPage)),  // shown inside node details only
   removeResult: (id: string) => call<void>(`/results/${at(id)}`, null, 'DELETE'),
 }

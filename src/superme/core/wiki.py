@@ -1,4 +1,4 @@
-"""P24 (user 2026-12-08): the Library wiki. Markdown pages Agents maintain inside Superme, next to the knowledge graph and
+"""The Library wiki. Markdown pages Agents maintain inside Superme, next to the knowledge graph and
 independent of it: both link only files in registered folders, and the graph never cites a wiki page. Superme guards the
 boundaries (paths hidden from Agents, links that exist, versions), never the content. Pages link pages with [[name]] and files
 with library:<folder>/<path>; a moved file is found again by content and its path rewritten in place (not an edit: the
@@ -25,7 +25,7 @@ from .store import wiki_history as H, wiki_pages as W
 NAME_MAX, TEXT_MAX, SEARCH_MAX, HISTORY_MAX, SNIPPET, INDEX = 120, 1 << 20, 100, 50, 200, "INDEX"
 _BAD_NAME = re.compile(r"[/#\[\]|\x00-\x1f\x7f]")
 # A Markdown link destination, [text](dest) or ![alt](dest), bare (one level of balanced parentheses) or in <...>, in a link that
-# closes (an optional title, then ")"): the only place a file link or its placeholder stands (§3). Whitespace is ASCII, as in CommonMark.
+# closes (an optional title, then ")"): the only place a file link or its placeholder stands. Whitespace is ASCII, as in CommonMark.
 _GAP = r"[ \t]*\n?[ \t]*"
 _DEST = re.compile(rf"(\]\({_GAP})(<[^<>\n]*>|[^\s()<>]*(?:\([^\s()<>]*\)[^\s()<>]*)*)(?=(?:[ \t\n]{_GAP}(?:\"[^\"]*\"|'[^']*'|\([^()]*\)){_GAP})?{_GAP}\))", re.ASCII)
 # Anything else that reads as library: or unavailable: (any case, escapes and character references decoded): refused in Agent writes.
@@ -83,7 +83,7 @@ def _slots(text: str) -> list[tuple[int, int, str]]:
 
 def _strays(text: str) -> Counter:
     """library: and unavailable: outside file-link destinations, as Markdown would read them (prose, autolinks, reference
-    definitions, code, escaped forms). Agents may not add any: only links in the §3 forms are masked (§5)."""
+    definitions, code, escaped forms). Agents may not add any: only links in the forms are masked."""
     out, last = [], 0
     for start, end, dest in _slots(text):
         if _raw(dest) is not None or _PLACEHOLDER.fullmatch(_bare(dest)):
@@ -120,7 +120,7 @@ def _dest(folder: str, path: str, fragment: str, angle: bool = False) -> str:
 
 
 def _settled(text: str, links: list, strays: Counter) -> bool:
-    """§5 by construction, for every text Superme stores: it reads back as exactly these file links in order and adds no other
+    """By construction, for every text Superme stores: it reads back as exactly these file links in order and adds no other
     library: or unavailable: text, and so does the same text with every file link masked."""
     found = _raws(text)
     if [f[:2] for *_, f in found] != [link[:2] for link in links] or _strays(text) - strays:
@@ -229,7 +229,7 @@ class _Look:
         return self.states[(folder, path)]
 
     def masked(self, text: str, version: int) -> str:
-        """§5: a file link Agents cannot read (hidden, missing, dangling) keeps its text; its address becomes unavailable:V.N."""
+        """A file link Agents cannot read (hidden, missing, dangling) keeps its text; its address becomes unavailable:V.N."""
         out, last = [], 0
         for number, (start, end, dest, (folder, path, _)) in enumerate(_raws(text), 1):
             if self.state(folder, path) != "ok":  # <...> stays <...>: a bare placeholder would take in what follows it
@@ -238,7 +238,7 @@ class _Look:
         return "".join(out) + text[last:]
 
     def track(self, folder: str, path: str, mark: dict) -> tuple[str, str, dict] | None:
-        """§3, as the graph follows its locations: the file as it reads now (moved, its folder renamed, or edited in place); a
+        """As the graph follows its locations: the file as it reads now (moved, its folder renamed, or edited in place); a
         directory only follows its folder's new name."""
         if "sha256" not in mark:
             home = next((f for f in self.folders if f["id"] == mark["folder_id"]), None)
@@ -275,7 +275,7 @@ class Wiki:
     # ----- reading -----
 
     def _tracked(self, rows: list[dict], look: _Look) -> list[dict]:
-        """The pages with moved files found again; each new path is written into the current text in place (§3)."""
+        """The pages with moved files found again; each new path is written into the current text in place."""
         fixes, out = {}, []
         for row in rows:
             moves = {}
@@ -468,7 +468,7 @@ class Wiki:
     @staticmethod
     def _draft(arguments: dict, row: dict | None, look: _Look) -> tuple[str, list[str], set, set, str]:
         """The text a create or edit asks for, from the page as it is now (as the Agent read it, masked); the file links it adds,
-        compared in that masked text, so a hidden address an Agent writes is new and refused like a missing one (§5)."""
+        compared in that masked text, so a hidden address an Agent writes is new and refused like a missing one."""
         current, version = (row["text"], row["version"]) if row else ("", None)
         seen = look.masked(current, version) if row else ""
         if "old" in arguments or "new" in arguments:
@@ -536,7 +536,7 @@ class Wiki:
 
     @staticmethod
     def _check_pages(connection, links: set, name: str, mine: str, look: _Look) -> list[str]:
-        """Pages and anchors, checked in the text the Agent sees (masked), so no hidden address answers a guess (§5)."""
+        """Pages and anchors, checked in the text the Agent sees (masked), so no hidden address answers a guess."""
         errors = []
         for target, anchor in sorted(links, key=lambda link: (link[0] or "", link[1] or "")):
             other = None if target is None or _key(target) == _key(name) else \
@@ -583,7 +583,7 @@ class Wiki:
         return {"page": new, "version": version, "relinked": relinked}
 
     def _delete(self, name, client: str, base_version: int | None) -> dict:
-        """An Agent's delete (base_version given) is refused while other pages link here; the user's is not (§7)."""
+        """An Agent's delete (base_version given) is refused while other pages link here; the user's is not."""
         with self.store.transaction(write=True) as connection:
             row = connection.execute(select(W).where(W.c.name_key == _key(name if isinstance(name, str) else ""))).mappings().first()
             if row is None:
@@ -603,7 +603,7 @@ class Wiki:
         self._delete(name, "user", None)
 
     def restore(self, name, version) -> dict:
-        """§0.1: the user writes an old version back as the newest, under the current name; links are not checked again and the
+        """The user writes an old version back as the newest, under the current name; links are not checked again and the
         page's fingerprints (kept for every file it ever linked) still find moved files."""
         with self.store.transaction(write=True) as connection:
             row = connection.execute(select(W).where(W.c.name_key == _key(name if isinstance(name, str) else ""))).mappings().first()

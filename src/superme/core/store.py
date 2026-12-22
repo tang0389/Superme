@@ -40,7 +40,7 @@ resources = Table(
     CheckConstraint("length(name) BETWEEN 1 AND 80", name="name_length"),
     CheckConstraint("length(description) <= 500", name="description_length"),
 )
-# v0.30.2 (user 2026-11-19): the order the Resources page shows a list in, for display only: every list Superme returns, Agents' included,
+# The order the Resources page shows a list in, for display only: every list Superme returns, Agents' included,
 # keeps the order resources were added in. A list is mcp, api, skill or tool (resource ids) or endpoints:<connection id> (endpoint names).
 ui_order = Table(
     "ui_order", metadata,
@@ -56,7 +56,7 @@ mcp_servers = Table(
     Column("last_test_at", String(32), nullable=True),
     Column("last_error", JSON, nullable=True),
     Column("tools", JSON, nullable=False),
-    Column("icon", JSON, nullable=True),  # P9: the server's own logo (https URL or data:image URI) from its last test
+    Column("icon", JSON, nullable=True),  # the server's own logo (https URL or data:image URI) from its last test
 )
 
 credentials = Table(
@@ -92,9 +92,9 @@ skills = Table(
     Column("file_count", Integer, nullable=False),
     Column("byte_count", Integer, nullable=False),
     Column("imported_at", String(32), nullable=False),
-    Column("icon", JSON, nullable=True),  # P9: the publisher's logo, when a GitHub organization publishes the skill
-    Column("collection", Text, nullable=True),  # P9: the folder or owner/repo a batch import came from; None for one skill
-    Column("origin", Text, nullable=True),  # v0.24.1: the GitHub address Reimport pulls again; None for a local folder
+    Column("icon", JSON, nullable=True),  # the publisher's logo, when a GitHub organization publishes the skill
+    Column("collection", Text, nullable=True),  # the folder or owner/repo a batch import came from; None for one skill
+    Column("origin", Text, nullable=True),  # the GitHub address Reimport pulls again; None for a local folder
     Column("commit", String(40), nullable=True),  # the GitHub commit last downloaded (the archive's comment); None if unknown
 )
 
@@ -122,7 +122,7 @@ memory_entries = Table(
     Column("use_count", Integer, nullable=False, server_default="0"),
 )
 
-# P11: earlier versions of an entry (the snapshot is the entry as it was at `version`).
+# Earlier versions of an entry (the snapshot is the entry as it was at `version`).
 memory_history = Table(
     "memory_history", metadata,
     Column("seq", Integer, primary_key=True, autoincrement=True),
@@ -133,7 +133,7 @@ memory_history = Table(
     Column("changed_at", String(32), nullable=False),
 )
 
-# P11: one row (id 1) holding the optional retrieval layers and the ranking parameters.
+# One row (id 1) holding the optional retrieval layers and the ranking parameters.
 memory_retrieval = Table(
     "memory_retrieval", metadata,
     Column("id", Integer, primary_key=True),
@@ -141,7 +141,7 @@ memory_retrieval = Table(
     Column("version", Integer, nullable=False),
 )
 
-# P11: per entry and layer, the content hash the layer last processed; a different hash means pending.
+# Per entry and layer, the content hash the layer last processed; a different hash means pending.
 memory_index_state = Table(
     "memory_index_state", metadata,
     Column("entry_id", String(36), ForeignKey("memory_entries.id", ondelete="CASCADE"), primary_key=True),
@@ -152,7 +152,7 @@ memory_index_state = Table(
     Column("error", String(200), nullable=True),
 )
 
-# P18: typed details of an entry (version, number, identifier); `key` is the compared form, `data` the detail as returned.
+# Typed details of an entry (version, number, identifier); `key` is the compared form, `data` the detail as returned.
 memory_details = Table(
     "memory_details", metadata,
     Column("seq", Integer, primary_key=True, autoincrement=True),
@@ -162,7 +162,7 @@ memory_details = Table(
     Column("data", JSON, nullable=False),
 )
 
-# P18: topic pages that agents keep over the entries; the references are rows of their own, added and removed as a set.
+# Topic pages that agents keep over the entries; the references are rows of their own, added and removed as a set.
 memory_topics = Table(
     "memory_topics", metadata,
     Column("id", String(36), primary_key=True),
@@ -194,7 +194,7 @@ clients = Table(
     Column("pending", Boolean, nullable=False, server_default="0"),  # waiting for the user's first Allow or Don't allow
 )
 
-# P10: one user-written Python function per Tool; `tool` is what the last good test found (gateway name, schema,
+# One user-written Python function per Tool; `tool` is what the last good test found (gateway name, schema,
 # docstring, interpreter) and stays through later failed tests and config edits.
 tools = Table(
     "tools", metadata,
@@ -213,13 +213,13 @@ library_folders = Table(
     Column("path", Text, nullable=False, unique=True),
     Column("description", Text, nullable=False),
     Column("excluded", JSON, nullable=False),
-    Column("included", JSON, nullable=False),  # P17: paths shown to Agents below a hidden path
+    Column("included", JSON, nullable=False),  # paths shown to Agents below a hidden path
     Column("version", Integer, nullable=False),
     Column("created_at", String(32), nullable=False),
     Column("updated_at", String(32), nullable=False),
 )
 
-# P19: the Library knowledge graph. Concepts are nodes, papers attach to nodes, every write leaves a log row.
+# The Library knowledge graph. Concepts are nodes, papers attach to nodes, every write leaves a log row.
 _STAMPS = ("created_by", "updated_by", "created_at", "updated_at")
 graph_nodes = Table(
     "graph_nodes", metadata,
@@ -288,7 +288,7 @@ graph_log = Table(
     Column("after", JSON, nullable=True),
     Column("cascade", JSON, nullable=True),
 )
-# P21 (user 2026-11-17): training data and evaluations are records like papers, attached to nodes (never nodes themselves); a result is
+# Training data and evaluations are records like papers, attached to nodes (never nodes themselves); a result is
 # a technique's value on an evaluation record under a setting, with its quote.
 graph_records = Table(
     "graph_records", metadata,
@@ -329,7 +329,7 @@ graph_results = Table(
 )
 RECORD_TABLES = (graph_records, graph_record_links, graph_results)
 GRAPH_TABLES = (graph_nodes, graph_papers, graph_identifiers, graph_relations, graph_attachments, graph_log, *RECORD_TABLES)
-# P24 (user 2026-12-08): the Library wiki, Markdown pages Agents maintain. A page keeps the fingerprints of every file it ever linked;
+# The Library wiki, Markdown pages Agents maintain. A page keeps the fingerprints of every file it ever linked;
 # its history keeps the newest version in full and each older one as a line delta from the version after it.
 wiki_pages = Table(
     "wiki_pages", metadata,
@@ -368,7 +368,7 @@ _MEMORY_FTS = (
     "CREATE TRIGGER memory_ad AFTER DELETE ON memory_entries BEGIN "
     "INSERT INTO memory_fts(memory_fts, rowid, title_search, search) VALUES ('delete', old.seq, old.title_search, old.search); END",
     _MEMORY_AU := (
-        # P11: only the indexed columns; a use count or a flag change leaves the FTS row alone.
+        # Only the indexed columns; a use count or a flag change leaves the FTS row alone.
         "CREATE TRIGGER memory_au AFTER UPDATE OF title_search, search ON memory_entries BEGIN "
         "INSERT INTO memory_fts(memory_fts, rowid, title_search, search) VALUES ('delete', old.seq, old.title_search, old.search); "
         "INSERT INTO memory_fts(rowid, title_search, search) VALUES (new.seq, new.title_search, new.search); END"),
@@ -456,17 +456,17 @@ def _migration_12(connection: Connection) -> None:
     connection.exec_driver_sql("DROP TRIGGER memory_au")
     connection.exec_driver_sql(_MEMORY_AU)
     for table in (memory_history, memory_retrieval, memory_index_state):
-        table.create(connection, checkfirst=False)  # P18: the P11 graph tables are no longer made; migration 14 drops old ones
+        table.create(connection, checkfirst=False)  # the memory graph tables are no longer made; migration 14 drops old ones
 
 
 def _migration_13(connection: Connection) -> None:
-    # P17. Migration 7 creates library_folders from the current table definition, which already has the column.
+    # Migration 7 creates library_folders from the current table definition, which already has the column.
     if "included" not in {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(library_folders)")}:
         connection.exec_driver_sql("ALTER TABLE library_folders ADD COLUMN included JSON NOT NULL DEFAULT '[]'")
 
 
 def _migration_14(connection: Connection) -> None:
-    # P18: the knowledge-graph layer is gone (derived data; entries, history and entry vectors stay).
+    # The knowledge-graph layer is gone (derived data; entries, history and entry vectors stay).
     for name in ("memory_relationships", "memory_mentions", "memory_entities"):
         connection.exec_driver_sql(f"DROP TABLE IF EXISTS {name}")
     connection.exec_driver_sql("DELETE FROM memory_index_state WHERE layer = 'graph'")
@@ -482,7 +482,7 @@ def _migration_14(connection: Connection) -> None:
 
 
 def _migration_15(connection: Connection) -> None:
-    # v0.24.1: Reimport pulls GitHub skills again. A batch from a repository recorded owner/repo as its collection;
+    # Reimport pulls GitHub skills again. A batch from a repository recorded owner/repo as its collection;
     # a single skill downloaded from GitHub has no such record and is updated by importing its address again.
     if "origin" not in {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(skills)")}:  # a new database already has it
         connection.exec_driver_sql("ALTER TABLE skills ADD COLUMN origin TEXT")
@@ -490,19 +490,19 @@ def _migration_15(connection: Connection) -> None:
 
 
 def _migration_16(connection: Connection) -> None:
-    # The commit a GitHub skill was imported at, for the backup's resource list (user 2026-11-14); unknown until the next download.
+    # The commit a GitHub skill was imported at, for the backup's resource list; unknown until the next download.
     if "commit" not in {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(skills)")}:
         connection.exec_driver_sql('ALTER TABLE skills ADD COLUMN "commit" VARCHAR(40)')
 
 
 def _migration_17(connection: Connection) -> None:
-    # P19: the Library knowledge graph.
+    # The Library knowledge graph.
     for table in GRAPH_TABLES:
         table.create(connection, checkfirst=False)
 
 
 def _migration_18(connection: Connection) -> None:
-    # P20b (user 2026-11-16): no more Superseded. A superseded entry stays hidden from Agents as a disabled one; its superseded version,
+    # No more Superseded. A superseded entry stays hidden from Agents as a disabled one; its superseded version,
     # with the reason and the replacing entry, is kept in its history as the next edit would keep it.
     for row in connection.exec_driver_sql("SELECT id, version, title, approach, outcome, scope, tags, verified, pinned, suppressed, superseded_reason, "
                                           "superseded_by, updated_by, updated_at FROM memory_entries WHERE superseded").mappings().all():
@@ -520,24 +520,24 @@ def _migration_18(connection: Connection) -> None:
 
 
 def _migration_19(connection: Connection) -> None:
-    # P21: training data and evaluation records, their attachments, and results. Migration 17 already makes them on a new database.
+    # Training data and evaluation records, their attachments, and results. Migration 17 already makes them on a new database.
     for table in RECORD_TABLES:
         table.create(connection, checkfirst=True)
 
 
 def _migration_20(connection: Connection) -> None:
-    # v0.30.2: the order the Resources page shows its lists in.
+    # The order the Resources page shows its lists in.
     ui_order.create(connection, checkfirst=False)
 
 
 def _migration_21(connection: Connection) -> None:
-    # P24: the Library wiki.
+    # The Library wiki.
     wiki_pages.create(connection, checkfirst=False)
     wiki_history.create(connection, checkfirst=False)
 
 
 def _migration_22(connection: Connection) -> None:
-    # v0.34.1: new clients wait for approval; existing ones keep their switch. Migration 6 creates clients from the
+    # New clients wait for approval; existing ones keep their switch. Migration 6 creates clients from the
     # current table definition, which already has the column.
     if "pending" not in {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(clients)")}:
         connection.exec_driver_sql("ALTER TABLE clients ADD COLUMN pending BOOLEAN NOT NULL DEFAULT 0")

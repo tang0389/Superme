@@ -164,7 +164,7 @@ async def enable_mcp_server(request: Request, id: str, payload: MCPEnabled):
 
 @router.post("/api/v1/mcp/servers/{id}/oauth/start")
 async def start_mcp_oauth(request: Request, id: str, payload: MCPVersion):
-    """P22: the authorization URL to open in the system browser; the browser comes back to /oauth/callback."""
+    """The authorization URL to open in the system browser; the browser comes back to /oauth/callback."""
     port = request.url.port or request.app.state.runtime.settings.port
     return await ready_manager(request).oauth_start(id, payload.expected_version, f"http://127.0.0.1:{port}/oauth/callback")
 
@@ -183,7 +183,7 @@ async def sign_out_mcp_oauth(request: Request, id: str, expected_version: Annota
 
 @router.get("/oauth/callback")
 async def mcp_oauth_callback(request: Request):
-    """P22: no access token here (a browser navigation); only a state Superme issued counts. Plain text, nothing echoed
+    """No access token here (a browser navigation); only a state Superme issued counts. Plain text, nothing echoed
     before the state matched."""
     status, text = await ready_manager(request).oauth_callback(dict(request.query_params))
     return PlainTextResponse(text, status_code=status, headers={"Cache-Control": "no-store"})
@@ -455,7 +455,7 @@ async def put_ranking(request: Request, payload: RankingConfig):
 
 @router.put("/api/v1/memory/retrieval/{layer}")
 async def put_unknown_layer(request: Request, layer: str):
-    """P18: the knowledge-graph layer is gone; any other layer name is not found (not 405)."""
+    """The knowledge-graph layer is gone; any other layer name is not found (not 405)."""
     raise HubError("not_found", "Resource not found.", 404)
 
 
@@ -570,7 +570,7 @@ def ready_graph(request: Request):
     return request.app.state.library.graph
 
 
-# P19: the user's view of the Library knowledge graph includes items hidden from Agents, marked hidden.
+# The user's view of the Library knowledge graph includes items hidden from Agents, marked hidden.
 @router.get("/api/v1/library/graph")
 async def graph_overview(request: Request, depth: int = 2):
     return await run_in_threadpool(ready_graph(request).query, {"depth": depth}, agents=False)
@@ -598,13 +598,13 @@ async def graph_node(request: Request, id: str, depth: int = 2):
 
 @router.get("/api/v1/library/graph/records/{id}")
 async def graph_record(request: Request, id: str):
-    # P21 (user 2026-11-17): a record shows inside node details (a result row's ranking, a record row's details), never as a page.
+    # A record shows inside node details (a result row's ranking, a record row's details), never as a page.
     return await run_in_threadpool(ready_graph(request).query, {"record": id}, agents=False)
 
 
 @router.get("/api/v1/library/graph/papers")
 async def graph_papers(request: Request, folder: str | None = None, path: str | None = None):
-    return await run_in_threadpool(ready_graph(request).papers_at, folder, path)  # P20c: Show in graph for one file
+    return await run_in_threadpool(ready_graph(request).papers_at, folder, path)  # Show in graph for one file
 
 
 @router.get("/api/v1/library/graph/log")
@@ -626,19 +626,19 @@ async def graph_delete_relation(request: Request, id: str):
 
 @router.delete("/api/v1/library/graph/attachments/{id}", status_code=204)
 async def graph_delete_attachment(request: Request, id: str):
-    # P20c (user 2026-11-16): the user takes a paper off a node; a paper nothing uses any more goes with it, its file stays.
+    # The user takes a paper off a node; a paper nothing uses any more goes with it, its file stays.
     await run_in_threadpool(ready_graph(request).remove, "attachment", id)
     return Response(status_code=204)
 
 
 @router.delete("/api/v1/library/graph/results/{id}", status_code=204)
 async def graph_delete_result(request: Request, id: str):
-    # P21: the user deletes one result; a record or paper nothing uses any more goes with it.
+    # The user deletes one result; a record or paper nothing uses any more goes with it.
     await run_in_threadpool(ready_graph(request).remove, "result", id)
     return Response(status_code=204)
 
 
-# P24: the user's view of the Library wiki (full addresses, file links marked); Agents use library_wiki_read / _write.
+# The user's view of the Library wiki (full addresses, file links marked); Agents use library_wiki_read / _write.
 def ready_wiki(request: Request):
     ready_runtime(request)
     return request.app.state.library.wiki
@@ -688,7 +688,7 @@ async def backup_modules(request: Request):
 
 @router.get("/api/v1/backup")
 async def create_backup(request: Request, modules: str | None = None):
-    """P26: ?modules=memory,graph,... chooses the modules; none given means all."""
+    """?modules=memory,graph,... chooses the modules; none given means all."""
     runtime = ready_runtime(request)
     chosen = backup_module.modules(modules.split(",") if modules is not None else None)
     started = time.perf_counter()
@@ -735,7 +735,7 @@ async def _json_body(request: Request) -> dict | None:
 
 @router.post("/api/v1/backup/restore/check")
 async def check_backup(request: Request):
-    """P26: the modules a daily backup or an uploaded file holds, with counts; an upload is kept under a token until restored."""
+    """The modules a daily backup or an uploaded file holds, with counts; an upload is kept under a token until restored."""
     runtime = ready_runtime(request)
     body = await _json_body(request)
     if body is not None:
@@ -755,8 +755,8 @@ async def check_backup(request: Request):
 
 @router.post("/api/v1/backup/restore", status_code=202)
 async def restore_backup(request: Request):
-    """P18c: check and keep the chosen backup, then restart; `python -m superme` applies it before the backend starts.
-    P26: {"file", "modules"} adds the chosen resources now (gaps only) and restores the chosen data modules at the restart."""
+    """Check and keep the chosen backup, then restart; `python -m superme` applies it before the backend starts.
+    {"file", "modules"} adds the chosen resources now (gaps only) and restores the chosen data modules at the restart."""
     runtime = ready_runtime(request)
     body = await _json_body(request)
     resources = None
@@ -818,7 +818,7 @@ async def clear_storage(request: Request):
 
 @router.get("/api/v1/icons")
 async def resource_icon(request: Request, src: Annotated[str, Query(min_length=9, max_length=2048)]):
-    """v0.30.1 (user 2026-11-18): a resource's official icon from the image cache, downloaded on first view."""
+    """A resource's official icon from the image cache, downloaded on first view."""
     runtime = ready_runtime(request)
 
     def known() -> bool:  # only icons of the user's own resources
@@ -845,7 +845,7 @@ async def list_clients(request: Request):
 
 @router.get("/api/v1/clients/{name:path}/activity")
 async def client_activity(request: Request, name: str):
-    """P13: the client's newest calls through /mcp, newest first (tool names and outcomes only)."""
+    """The client's newest calls through /mcp, newest first (tool names and outcomes only)."""
     return {"items": await run_in_threadpool(ready_clients(request).activity, name)}
 
 

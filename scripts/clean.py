@@ -1,7 +1,7 @@
 """Remove regenerable workspace caches. Lists by default; deletes only with --yes.
 
 Only the fixed allowlist below is ever touched. User data (.local/backend/state), the Python
-environment (.local/p0/venv) and the toolchains (.local/rust, .local/python) are never on it.
+environment (.local/venv) and the toolchains (.local/rust, .local/python) are never on it.
 """
 from __future__ import annotations
 
@@ -23,11 +23,9 @@ CACHES = [
     (".cache/npm", "npm download cache; packages download again on the next install"),
     (".cache/uv", "uv download cache; packages download again on the next sync"),
     (".local/backend/pytest", "pytest temporary directories"),
-    (".local/p0/pytest", "pytest temporary directories"),
     (".local/tmp", "scratch files"),
     ("tests/*/.artifacts", "test run artifacts"),
-    (".local/backend/*.log", "old acceptance logs"),
-    (".local/p0/*.log", "old acceptance logs"),
+    (".local/backend/*.log", "old logs"),
 ]
 
 

@@ -27,14 +27,14 @@ function HealthStatus() {
   return <><footer className="statusbar"><div className="backend-state" aria-live="polite"><span className={`health-dot ${pending ? 'pending' : unavailable ? 'unavailable' : 'connected'}`} />{status}{unavailable && <IconButton label="Retry health check" onClick={() => { void health.refetch() }}><RefreshCw size={13} /></IconButton>}</div><button type="button" className="diagnostics-trigger" onClick={() => setDiagnostics(true)}><Activity size={14} />Connection diagnostics<ChevronRight size={12} /></button></footer><Modal open={diagnostics} onOpenChange={setDiagnostics} title="Connection diagnostics" description="A read-only check of the local backend; it changes no resources or tool permissions."><div className="diagnostic-summary"><span className={`health-dot ${pending ? 'pending' : unavailable ? 'unavailable' : 'connected'}`} /><strong>{status}</strong><button type="button" className="button compact" disabled={pending} onClick={() => { void health.refetch() }}>{pending ? <LoaderCircle size={14} className="spin" /> : <RefreshCw size={14} />}Retry</button></div><dl className="diagnostic-facts"><div><dt>Request</dt><dd>GET /backend/health</dd></div>{!pending && !unavailable && health.data && <><div><dt>Response</dt><dd>HTTP {health.data.httpStatus}</dd></div><div><dt>Checked at</dt><dd>{health.data.checkedAt}</dd></div></>}</dl>{!pending && unavailable && <p className="diagnostic-error" role="alert">{health.error instanceof Error ? health.error.message : 'Health check failed. Retry.'}</p>}{!pending && !unavailable && health.data && <pre className="diagnostic-result" aria-label="Actual health response">{JSON.stringify(health.data.payload, null, 2)}</pre>}<p className="diagnostic-note">Only the result of this health check is shown here. See the local backend log for details.</p></Modal></>
 }
 
-// P20c §4: Back and Forward over the places the user went to, as in Finder.
+// Back and Forward over the places the user went to, as in Finder.
 function HistoryButtons() {
   const { back, forward, canBack, canForward } = useNav()
   return <div className="history-buttons"><IconButton label="Back" disabled={!canBack} onClick={back}><ChevronLeft size={17} /></IconButton><IconButton label="Forward" disabled={!canForward} onClick={forward}><ChevronRight size={17} /></IconButton></div>
 }
 
 function Workspace() {
-  // The theme survives a reload (user 2026-11-26): kept in this window's localStorage, like the token.
+  // The theme survives a reload: kept in this window's localStorage, like the token.
   const [theme, setTheme] = useState<Theme>(() => { try { const saved = localStorage.getItem('superme.theme'); return saved === 'light' || saved === 'dark' ? saved : 'system' } catch { return 'system' } })
   const chooseTheme = (next: Theme) => {
     setTheme(next)

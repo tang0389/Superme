@@ -1,4 +1,4 @@
-"""Build the standalone Superme.app from this checkout (P23); `dmg` then packs it for another Mac."""
+"""Build the standalone Superme.app from this checkout; `dmg` then packs it for another Mac."""
 from __future__ import annotations
 
 import argparse
@@ -42,7 +42,7 @@ def run(command: list, **kwargs) -> None:
 
 def base_python() -> Path:
     """The uv-managed CPython the development environment was made from (python-build-standalone)."""
-    config = (ROOT / ".local/p0/venv/pyvenv.cfg").read_text()
+    config = (ROOT / ".local/venv/pyvenv.cfg").read_text()
     home = Path(re.search(r"^home = (.+)$", config, re.M)[1].strip())
     return home.parent.resolve()
 
