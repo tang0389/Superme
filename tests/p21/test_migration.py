@@ -54,7 +54,7 @@ def test_a_schema_18_database_upgrades_to_19_and_backups_carry_records_and_resul
                 saved, response = view(), active.get('/api/v1/backup')
                 assert response.status_code == 200 and active.delete(f'{GRAPH}/nodes/{DAPO}').status_code == 204 and 'not found' in g.missing(record=mix)
     with closing(sqlite3.connect(database)) as db:
-        assert db.execute('PRAGMA user_version').fetchone() == (21,) and db.execute('PRAGMA integrity_check').fetchone() == ('ok',)
+        assert db.execute('PRAGMA user_version').fetchone() == (22,) and db.execute('PRAGMA integrity_check').fetchone() == ('ok',)
     added = set(tables(database)) - before - {'ui_order', 'wiki_pages', 'wiki_history'}  # v0.30.2's display order is not part of backups; P24's wiki is empty here
     (snapshot := tmp_path / 'snapshot.sqlite').write_bytes(zipfile.ZipFile(io.BytesIO(response.content)).read('graph.sqlite'))  # P26 (supervisor): the graph module's file
     assert len(added) == 3 and all(tables(snapshot)[name] > 0 for name in added), (added, tables(snapshot))

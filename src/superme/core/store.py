@@ -18,7 +18,7 @@ from .errors import HubError
 from .paths import RuntimePaths
 
 
-SCHEMA_VERSION = 21
+SCHEMA_VERSION = 22
 metadata = MetaData()
 resources = Table(
     "resources", metadata,
@@ -191,6 +191,7 @@ clients = Table(
     Column("last_seen", String(32), nullable=False),
     Column("calls", Integer, nullable=False),
     Column("enabled", Boolean, nullable=False),
+    Column("pending", Boolean, nullable=False, server_default="0"),  # waiting for the user's first Allow or Don't allow
 )
 
 # P10: one user-written Python function per Tool; `tool` is what the last good test found (gateway name, schema,
@@ -535,10 +536,17 @@ def _migration_21(connection: Connection) -> None:
     wiki_history.create(connection, checkfirst=False)
 
 
+def _migration_22(connection: Connection) -> None:
+    # v0.34.1: new clients wait for approval; existing ones keep their switch. Migration 6 creates clients from the
+    # current table definition, which already has the column.
+    if "pending" not in {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(clients)")}:
+        connection.exec_driver_sql("ALTER TABLE clients ADD COLUMN pending BOOLEAN NOT NULL DEFAULT 0")
+
+
 MIGRATIONS = ((1, _migration_1), (2, _migration_2), (3, _migration_3), (4, _migration_4), (5, _migration_5),
               (6, _migration_6), (7, _migration_7), (8, _migration_8), (9, _migration_9), (10, _migration_10),
               (11, _migration_11), (12, _migration_12), (13, _migration_13), (14, _migration_14), (15, _migration_15), (16, _migration_16), (17, _migration_17), (18, _migration_18), (19, _migration_19),
-              (20, _migration_20), (21, _migration_21))
+              (20, _migration_20), (21, _migration_21), (22, _migration_22))
 
 
 class SQLiteStore:

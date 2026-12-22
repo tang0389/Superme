@@ -215,6 +215,21 @@ pub fn healthy(url: &str, instance_id: &str) -> bool {
     }
 }
 
+/// The clients waiting for the user's approval, as (name, first_seen); None when the backend did not answer.
+pub fn pending_clients(url: &str, token: &str) -> Option<Vec<(String, String)>> {
+    match http_request("GET", url, "/api/v1/clients", PROBE_TIMEOUT, Some(token)) {
+        Ok((200, body)) => parse_pending(&body),
+        _ => None,
+    }
+}
+
+pub fn parse_pending(body: &str) -> Option<Vec<(String, String)>> {
+    let value: serde_json::Value = serde_json::from_str(body).ok()?;
+    let text = |item: &serde_json::Value, key: &str| item.get(key).and_then(|value| value.as_str()).unwrap_or_default().to_string();
+    Some(value.get("items")?.as_array()?.iter().filter(|item| item.get("pending") == Some(&serde_json::Value::Bool(true)))
+        .map(|item| (text(item, "name"), text(item, "first_seen"))).collect())
+}
+
 /// Ask the backend to stop; true when it accepted (202).
 pub fn request_shutdown(url: &str, token: &str) -> bool {
     matches!(http_request("POST", url, "/api/v1/shutdown", PROBE_TIMEOUT, Some(token)), Ok((202, _)))

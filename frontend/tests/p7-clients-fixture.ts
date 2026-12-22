@@ -3,13 +3,13 @@ import { expect, vi } from 'vitest'
 import { onboarding } from './contract-helpers'
 import { failure, reply, type Recorded } from './p2a-mcp-fixture'
 
-export type Client = { name: string; version: string | null; first_seen: string; last_seen: string; calls: number; enabled: boolean; online: boolean }
+export type Client = { name: string; version: string | null; first_seen: string; last_seen: string; calls: number; enabled: boolean; online: boolean; pending: boolean }
 export const clientsRoot = '/backend/api/v1/clients'
 export const onboardingRoot = '/backend/api/v1/onboarding'
 const SENTINEL = 'trace-7a8b9c0d'
 const unauthorized = () => failure(401, 'unauthorized', `Access token is required. ${SENTINEL}`)
 export function dto(overrides: Partial<Client> = {}): Client {
-  return { name: 'Claude Code', version: '2.1.0', first_seen: '2026-10-28T08:00:00+00:00', last_seen: '2026-10-28T09:30:00+00:00', calls: 12, enabled: true, online: true, ...overrides }
+  return { name: 'Claude Code', version: '2.1.0', first_seen: '2026-10-28T08:00:00+00:00', last_seen: '2026-10-28T09:30:00+00:00', calls: 12, enabled: true, online: true, pending: false, ...overrides }
 }
 let contractViolations: unknown[] = []
 export function expectNoContractViolations() {
@@ -56,7 +56,7 @@ export function mockClients(initial: { clients?: Client[]; skills?: string[] } =
       expect(Object.keys(body ?? {})).toEqual(['enabled'])
       expect(typeof body!.enabled).toBe('boolean')
       if (state.writeFailure) { state.writeFailure = false; return failure(500, 'internal_error', `内部错误 ${SENTINEL}`) }
-      const next = { ...item, enabled: body!.enabled as boolean }
+      const next = { ...item, enabled: body!.enabled as boolean, pending: false }
       state.clients = state.clients.map((candidate) => candidate.name === name ? next : candidate)
       return reply(next)
     }

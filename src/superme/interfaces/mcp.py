@@ -20,7 +20,7 @@ from pydantic import PrivateAttr
 
 from superme.core.api_config import schema_from_sample
 from superme.core.api_gateway import APIGateway
-from superme.core.clients import ClientRegistry, client_name, client_version
+from superme.core.clients import ENABLED, PENDING, ClientRegistry, client_name, client_version
 from superme.core.errors import HubError
 from superme.core.mcp_manager import MCPManager, tool_identity
 from superme.core.library import Library
@@ -485,6 +485,7 @@ class ClientMiddleware(Middleware):
     """Registers self-reported clients when they list or call tools and enforces the per-client enable switch."""
 
     DISABLED = "Client is not enabled in Superme; turn it on under Clients."
+    PENDING = "This client is waiting for approval. Ask the user to allow it in the Superme window, then try again."
     UNCHECKED = "Superme could not check this client right now; try again."
 
     def __init__(self, registry: ClientRegistry, tool_map=None):
@@ -505,8 +506,8 @@ class ClientMiddleware(Middleware):
                 info = None
         return client_name(getattr(info, "name", None)), client_version(getattr(info, "version", None))
 
-    async def _touch(self, context, *, call: bool) -> bool | None:
-        """Whether the client is enabled. When the registry cannot be read, the switch last read or set in this process
+    async def _touch(self, context, *, call: bool) -> str | None:
+        """The client's state. When the registry cannot be read, the one last read or set in this process
         (P13, user 2026-11-06); None for a client never seen since start (refused, but not reported as disabled)."""
         name, version = self._identity(context)
         try:
@@ -525,12 +526,12 @@ class ClientMiddleware(Middleware):
 
     def _map_for(self, name: str) -> str:
         """P14: the tool map only for a client that may list tools; read without registering it (P9), and when the registry
-        cannot be read, the switch last read in this process (P13), so a client never seen gets none."""
+        cannot be read, the state last read in this process (P13), so a client never seen gets none."""
         try:
-            enabled = self.registry.enabled(name)
+            state = self.registry.state(name)
         except Exception:
-            enabled = self.registry.known(name)
-        return self.tool_map() if enabled else ""
+            state = self.registry.known(name)
+        return self.tool_map() if state in (ENABLED, PENDING) else ""
 
     async def _with_map(self, context, result):
         """P14: append the tool map to the instructions of an initialize or server/discover result."""
@@ -557,7 +558,9 @@ class ClientMiddleware(Middleware):
         return await self._with_map(context, await call_next(context))
 
     async def on_list_tools(self, context, call_next):
-        if not await self._touch(context, call=False):
+        # A pending client sees the tools but cannot call them: most clients list tools once per session, so after
+        # Allow it works without reconnecting (user 2026-12-22).
+        if await self._touch(context, call=False) not in (ENABLED, PENDING):
             return []
         return await call_next(context)
 
@@ -566,13 +569,13 @@ class ClientMiddleware(Middleware):
         arguments or result."""
         started, status = time.perf_counter(), "error"
         try:
-            enabled = await self._touch(context, call=True)
-            if enabled is None:  # user 2026-11-06: refuse when the registry cannot be read
+            state = await self._touch(context, call=True)
+            if state is None:  # user 2026-11-06: refuse when the registry cannot be read
                 status = "unavailable"
                 raise ToolError(self.UNCHECKED)
-            if not enabled:
+            if state != ENABLED:
                 status = "refused"
-                raise ToolError(self.DISABLED)
+                raise ToolError(self.PENDING if state == PENDING else self.DISABLED)
             result = await call_next(context)
             status = "error" if getattr(result, "is_error", False) or getattr(result, "isError", False) else "ok"
             return result

@@ -10,6 +10,8 @@ export interface Client {
   last_seen: string
   calls: number
   enabled: boolean
+  /** v0.34.1: a new client waiting for the user's Allow or Don't allow */
+  pending: boolean
   /** P9: made a request in the last 30 minutes and has not ended its session */
   online: boolean
 }
@@ -37,7 +39,7 @@ export type ExportFile = keyof typeof exportFiles
 const snippetKeys: Array<keyof Snippets> = ['codex_toml', 'codex_command', 'claude_code_command', 'claude_code_mcp_json', 'generic_http', 'claude_code_skills_commands', 'codex_skills_command']
 const stringArray = (value: unknown): value is string[] => Array.isArray(value) && value.every(item => typeof item === 'string')
 function isClient(value: unknown): value is Client {
-  return isObject(value) && typeof value.name === 'string' && (value.version === null || typeof value.version === 'string') && typeof value.first_seen === 'string' && typeof value.last_seen === 'string' && Number.isInteger(value.calls) && Number(value.calls) >= 0 && typeof value.enabled === 'boolean' && typeof value.online === 'boolean'
+  return isObject(value) && typeof value.name === 'string' && (value.version === null || typeof value.version === 'string') && typeof value.first_seen === 'string' && typeof value.last_seen === 'string' && Number.isInteger(value.calls) && Number(value.calls) >= 0 && typeof value.enabled === 'boolean' && typeof value.online === 'boolean' && typeof value.pending === 'boolean'
 }
 function isOnboarding(value: unknown): value is Onboarding {
   return isObject(value) && typeof value.mcp_url === 'string' && typeof value.version === 'string' && typeof value.node_required === 'boolean' && typeof value.skills_folder === 'string' && stringArray(value.skills) && isObject(value.snippets) && snippetKeys.every(key => typeof (value.snippets as Record<string, unknown>)[key] === 'string')

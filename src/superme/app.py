@@ -42,8 +42,8 @@ def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | N
     ui_dir: a built Web UI to serve at `/`; None keeps every unknown path a JSON 404.
     require_token: `/api/*` and `/mcp` need `Authorization: Bearer <data_dir>/config/token`;
         False is for embedding and tests only (`python -m superme` never passes it).
-    enable_new_clients: P13 starts a client seen for the first time disabled; True keeps the pre-P13 behaviour for
-        tests that are not about the switch (`python -m superme` never passes it).
+    enable_new_clients: a client seen for the first time waits for the user's approval; True lets it in at once for
+        tests that are not about approval (`python -m superme` never passes it).
     """
 
     runtime = HubRuntime(data_dir)

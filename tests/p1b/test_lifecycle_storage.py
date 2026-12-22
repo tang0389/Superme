@@ -18,7 +18,7 @@ def test_runtime_identity_lifecycle_and_same_process_lock(runtime_class, data_di
     try:
         first.start()
         assert first.started is True
-        assert first.schema_version == 21
+        assert first.schema_version == 22
         assert first.settings.schema_version == 1
         before = (data_dir / "config/settings.yaml").read_bytes()
         with pytest.raises(hub_error) as caught:
@@ -125,11 +125,11 @@ def test_first_migration_and_restart_are_idempotent(runtime_class, data_dir):
         hub = runtime_class(data_dir)
         try:
             hub.start()
-            assert hub.schema_version == 21
+            assert hub.schema_version == 22
         finally:
             hub.close()
         with sqlite3.connect(database) as connection:
-            assert connection.execute("PRAGMA user_version").fetchone() == (21,)
+            assert connection.execute("PRAGMA user_version").fetchone() == (22,)
             assert connection.execute("SELECT value FROM p1b_preserved").fetchall() == [
                 ("migration marker",)
             ]
@@ -189,7 +189,7 @@ def test_corrupt_database_is_preserved_and_failed_start_releases_lock(
         successor = runtime_class(data_dir)
         try:
             successor.start()
-            assert successor.schema_version == 21
+            assert successor.schema_version == 22
         finally:
             successor.close()
     finally:
@@ -219,7 +219,7 @@ def test_exclusive_sqlite_contention_fails_with_bounded_wait_and_no_migration(
         successor = runtime_class(data_dir)
         try:
             successor.start()
-            assert successor.schema_version == 21
+            assert successor.schema_version == 22
         finally:
             successor.close()
     finally:

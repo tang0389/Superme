@@ -24,7 +24,7 @@ describe('P7 frozen connections page with strict HTTP/DTO fixtures', () => {
     expect(clients().getByRole('switch', { name: 'Enable Codex' })).toHaveAttribute('aria-checked', 'false')
     expect(clients().getByText('Online', { exact: true })).toBeVisible()  // P9: presence; Claude Code is online, Codex offline
     expect(clients().getByText('Offline', { exact: true })).toBeVisible()
-    expect(clients().getByText(/New clients start disabled; turn one on to let it see and call tools/)).toBeVisible()  // P13 wording
+    expect(clients().getByText(/New clients need your approval/)).toBeVisible()
     await user.click(control())
     await waitFor(() => { expect(control()).toHaveAttribute('aria-checked', 'false'); expect(control()).toBeEnabled() })
     await user.click(control())
@@ -40,7 +40,7 @@ describe('P7 frozen connections page with strict HTTP/DTO fixtures', () => {
     // P13: Delete (named Forget until 2026-11-16) lives in the row's More menu
     await user.click(await clients().findByRole('button', { name: `More actions for ${spaced}` }))
     await user.click(clients().getByRole('menuitem', { name: 'Delete' }))
-    expect(screen.getByRole('dialog', { name: 'Delete this client?' })).toHaveTextContent(/when the client connects again it starts disabled/)  // adjusted (user 2026-11-16): a dialog as on the Memory page
+    expect(screen.getByRole('dialog', { name: 'Delete this client?' })).toHaveTextContent(/when the client connects again Superme asks you first/)  // adjusted (user 2026-11-16): a dialog as on the Memory page
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(fixture.mutations()).toHaveLength(0)
     expect(clients().getByRole('switch', { name: `Enable ${spaced}` })).toBeVisible()

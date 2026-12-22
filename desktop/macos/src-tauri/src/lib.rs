@@ -13,6 +13,7 @@ use tauri::webview::{DownloadEvent, PageLoadEvent};
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
+const APPROVAL_POLL: Duration = Duration::from_secs(2);
 
 /// Backend address and access token once the backend is reachable.
 type SharedUrl = Arc<Mutex<Option<(String, String)>>>;
@@ -64,7 +65,10 @@ pub fn run() {
                 .build()?;
             install_menu(app.handle())?;
             let worker = shared.clone();
-            std::thread::spawn(move || connect(&window, &worker));
+            std::thread::spawn(move || {
+                connect(&window, &worker);
+                watch_new_clients(&window, &worker);
+            });
             Ok(())
         })
         // The close button only hides the window (macOS convention) and the backend keeps serving Agents;
@@ -182,6 +186,31 @@ fn connect(window: &WebviewWindow, shared: &SharedUrl) {
             let _ = window.navigate(target);
         }
         Err(_) => show(window, "The backend address in server.json is invalid."),
+    }
+}
+
+/// A new client waits until the user allows it (user 2026-12-22): bring the window to the front once per waiting client,
+/// hidden or not, and tell the page, which asks. The page hears it on every round, so a reload asks again.
+fn watch_new_clients(window: &WebviewWindow, shared: &SharedUrl) {
+    use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
+    let Some((url, token)) = current(shared) else { return };
+    // Without this macOS slows the timers of an app whose window is hidden (App Nap); the Mac may still sleep.
+    let _awake = NSProcessInfo::processInfo().beginActivityWithOptions_reason(
+        NSActivityOptions::UserInitiatedAllowingIdleSystemSleep, &NSString::from_str("Watching for new clients"));
+    let mut raised = Vec::new();
+    loop {
+        if let Some(pending) = backend::pending_clients(&url, &token) {
+            if pending.iter().any(|client| !raised.contains(client)) {
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+            if !pending.is_empty() {
+                let _ = window.eval("window.dispatchEvent(new Event('superme-clients'))");
+            }
+            raised = pending;
+        }
+        std::thread::sleep(APPROVAL_POLL);
     }
 }
 

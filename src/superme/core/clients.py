@@ -15,6 +15,7 @@ from .store import clients
 MAX_NAME, MAX_VERSION = 64, 32
 ACTIVITY = 50  # P13: the newest calls shown per client
 UNKNOWN = "unknown"
+ENABLED, DISABLED, PENDING = "enabled", "disabled", "pending"
 IDLE_SECONDS = 1800  # the SDK closes an MCP session idle this long (app.py session_idle_timeout)
 
 
@@ -67,9 +68,9 @@ class ClientRegistry:
         self.runtime = runtime
         self.presence = Presence()
         self.enable_new = enable_new
-        # P13 (user 2026-11-06): the switch last read or set per client, so a transient store error does not take the tools
+        # P13 (user 2026-11-06): the state last read or set per client, so a transient store error does not take the tools
         # away from an enabled client for its whole session (clients list tools once); never-seen clients stay refused.
-        self._known: dict[str, bool] = {}
+        self._known: dict[str, str] = {}
 
     @property
     def store(self):
@@ -91,37 +92,42 @@ class ClientRegistry:
             raise HubError("not_found", "Client was not found.", 404)
         return dict(row)
 
-    def touch(self, name: str, version: str | None, *, call: bool = False) -> bool:
-        """Register or update a client when it lists or calls tools; return whether it is enabled. P13 (user 2026-11-06): a
-        client seen for the first time starts disabled until the user turns it on."""
+    def touch(self, name: str, version: str | None, *, call: bool = False) -> str:
+        """Register or update a client when it lists or calls tools; return its state. A client seen for the first time
+        waits (pending) until the user allows it (user 2026-12-22)."""
         now = _now()
         with self.store.transaction(write=True) as connection:
             row = connection.execute(select(clients).where(clients.c.name == name)).mappings().first()
             if row is None:
                 connection.execute(insert(clients).values(name=name, version=version, first_seen=now, last_seen=now,
-                                                          calls=1 if call else 0, enabled=self.enable_new))
-                enabled = self.enable_new
+                                                          calls=1 if call else 0, enabled=self.enable_new,
+                                                          pending=not self.enable_new))
+                state = ENABLED if self.enable_new else PENDING
             else:
                 values = {"last_seen": now, "calls": clients.c.calls + (1 if call else 0)}
                 if version is not None:
                     values["version"] = version
                 connection.execute(update(clients).where(clients.c.name == name).values(**values))
-                enabled = bool(row["enabled"])
-        self._known[name] = enabled
-        return enabled
+                state = self._state(row["enabled"], row["pending"])
+        self._known[name] = state
+        return state
 
-    def enabled(self, name: str) -> bool:
-        """P14: whether this client may list tools, without registering it (P9 registers only on a list or call); a client
-        never seen gets the default a first list would give it."""
+    @staticmethod
+    def _state(enabled, pending) -> str:
+        return ENABLED if enabled else PENDING if pending else DISABLED
+
+    def state(self, name: str) -> str:
+        """P14: the client's state without registering it (P9 registers only on a list or call); a client never seen gets
+        the state a first list would give it."""
         with self.store.transaction() as connection:
-            row = connection.execute(select(clients.c.enabled).where(clients.c.name == name)).first()
+            row = connection.execute(select(clients.c.enabled, clients.c.pending).where(clients.c.name == name)).first()
         if row is None:
-            return self.enable_new
-        self._known[name] = bool(row[0])
-        return bool(row[0])
+            return ENABLED if self.enable_new else PENDING
+        self._known[name] = self._state(*row)
+        return self._known[name]
 
-    def known(self, name: str) -> bool | None:
-        """The switch last read or set for this client in this process; None if never seen."""
+    def known(self, name: str) -> str | None:
+        """The state last read or set for this client in this process; None if never seen."""
         return self._known.get(name)
 
     def set_enabled(self, name: str, enabled: bool) -> dict:
@@ -129,9 +135,9 @@ class ClientRegistry:
             raise validation_error()
         with self.store.transaction(write=True) as connection:
             self._get(connection, name)
-            connection.execute(update(clients).where(clients.c.name == name).values(enabled=enabled))
+            connection.execute(update(clients).where(clients.c.name == name).values(enabled=enabled, pending=False))
             result = self._dto(self._get(connection, name))
-        self._known[name] = enabled
+        self._known[name] = self._state(enabled, False)
         return result
 
     def activity(self, name: str) -> list[dict]:

@@ -32,7 +32,7 @@ class Session(Gateway):  # P10's Gateway, keeping what initialize returned as `i
         return message
 
 def trusted(active, name):
-    """P13: a first listing registers the client disabled; the user switches it on; -> a fresh session of that client."""
+    """P13: a first listing registers the client, waiting; the user allows it; -> a fresh session of that client."""
     Session(active, name).tools()
     enabled(active, name, True)
     return Session(active, name)

@@ -1,5 +1,6 @@
 """P13 fixtures: P10's sandbox, data_dir, MemoryKeyring and Gateway (the real /mcp route over the ASGI client, one stateful session per
-clientInfo name, no TCP) and P7's client HTTP helpers, with create_app's production default: a client seen first starts disabled (§2)."""
+clientInfo name, no TCP) and P7's client HTTP helpers, with create_app's production default: a client seen first waits for the user's
+approval (user 2026-12-22)."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -12,6 +13,7 @@ from p10.conftest import BASE, BUILTIN as TOOLS, Gateway as Session, data_dir, h
 
 NOT_ENABLED = 'Client is not enabled in Superme; turn it on under Clients.'  # §2, fixed wording
 REFUSED = (True, NOT_ENABLED)
+WAITING = (True, 'This client is waiting for approval. Ask the user to allow it in the Superme window, then try again.')
 
 @pytest.fixture
 def start(data_dir, keyring):

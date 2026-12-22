@@ -1,30 +1,33 @@
-"""Contract §2: a client registered on its first tool listing or call starts disabled (empty list, refused calls, listed as disabled)
-and is let in after the user turns it on and it reconnects; existing records keep their switch; after Forget the next connection is
-new again; a registration read that fails refuses instead of letting the call through."""
+"""A client registered on its first tool listing or call waits for the user's approval (user 2026-12-22): it sees the tools, its calls
+are refused, and Allow lets it in without a reconnect; existing records keep their switch; after Delete the next connection waits again; a registration read that fails refuses instead of letting the call through."""
 from __future__ import annotations
 
 import sqlite3
 
 from superme.core.clients import ClientRegistry
 
-from .conftest import REFUSED, TOOLS, Gateway, clients, enabled, forget, memories
+from .conftest import REFUSED, TOOLS, WAITING, Gateway, clients, enabled, forget, memories
 
 NOTE, RECALL = {'title': 'P13 note', 'approach': 'stored only once the client is on', 'scope': 'p13'}, {'scope': 'p13'}
 
-def test_a_new_client_is_listed_disabled_sees_no_tools_and_is_refused_until_turned_on(start):
+def test_a_new_client_sees_the_tools_but_waits_for_approval_and_works_in_the_same_session_once_allowed(start):
+    def switch(active, name):
+        return clients(active)[name]['enabled'], clients(active)[name]['pending']
     with start() as active:
-        lister = Gateway(active, 'p13-newcomer')
+        lister, caller = Gateway(active, 'p13-newcomer'), Gateway(active, 'p13-caller')
         assert clients(active) == {}  # P9: the handshake alone registers nothing
-        assert lister.tools() == set() and clients(active)['p13-newcomer']['enabled'] is False
-        assert lister.call('memory_remember', NOTE) == REFUSED and lister.call('memory_recall', RECALL) == REFUSED
-        caller = Gateway(active, 'p13-caller')  # registered by a first call that no listing preceded
-        assert caller.call('memory_remember', NOTE) == REFUSED and clients(active)['p13-caller']['enabled'] is False
+        assert lister.tools() == TOOLS and switch(active, 'p13-newcomer') == (False, True)
+        assert lister.call('memory_remember', NOTE) == WAITING and lister.call('memory_recall', RECALL) == WAITING
+        assert caller.call('memory_remember', NOTE) == WAITING and switch(active, 'p13-caller') == (False, True)  # no listing before
         assert memories(active) == []
         enabled(active, 'p13-newcomer', True)
-        again = Gateway(active, 'p13-newcomer')  # most clients ignore list-changed notifications and reconnect (§2)
-        assert again.tools() == TOOLS and again.call('memory_remember', NOTE)[0] is False
-        failed, text = again.call('memory_recall', RECALL)
-        assert not failed and 'P13 note' in text and len(memories(active)) == 1, text
+        enabled(active, 'p13-caller', False)
+        assert lister.call('memory_remember', NOTE)[0] is False and len(memories(active)) == 1  # no reconnect needed
+        assert switch(active, 'p13-newcomer') == (True, False) and switch(active, 'p13-caller') == (False, False)
+        assert caller.call('memory_recall', RECALL) == REFUSED and Gateway(active, 'p13-caller').tools() == set()
+    with start() as again:  # a refused client is not asked about again
+        assert switch(again, 'p13-caller') == (False, False)
+        assert Gateway(again, 'p13-caller').tools() == set() and switch(again, 'p13-caller') == (False, False)
 
 def test_existing_clients_keep_their_switch_on_reconnect_and_restart(start):
     with start() as active:
@@ -39,16 +42,16 @@ def test_existing_clients_keep_their_switch_on_reconnect_and_restart(start):
         assert blocked.tools() == set() and blocked.call('memory_recall', RECALL) == REFUSED
         assert {name: (item['enabled'], item['first_seen']) for name, item in clients(again).items()} == before
 
-def test_a_forgotten_client_comes_back_as_a_new_disabled_client(start):
+def test_a_deleted_client_waits_for_approval_when_it_comes_back(start):
     with start() as active:
         Gateway(active, 'p13-returning').tools()
         enabled(active, 'p13-returning', True)
         assert Gateway(active, 'p13-returning').call('memory_recall', RECALL)[0] is False
         forget(active, 'p13-returning')
         gateway = Gateway(active, 'p13-returning')
-        assert gateway.tools() == set()
-        assert (clients(active)['p13-returning']['enabled'], clients(active)['p13-returning']['calls']) == (False, 0)
-        assert gateway.call('memory_remember', NOTE) == REFUSED and memories(active) == []
+        assert gateway.tools() == TOOLS
+        assert (clients(active)['p13-returning']['pending'], clients(active)['p13-returning']['calls']) == (True, 0)
+        assert gateway.call('memory_remember', NOTE) == WAITING and memories(active) == []
 
 def test_a_failing_registration_read_refuses_instead_of_letting_calls_through(start, monkeypatch):
     def unavailable(*args, **kwargs):

@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../src/App'
@@ -36,18 +36,34 @@ describe('P13 Clients rows: the More actions menu with Delete and Activity', () 
     const user = userEvent.setup()
     render(<App />)
     const more = await clients().findByRole('button', { name: `More actions for ${spaced}` })
-    expect(clients().getByText('New clients start disabled; turn one on to let it see and call tools.')).toBeVisible()
+    expect(clients().getByText('New clients need your approval.')).toBeVisible()
     const toggle = clients().getByRole('switch', { name: `Enable ${spaced}` })
     expect(follows(clients().getByText('Online', { exact: true }), toggle) && follows(toggle, more)).toBe(true)
     expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBeNull()
     await choose(user, spaced, 'Delete')
-    expect(screen.getByText(/connects again/)).toHaveTextContent(/disabled/)  // a reconnecting client is registered as disabled
+    expect(screen.getByText(/connects again/)).toHaveTextContent(/asks you first/)
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(fixture.mutations()).toHaveLength(0)
     await choose(user, spaced, 'Delete')
     await user.click(screen.getByRole('button', { name: `Confirm delete ${spaced}` }))
     expect(await clients().findByText('No client has connected yet.', { exact: true })).toBeVisible()
     expect(fixture.mutations()).toEqual([{ method: 'DELETE', path: `${clientsRoot}/Claude%20Desktop%2Fbeta%202`, body: null }])
+  })
+
+  it('asks about each waiting client when the window reports one, and Allow or Don\'t allow answers it', async () => {
+    const fixture = mockClients({ clients: [dto({ name: 'Codex', enabled: false, pending: true }), dto({ name: 'Cursor', enabled: false, pending: true, last_seen: '2026-10-28T08:00:00+00:00' }), dto({ enabled: false })] })
+    const user = userEvent.setup()
+    window.history.replaceState({}, '', '/settings')
+    render(<App />)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    act(() => { window.dispatchEvent(new Event('superme-clients')) })
+    const dialog = await screen.findByRole('dialog', { name: 'New client needs your approval' })
+    expect(dialog).toHaveTextContent('“Codex” would like to access Superme.')
+    expect(dialog).toHaveFocus()  // a key typed as the window comes up answers nothing
+    await user.click(within(dialog).getByRole('button', { name: 'Allow Codex' }))
+    await user.click(await screen.findByRole('button', { name: "Don't allow Cursor" }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())  // Claude Code is off, not waiting
+    expect(fixture.mutations().map(({ path, body }) => [path, body])).toEqual([[`${clientsRoot}/Codex/enabled`, { enabled: true }], [`${clientsRoot}/Cursor/enabled`, { enabled: false }]])
   })
 
   it('opens Activity from the menu as one row per call in the order served, and says when no call is recorded', async () => {

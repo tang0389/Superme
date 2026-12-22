@@ -56,13 +56,14 @@ def test_3_a_live_session_keeps_its_map_new_sessions_follow_changes_and_nothing_
         put(active, TOOLS, item, 'enabled', enabled=False)
         assert Session(active, 'p14-agent').instructions == base  # nothing listable again: the original text, unchanged
 
-def test_4_disabled_and_unseen_clients_get_the_original_text_and_are_not_registered_until_switched_on(start, sandbox):
+def test_4_a_disabled_client_gets_the_original_text_and_an_unseen_one_the_map_without_being_registered(start, sandbox):
     with start() as active:
         base = trusted(active, 'p14-on').instructions
         assert base == INSTRUCTIONS
         tool(active, sandbox, 'p14 fmt', FMT)
-        Session(active, 'p14-off').tools()  # P13: registered, disabled
-        assert Session(active, 'p14-unseen').instructions == base and Session(active, 'p14-off').instructions == base
+        Session(active, 'p14-off').tools()
+        enabled(active, 'p14-off', False)
+        assert 'Tools' in mapped(Session(active, 'p14-unseen').instructions, base) and Session(active, 'p14-off').instructions == base
         assert 'p14-unseen' not in clients(active) and clients(active)['p14-off']['enabled'] is False  # initialize registers nobody
         enabled(active, 'p14-off', True)
         assert 'Tools' in mapped(Session(active, 'p14-off').instructions, base)
@@ -75,4 +76,4 @@ def test_5_server_discover_returns_the_same_map_as_initialize(start, sandbox):
         handshake = Session(active, 'p14-modern').instructions
         result = discover(active, 'p14-modern')
         assert result['instructions'] == handshake and 'Tools' in mapped(handshake, base) and result.get('ttlMs', 0) == 0
-        assert discover(active, 'p14-unseen-modern')['instructions'] == base and 'p14-unseen-modern' not in clients(active)
+        assert discover(active, 'p14-unseen-modern')['instructions'] == handshake and 'p14-unseen-modern' not in clients(active)

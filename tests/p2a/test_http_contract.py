@@ -210,9 +210,9 @@ def test_restart_preserves_config_selection_switch_without_any_execution(app_fac
         assert get(active,item)==item
         assert len(upstream.read('start'))==starts
         assert active.get('/api/v1/settings').json()['schema_version']==1
-        assert active.get('/ready').json()['schema_version'] == 21
+        assert active.get('/ready').json()['schema_version'] == 22
     with sqlite3.connect(data_dir/'state/superme.sqlite') as db:
-        assert db.execute('PRAGMA user_version').fetchone() == (21,)
+        assert db.execute('PRAGMA user_version').fetchone() == (22,)
         assert db.execute('PRAGMA foreign_key_check').fetchall()==[]
 
 
@@ -229,7 +229,7 @@ def test_actual_frozen_v1_database_migrates_without_replacing_old_resources(app_
             assert sorted(actual,key=lambda x:x['id'])==sorted(expected,key=lambda x:x['id'])
             assert active.get(BASE).json()=={'items':[]}
         with sqlite3.connect(database) as db:
-            assert db.execute('PRAGMA user_version').fetchone() == (21,)
+            assert db.execute('PRAGMA user_version').fetchone() == (22,)
             assert db.execute('PRAGMA integrity_check').fetchone()==('ok',)
 
 
