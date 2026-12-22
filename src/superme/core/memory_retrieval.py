@@ -614,7 +614,7 @@ class MemoryRetrieval:
         found = await self._search_entries(args)
         headers = []
         for item in found["ordered"][:found["limit"]]:
-            head = dict(header(found["rows"][item]), matched=[lane for lane in ("keyword", "semantic") if lane in found["lanes"].get(item, {})])
+            head = dict(header(found["rows"][item]), matched=[lane for lane in ("keyword", "partial", "semantic") if lane in found["lanes"].get(item, {})])
             if args["detail"] is not None:  # the evidence of the match: only the details that satisfy the filter
                 head["details"] = found["details"].get(item, [])
             headers.append(head)
@@ -630,7 +630,7 @@ class MemoryRetrieval:
             lanes = found["lanes"].get(item, {})
             items.append({"id": item, "title": found["rows"][item]["title"], "scope": found["rows"][item]["scope"],
                           "final": found["final"].get(item), "fused": found["fused"].get(item),
-                          "recency": found["recency"].get(item), "keyword": lanes.get("keyword"),
+                          "recency": found["recency"].get(item), "keyword": lanes.get("keyword") or lanes.get("partial"),
                           "semantic": lanes.get("semantic"), "rerank": found["rerank"].get(item) if found["rerank"] else None})
         return {"semantic": found["semantic"], "rerank": bool(found["rerank"]), "items": items}
 
@@ -689,7 +689,12 @@ class MemoryRetrieval:
             if (not row["suppressed"] and (args["scope"] is None or same_scope(row["scope"], args["scope"]))
                     and set(args["tags"]) <= set(row["tags"]) and (allowed is None or item in allowed)):
                 rows[item] = row
-        weights = {"keyword": ranking["keyword_weight"], "semantic": ranking["semantic_weight"]}
+        if not rows:  # no entry has every word and none is close in meaning: entries with some of the words
+            partial = self.memory.recall(query=query, scope=args["scope"], tags=args["tags"], limit=CANDIDATES, allowed=allowed,
+                                         operator="OR")
+            rows.update({row["id"]: row for row in partial})
+            lanes = {"partial": [(row["id"], None) for row in partial]}
+        weights = {"keyword": ranking["keyword_weight"], "partial": ranking["keyword_weight"], "semantic": ranking["semantic_weight"]}
         now = datetime.now(timezone.utc)
         for lane, pairs in lanes.items():
             for rank, (item, value) in enumerate(pair for pair in pairs if pair[0] in rows):

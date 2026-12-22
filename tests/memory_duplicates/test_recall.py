@@ -1,4 +1,4 @@
-"""Recall headers carry `matched` (the lanes an entry came from, keyword / semantic order; empty for a filter-only
+"""Recall headers carry `matched` (the lanes an entry came from, keyword / partial / semantic order; empty for a filter-only
 recall) and scope filters ignore case and surrounding spaces; a scope no other enabled entry uses comes back with new_scope and the
 known scopes by use, and the write still happens. Protocol simulation (FakeAI) over the real /mcp route and the HTTP list."""
 from __future__ import annotations
@@ -17,6 +17,17 @@ def test_matched_names_the_lanes_each_entry_came_from(start):
                                    (PARAPHRASE, {one: ['semantic']})):
             assert heads(agent, query=question) == expected == lanes(active, question), question
         assert heads(agent, scope='match') == {one: [], two: []}
+
+def test_a_question_no_entry_fully_matches_returns_entries_with_some_of_its_words(start):
+    with start() as active:
+        close = create(active, title='partword Expense report checklist', approach=f'Check the travel policy first. {BODY}', scope='partial')['id']
+        loose = create(active, title='partword Weekly report layout', approach=f'Keep it on one page. {BODY}', scope='partial')['id']
+        other = create(active, title='partword Rotate the signing key', approach=f'Once a year. {BODY}', scope='partial')['id']
+        agent = Agent(active)
+        assert heads(agent, query='expense report') == {close: ['keyword']}  # every word matches: nothing looser is added
+        found = heads(agent, query='expense report travel rejected')
+        assert found == {close: ['partial'], loose: ['partial']} and list(found) == [close, loose] and other not in found
+        assert heads(agent, query='expense rejected', scope='elsewhere') == {} == heads(agent, query='zebra giraffe')
 
 def test_scope_filters_ignore_case_and_surrounding_spaces(start):
     with start() as active:

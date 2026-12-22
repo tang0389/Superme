@@ -391,10 +391,10 @@ class MemoryStore:
     # ----- the keyword path (the primary format's own search) -----
 
     def recall(self, *, query: str | None = None, scope: str | None = None, tags: list[str] | None = None,
-               limit: int = RECALL_LIMIT, suppressed: bool = False, allowed: set[str] | None = None) -> list[dict]:
+               limit: int = RECALL_LIMIT, suppressed: bool = False, allowed: set[str] | None = None, operator: str = "AND") -> list[dict]:
         """Rows matching the filters; bm25 order with a query, otherwise newest first; allowed: only these ids (detail and
-        unfiled filters)."""
-        match = fts_query(query) if query else None
+        unfiled filters); operator OR: any word of the query is enough."""
+        match = fts_query(query, operator) if query else None
         if query and match is None:
             return []
         sql = "SELECT e.* FROM memory_entries e"
