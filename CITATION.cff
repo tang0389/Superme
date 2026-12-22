@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "If you use Superme in your research, please cite it as below."
+type: software
+title: "Superme: a local hub for AI clients on macOS"
+abstract: "Superme shares MCP servers, model APIs, Python tools, skills, a document library and a research memory across AI clients through one local MCP endpoint."
+authors:
+  - family-names: "Tang"
+    given-names: "Ziyuan"
+    alias: "tang0389"
+  - family-names: "Xu"
+    given-names: "Tianshi"
+repository-code: "https://github.com/tang0389/Superme"
+url: "https://github.com/tang0389/Superme"
+license: Apache-2.0
+version: "0.34.3"
+date-released: "2026-12-22"

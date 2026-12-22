@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Superme: one local hub for every AI agent on your Mac</title>
+<meta name="description" content="Claude Code, Codex, and other agents share the same MCPs, skills, APIs, customized tools, library and memory. Free and open source for macOS.">
+<meta property="og:title" content="Superme">
+<meta property="og:description" content="Set it up once. Every agent has it.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://tang0389.github.io/Superme/">
+<meta property="og:image" content="https://tang0389.github.io/Superme/assets/shot-resources.png">
+<link rel="icon" href="assets/icon.png">
+<style>
+:root {
+  color-scheme: dark;
+  --paper: #0a0a0b; --wash: #111113; --ink: #f4f4f5; --body: #a1a1aa; --line: #26262a;
+  --brand: #a99cf5; --brand-hover: #bfb5fa; --on-brand: #17131f; --code: #17171a;
+}
+* { box-sizing: border-box; margin: 0; }
+html { scroll-behavior: smooth; scroll-padding-top: 24px; }
+body { background: var(--paper); color: var(--body); font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+a { color: var(--brand); text-underline-offset: 3px; }
+a:focus-visible { outline: 3px solid var(--brand); outline-offset: 3px; border-radius: 6px; }
+h1, h2, h3 { color: var(--ink); text-wrap: balance; line-height: 1.12; letter-spacing: -.022em; }
+h2 { font-size: clamp(28px, 4vw, 40px); }
+h3 { font-size: 21px; letter-spacing: -.01em; line-height: 1.3; }
+p { text-wrap: pretty; }
+img { display: block; max-width: 100%; height: auto; }
+.wrap { width: min(1160px, 100% - 48px); margin-inline: auto; }
+.wash { background: var(--wash); border-block: 1px solid var(--line); }
+nav { display: flex; align-items: center; gap: 26px; padding-block: 20px; }
+nav strong { display: flex; align-items: center; gap: 10px; font-size: 18px; margin-right: auto; }
+nav a { text-decoration: none; font-size: 15px; }
+nav a:hover { text-decoration: underline; }
+nav a, nav strong { color: var(--ink); }
+.hero { display: grid; grid-template-columns: 5fr 6fr; gap: 40px; align-items: center; padding-block: 40px 40px; }
+.hero h1 span { display: block; }
+.hero h1 { font-size: clamp(38px, 4.5vw, 58px); letter-spacing: -.035em; line-height: 1.02; }
+.hero p { font-size: 20px; margin-block: 24px 32px; max-width: 30em; }
+.hero picture img { width: 100%; }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.button { display: inline-block; padding: 12px 22px; border-radius: 12px; background: var(--brand); color: var(--on-brand); font-weight: 600; text-decoration: none; }
+.button:hover { background: var(--brand-hover); }
+.button.plain { background: none; color: var(--ink); box-shadow: inset 0 0 0 1.5px currentColor; }
+.hero small { display: block; margin-top: 16px; font-size: 14px; }
+.shot { border-radius: 16px; width: 100%; border: 1px solid var(--line); }
+section { padding-block: 88px; }
+.lead { max-width: 38em; margin-top: 16px; }
+.row { display: grid; grid-template-columns: 5fr 7fr; gap: 56px; align-items: center; }
+.row + .row { margin-top: 88px; }
+.row.flip > :first-child { order: 2; }
+.row.flip { grid-template-columns: 7fr 5fr; }
+.row p { margin-top: 14px; }
+.facts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 40px 56px; margin-top: 44px; }
+.facts div { display: grid; grid-template: auto 1fr / 48px 1fr; column-gap: 18px; }
+.facts svg { grid-row: span 2; width: 48px; height: 48px; padding: 12px; border-radius: 14px; background: var(--wash); fill: none; stroke: var(--brand); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.facts p { margin-top: 4px; }
+ol { padding-left: 1.3em; margin-top: 24px; display: grid; gap: 12px; max-width: 40em; }
+ol li::marker { color: var(--brand); font-weight: 700; }
+pre { background: var(--code); color: var(--ink); border-radius: 12px; padding: 20px; margin-top: 24px; overflow-x: auto; font: 14px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; }
+footer { border-top: 1px solid var(--line); padding-block: 32px; font-size: 15px; }
+footer .wrap { display: flex; flex-wrap: wrap; gap: 10px 26px; }
+footer span { margin-right: auto; }
+.media { position: relative; margin-top: 36px; }
+.reel { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; border: 1px solid var(--line); border-radius: 18px; background: #0a0a0b; }
+.reel::-webkit-scrollbar { display: none; }
+.reel:focus-visible, .media button:focus-visible { outline: 3px solid var(--brand); outline-offset: 3px; }
+.reel figure { flex: 0 0 100%; scroll-snap-align: center; scroll-snap-stop: always; }
+.reel figure > :is(img, video) { display: block; width: 100%; height: auto; aspect-ratio: 2560 / 1746; }
+.reel figcaption { padding: 16px 22px 18px; border-top: 1px solid var(--line); font-size: 15px; }
+.reel figcaption strong { color: var(--ink); margin-right: 8px; }
+.media button { border: 0; padding: 0; cursor: pointer; }
+.step { position: absolute; top: calc((100% - 180px) / 2); width: 48px; height: 48px; border-radius: 50%; background: #1d1d20e6; box-shadow: 0 0 0 1px #45454c; }
+.step:hover { background: #323237; }
+.step:disabled { opacity: 0; pointer-events: none; }
+.step svg { width: 24px; margin: auto; display: block; fill: none; stroke: #f4f4f5; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.prev { left: -24px; }
+.next { right: -24px; }
+.thumbs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 14px; margin-top: 18px; }
+.thumbs button { position: relative; border-radius: 10px; overflow: hidden; background: none; box-shadow: 0 0 0 1px var(--line); opacity: .8; transition: opacity .15s; }
+.thumbs button:hover { opacity: 1; }
+.thumbs button[aria-current] { opacity: 1; box-shadow: 0 0 0 2px var(--brand); }
+.thumbs img { width: 100%; }
+.thumbs svg { position: absolute; inset: 0; margin: auto; width: 34px; height: 34px; padding: 8px; border-radius: 50%; background: #f4f4f5; fill: #0a0a0b; }
+@media (max-width: 1240px) { .prev { left: 10px; } .next { right: 10px; } }
+@media (max-width: 800px) {
+  .step { display: none; }
+  .thumbs { grid-template-columns: repeat(6, 88px); overflow-x: auto; padding: 3px; gap: 10px; }
+  .thumbs svg { width: 26px; height: 26px; padding: 6px; }
+  .hero, .row, .row.flip { grid-template-columns: 1fr; gap: 32px; }
+  .hero { padding-block: 24px 56px; }
+  .hero picture img { max-width: 420px; margin-inline: auto; }
+  .row.flip > :first-child { order: 0; }
+  .facts { grid-template-columns: 1fr; }
+  section { padding-block: 64px; }
+  nav { gap: 18px; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <nav aria-label="Main">
+      <strong><img src="assets/icon.png" width="36" height="36" alt="">Superme</strong>
+      <a href="#features">Features</a>
+      <a href="#install">Install</a>
+      <a href="https://github.com/tang0389/Superme">GitHub</a>
+    </nav>
+    <div class="hero">
+      <div>
+        <h1><span>Set it up once.</span> <span>Every agent has it.</span></h1>
+        <p>One local hub for the AI agents on your Mac. Claude Code, Codex, and other agents share the same MCPs, skills, APIs, customized tools, library and memory.</p>
+        <div class="actions">
+          <a class="button" href="https://github.com/tang0389/Superme/releases">Download for Mac</a>
+          <a class="button plain" href="https://github.com/tang0389/Superme">View on GitHub</a>
+        </div>
+        <small>Free and open source. Beta. Apple silicon, macOS 12 or later.</small>
+      </div>
+      <picture>
+        <source media="(max-width: 800px)" srcset="assets/hub-hero-tall.svg" width="400" height="680">
+        <img src="assets/hub-hero.svg" width="760" height="600" alt="Claude Code, Codex, Claude Desktop, ChatGPT and other MCP clients share MCPs, skills, APIs, custom tools, library and memory through Superme">
+      </picture>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section id="features">
+    <div class="wrap">
+      <div class="row">
+        <div>
+          <h2>One question, everything you know</h2>
+          <p>Your agent looks through past experience, your documents and the knowledge graph before it answers.</p>
+          <p>It works the same from every client, because they all use the same endpoint.</p>
+        </div>
+        <img class="shot" src="assets/session.svg" width="760" height="500" loading="lazy" alt="Claude Code calls memory_recall, library_search and library_graph_read, then answers with a citation">
+      </div>
+      <div class="row flip">
+        <div>
+          <h2>A library agents can cite</h2>
+          <p>Agents read and search the documents in your registered folders. They maintain a wiki index and a knowledge graph for efficient evidence retrieval and clear relationships.</p>
+          <p>Every quote in the graph is checked against the file it cites, and your files are never changed.</p>
+        </div>
+        <img class="shot" src="assets/library.svg" width="760" height="500" loading="lazy" alt="A quote in a paper backs a finding in the knowledge graph">
+      </div>
+      <div class="row">
+        <div>
+          <h2>Memory that carries over</h2>
+          <p>Agents save and recall research and development experience. What one learns, the next one knows.</p>
+          <p>Every edit stays in the history, and entries you pin are read-only for agents.</p>
+        </div>
+        <img class="shot" src="assets/memory.svg" width="760" height="500" loading="lazy" alt="Claude Code saves an experience and Codex recalls it">
+      </div>
+      <div class="row flip">
+        <div>
+          <h2>You decide who connects</h2>
+          <p>You approve each client before it can use anything, and can switch it off at any time. Its recent tool calls are listed next to it.</p>
+        </div>
+        <img class="shot" src="assets/approval.svg" width="760" height="500" loading="lazy" alt="Superme asks: Codex would like to access Superme. Don’t allow or Allow.">
+      </div>
+    </div>
+  </section>
+
+  <section id="demo" class="wash">
+    <div class="wrap">
+      <h2>See it work</h2>
+      <div class="media">
+        <div class="reel" tabindex="0" role="group" aria-label="Demo video and screenshots">
+          <figure id="media-0">
+            <video controls playsinline preload="none" poster="assets/demo-poster.jpg" src="assets/demo.mp4" width="1920" height="1310" aria-label="Demo video: one agent finds out why an expense report was sent back, and another gets the next one right"></video>
+            <figcaption><strong>Demo video</strong> Set up once, use it from two agents</figcaption>
+          </figure>
+          <figure id="media-1">
+            <img src="assets/shot-resources.png" width="2560" height="1746" alt="Resources: MCPs, skills, APIs and tools in one place">
+            <figcaption><strong>Resources</strong> MCPs, skills, APIs and tools in one place</figcaption>
+          </figure>
+          <figure id="media-2">
+            <img src="assets/shot-graph.png" width="2560" height="1746" loading="lazy" alt="Knowledge graph: Everything your library says about one topic">
+            <figcaption><strong>Knowledge graph</strong> Everything your library says about one topic</figcaption>
+          </figure>
+          <figure id="media-3">
+            <img src="assets/shot-details.png" width="2560" height="1746" loading="lazy" alt="Node details: Papers, results and relations, each with its source">
+            <figcaption><strong>Node details</strong> Papers, results and relations, each with its source</figcaption>
+          </figure>
+          <figure id="media-4">
+            <img src="assets/shot-memory.png" width="2560" height="1746" loading="lazy" alt="Memory: What your agents learned, yours to edit">
+            <figcaption><strong>Memory</strong> What your agents learned, yours to edit</figcaption>
+          </figure>
+          <figure id="media-5">
+            <img src="assets/shot-approval.png" width="2560" height="1746" loading="lazy" alt="Client approval: Nothing connects before you allow it">
+            <figcaption><strong>Client approval</strong> Nothing connects before you allow it</figcaption>
+          </figure>
+        </div>
+        <button type="button" class="step prev" aria-label="Previous"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <button type="button" class="step next" aria-label="Next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+        <div class="thumbs">
+          <button type="button" aria-label="Show Demo video" aria-current=true><img src="assets/demo-poster.jpg" width="1920" height="1310" alt=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button>
+          <button type="button" aria-label="Show Resources"><img src="assets/shot-resources.png" width="2560" height="1746" alt=""></button>
+          <button type="button" aria-label="Show Knowledge graph"><img src="assets/shot-graph.png" width="2560" height="1746" alt=""></button>
+          <button type="button" aria-label="Show Node details"><img src="assets/shot-details.png" width="2560" height="1746" alt=""></button>
+          <button type="button" aria-label="Show Memory"><img src="assets/shot-memory.png" width="2560" height="1746" alt=""></button>
+          <button type="button" aria-label="Show Client approval"><img src="assets/shot-approval.png" width="2560" height="1746" alt=""></button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>Private by design</h2>
+      <div class="facts">
+        <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H4zM9 20h6M12 16v4"/></svg><h3>Runs on your Mac</h3><p>The server listens on this computer only, and every request needs an access token.</p></div>
+        <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.500 9.500a5 5 0 1 0-4 4.900V17H13v2.500h3V22h4v-3.500l-6-6zM8 8h.01"/></svg><h3>Credentials stay in your Keychain</h3><p>Superme only passes them to the services that need them.</p></div>
+        <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12s3.500-6 9-6 9 6 9 6-3.500 6-9 6-9-6-9-6zM12 9.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5zM4 20L20 4"/></svg><h3>Hide what agents should not see</h3><p>Any file or folder in your library can be hidden from them.</p></div>
+        <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 4.500-9 4.500-9-4.500zM3 12l9 4.500 9-4.500M3 16.500L12 21l9-4.500"/></svg><h3>Backups by module</h3><p>Daily, and whenever you like. Restore only the parts you choose.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="install" class="wash">
+    <div class="wrap">
+      <h2>Install</h2>
+      <ol>
+        <li>Download the <code>.dmg</code> from <a href="https://github.com/tang0389/Superme/releases">Releases</a> and drag Superme to Applications.</li>
+        <li>Open it. The first time, allow it under System Settings → Privacy &amp; Security → Open Anyway.</li>
+        <li>Open Clients in Superme, follow the steps for your agent, and choose Allow when it connects.</li>
+      </ol>
+      <p style="margin-top:28px">Prefer to build it yourself? The <a href="https://github.com/tang0389/Superme#build-from-source">README</a> has the commands.</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>Using it in research?</h2>
+      <p class="lead">Please cite Superme.</p>
+<pre>@software{superme,
+  author  = {Tang, Ziyuan and Xu, Tianshi},
+  title   = {Superme: a local hub for AI clients on macOS},
+  year    = {2026},
+  url     = {https://github.com/tang0389/Superme}
+}</pre>
+    </div>
+  </section>
+</main>
+
+<footer><div class="wrap">
+  <span>Superme by Ziyuan Tang and Tianshi Xu. Apache License 2.0.</span>
+  <a href="https://github.com/tang0389/Superme">GitHub</a>
+  <a href="https://github.com/tang0389/Superme/blob/main/CHANGELOG.md">Changelog</a>
+  <a href="https://github.com/tang0389/Superme/issues">Report a bug</a>
+</div></footer>
+<script>
+const reel = document.querySelector('.reel'), slides = [...reel.children], thumbs = [...document.querySelectorAll('.thumbs button')]
+const [prev, next] = document.querySelectorAll('.step'), smooth = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+let at = 0
+const go = i => reel.scrollTo({ left: slides[Math.max(0, Math.min(i, slides.length - 1))].offsetLeft - slides[0].offsetLeft, behavior: smooth })
+const show = i => {
+  at = i
+  thumbs.forEach((thumb, n) => n === i ? thumb.setAttribute('aria-current', 'true') : thumb.removeAttribute('aria-current'))
+  prev.disabled = i === 0; next.disabled = i === slides.length - 1
+  slides.forEach((slide, n) => { if (n !== i) slide.querySelector('video')?.pause() })
+}
+thumbs.forEach((thumb, i) => thumb.addEventListener('click', () => go(i)))
+prev.addEventListener('click', () => go(at - 1)); next.addEventListener('click', () => go(at + 1))
+reel.addEventListener('keydown', event => { const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key]; if (step) { event.preventDefault(); go(at + step) } })
+reel.addEventListener('scroll', () => { const i = Math.round(reel.scrollLeft / reel.clientWidth); if (i !== at) show(i) })
+show(0)
+</script>
+</body>
+</html>
