@@ -129,6 +129,9 @@ class ClientRegistry:
         with self.store.transaction(write=True) as connection:
             row = connection.execute(select(clients).where(_is(who))).mappings().first()
             if row is None:
+                # Deleted while this request was on its way (forget): a token that is gone gets no new record.
+                if who.token_id is not None and connection.execute(select(client_tokens.c.id).where(client_tokens.c.id == who.token_id)).first() is None:
+                    return DISABLED
                 client_id = str(uuid4())
                 connection.execute(insert(clients).values(id=client_id, token_id=who.token_id, name=who.name, version=version,
                                                           first_seen=now, last_seen=now, calls=1 if call else 0,

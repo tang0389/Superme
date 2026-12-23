@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 import hashlib
 import secrets
+from threading import Lock
 from uuid import uuid4
 
 from sqlalchemy import delete, exists, insert, select
@@ -26,6 +27,7 @@ class ClientTokens:
 
     def __init__(self, store):
         self.store = store
+        self._lock = Lock()  # create and revoked run on worker threads, and both change _ids
         oldest = (datetime.now(timezone.utc) - timedelta(days=UNUSED_DAYS)).isoformat(timespec="microseconds").replace("+00:00", "Z")
         with store.transaction(write=True) as connection:
             connection.execute(delete(client_tokens).where(client_tokens.c.last_used.is_(None), client_tokens.c.created_at < oldest))
@@ -40,7 +42,8 @@ class ClientTokens:
         with self.store.transaction(write=True) as connection:
             connection.execute(insert(client_tokens).values(id=token_id, kind=kind, token_hash=_hash(token), created_at=_now(),
                                                             last_used=None))
-        self._ids[_hash(token)] = token_id
+        with self._lock:
+            self._ids[_hash(token)] = token_id
         return token
 
     def find(self, token: str) -> str | None:
@@ -49,4 +52,5 @@ class ClientTokens:
 
     def revoked(self, token_id: str) -> None:
         """The token's row is gone (clients.py forget): refuse it from the next request on."""
-        self._ids = {token_hash: known for token_hash, known in self._ids.items() if known != token_id}
+        with self._lock:
+            self._ids = {token_hash: known for token_hash, known in self._ids.items() if known != token_id}

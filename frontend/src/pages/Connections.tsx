@@ -158,7 +158,7 @@ function ClientRow({ client }: { client: Client }) {
       {menu && <div className="row-menu-items" role="menu"><button type="button" role="menuitem" onClick={() => { setMenu(false); setShowing(true) }}><History size={14} />Activity</button><button type="button" role="menuitem" className="danger" disabled={busy} onClick={() => { setMenu(false); removal.reset(); setConfirming(true) }}><Trash2 size={14} />Delete</button></div>}</div>
   </div>
   {/* The confirmation follows the Memory page: a dialog naming the client */}
-  <Modal open={confirming} onOpenChange={value => { if (!busy) setConfirming(value) }} title="Delete this client?" description={`"${client.name}" loses access. To use it again, set it up again.`}>
+  <Modal open={confirming} onOpenChange={value => { if (!busy) setConfirming(value) }} title="Delete this client?" description={`"${client.name}" loses access. To use it again, set it up again, or allow it again if another client uses the same setup.`}>
     {removal.isError && <p role="alert" className="field-error">{displayError(removal.error)}</p>}
     <div className="dialog-actions"><button type="button" className="button" disabled={busy} onClick={() => setConfirming(false)}>Cancel</button><button type="button" className="button danger" aria-label={`Confirm delete ${client.name}`} disabled={busy || uncertain} onClick={() => removal.mutate()}>{removal.isPending ? <LoaderCircle size={15} className="spin" /> : <Trash2 size={15} />}Confirm delete</button></div></Modal>
   <Modal open={showing} onOpenChange={setShowing} title="Activity" description={client.name} className="activity-dialog">{showing && <Activity id={client.id} name={client.name} />}</Modal>

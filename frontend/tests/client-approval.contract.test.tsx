@@ -42,7 +42,7 @@ describe('Clients rows: the More actions menu with Delete and Activity', () => {
     expect(follows(clients().getByText('Online', { exact: true }), toggle) && follows(toggle, more)).toBe(true)
     expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBeNull()
     await choose(user, spaced, 'Delete')
-    expect(screen.getByText(/loses access/)).toHaveTextContent(/set it up again/)
+    expect(screen.getByText(/loses access/)).toHaveTextContent(/set it up again, or allow it again if another client uses the same setup/)
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(fixture.mutations()).toHaveLength(0)
     await choose(user, spaced, 'Delete')

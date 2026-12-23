@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import sqlite3
 
+from superme.core.clients import DISABLED, PENDING, Identity
+
 from .conftest import INITIALIZE, MCP_HEADERS, admin_of, bearer, issue
 
 CLIENTS = '/api/v1/clients'
@@ -116,3 +118,29 @@ def test_deleting_the_last_client_of_a_token_revokes_it(start, data_dir):
         assert sessions['chatgpt'].post({'id': 3, 'method': 'tools/list'}).status_code == 401
     with start() as active:
         assert active.post('/mcp', json=INITIALIZE, headers={**MCP_HEADERS, **bearer(token)}).status_code == 401
+
+def test_a_token_whose_client_was_deleted_in_0_35_0_is_removed_at_the_next_start(start, data_dir):
+    with start(enable_new_clients=False) as active:
+        left, waiting, off = (issue(active, data_dir, 'generic') for _ in range(3))
+        for token, name in ((left, 'codex'), (waiting, 'chatgpt'), (off, 'claude-code')):
+            assert not Session(active, token, name).call()  # registered: it waits for approval
+        allow(active, data_dir, next(item for item in listed(active, data_dir) if item['name'] == 'claude-code'), False)
+    with sqlite3.connect(data_dir / 'state/superme.sqlite') as db:  # 0.35.0 deleted the record and kept its token
+        assert db.execute("DELETE FROM clients WHERE name = 'codex'").rowcount == 1
+    with start(enable_new_clients=False) as active:
+        tokens = active.app.state.runtime.client_tokens
+        assert not tokens.find(left) and tokens.find(waiting) and tokens.find(off)  # waiting or switched off: the token stays
+        assert active.post('/mcp', json=INITIALIZE, headers={**MCP_HEADERS, **bearer(left)}).status_code == 401
+
+def test_a_request_on_its_way_when_its_client_is_deleted_leaves_a_record_only_while_the_token_lives(start, data_dir):
+    with start(enable_new_clients=False) as active:
+        token, admin, registry = issue(active, data_dir, 'generic'), bearer(admin_of(data_dir)), active.app.state.clients
+        assert not Session(active, token, 'codex').call() and not Session(active, token, 'chatgpt').call()
+        codex = Identity(active.app.state.runtime.client_tokens.find(token), 'codex')
+        first = next(item['id'] for item in listed(active, data_dir) if item['name'] == 'codex')
+        assert active.delete(f"{CLIENTS}/{first}", headers=admin).status_code == 204
+        # touch() is where a request arrives that the boundary let in just before the delete
+        assert registry.touch(codex, None) == PENDING and len(listed(active, data_dir)) == 2  # chatgpt keeps the token alive
+        for item in listed(active, data_dir):
+            assert active.delete(f"{CLIENTS}/{item['id']}", headers=admin).status_code == 204
+        assert registry.touch(codex, None, call=True) == DISABLED and listed(active, data_dir) == []  # the token is gone
