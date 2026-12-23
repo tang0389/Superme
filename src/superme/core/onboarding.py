@@ -165,7 +165,8 @@ CHATGPT_README = """Superme - plugin for the ChatGPT desktop app, the Codex CLI 
 Node 18+ is required, and Superme must be running ({mcp_url}).
 .mcp.json holds an access token made for this download. Do not share the zip.
 Skills appear as superme:<name> and follow Superme. New names appear after you quit and reopen the app.
-To update, or after moving Superme's data folder, download the zip again and repeat these steps.
+To update, or after moving Superme's data folder, download the zip again and repeat these steps: reinstall superme
+in the ChatGPT desktop app, then start a new chat (and a new Codex CLI session).
 Superme never writes to any client configuration.
 """
 PLUGIN_DIR = ".codex/plugins/superme/"
