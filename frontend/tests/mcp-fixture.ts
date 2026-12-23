@@ -107,14 +107,12 @@ export function mockMcp(initial: Server[] = []) {
       if (Object.values(document.mcpServers).some((config) => 'env' in config || 'headers' in config)) {
         return failure(422, 'validation_error', 'Unsupported field in the import')
       }
-      const installer = (config: Record<string, unknown>) => ['npx', 'uvx'].includes(config.command as string)
-      const skipped = Object.entries(document.mcpServers).filter(([, config]) => installer(config)).map(([name]) => ({ name, code: 'installer_not_supported', message: 'x' }))
-      const items = Object.entries(document.mcpServers).filter(([, config]) => !installer(config)).map(([name, config], index) => dto({
+      const items = Object.entries(document.mcpServers).map(([name, config], index) => dto({
         id: `2e4ad9f5-64a0-40df-88b5-${String(state.items.length + index + 1).padStart(12, '0')}`, name,
         config: 'command' in config ? { transport: 'stdio', command: config.command as string, args: config.args as string[] ?? [] } :
           { transport: 'streamable-http', url: config.url as string } }))
       state.items.push(...items)
-      return reply({ items, skipped }, 201)
+      return reply({ items }, 201)
     }
     const match = path.match(/^\/backend\/api\/v1\/mcp\/servers\/([^/]+)(?:\/(test|tools|enabled))?$/)
     if (!match) throw new Error(`Unexpected contract request ${method} ${path}`)

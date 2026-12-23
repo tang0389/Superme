@@ -151,37 +151,21 @@ async function close() {
 reader.on("close", () => { Promise.allSettled([...running]).then(close); });
 '''
 
-CHATGPT_README = """Superme - ChatGPT desktop local plugin (the Codex CLI and IDE extension share it)
+CHATGPT_README = """Superme - plugin for the ChatGPT desktop app, the Codex CLI and the Codex IDE extension
 
-Before you unzip:
-- If ~/.agents/plugins/marketplace.json already lists other plugins, use the second command in step 1 (it keeps
-  your file) and merge the "plugins" entry from this archive's marketplace.json into it (source.path is relative
-  to the home directory).
-- Updating from an earlier export: delete the README.txt it put into your home directory, run rm -rf ~/.codex/plugins/superme/skills and
-  rm -rf ~/.codex/plugins/cache/superme-local/superme/*/skills (the copy Codex installed) first, and delete
-  Superme skills you copied into ~/.codex/skills/ earlier (they would be listed next to superme:<name> and stay
-  after you disable them in Superme).
+1. In the folder with the zip, run:
+     unzip -o superme-chatgpt-plugin.zip -d ~ && {skills_command}
+   If ~/.agents/plugins/marketplace.json already lists other plugins, run this instead, then merge the "plugins"
+   entry of the marketplace.json in the zip into yours:
+     unzip -o superme-chatgpt-plugin.zip -x .agents/plugins/marketplace.json -d ~ && {skills_command}
+   If ~/.agents/skills/superme is a real folder, move it away first.
+2. Restart the ChatGPT desktop app and install superme from the local marketplace "Superme".
+3. Allow the client when Superme asks.
 
-1. Unzip into your home directory:
-     unzip -o superme-chatgpt-plugin.zip -d ~
-   or, to keep your own marketplace.json:
-     unzip -o superme-chatgpt-plugin.zip -x .agents/plugins/marketplace.json -d ~
-   This provides ~/.agents/plugins/marketplace.json and ~/.codex/plugins/superme/ (with this file).
-   Then link this machine's Superme skills folder (once; if ~/.agents/skills/superme is a real folder, move it
-   away first):
-     {skills_command}
-2. Restart the ChatGPT desktop app -> Plugins / Marketplace -> local marketplace "Superme" -> install superme.
-3. Node 18+ must be installed (the plugin forwards stdio to the local {mcp_url} through server/bridge.mjs).
-4. Keep the Superme backend running; when it is stopped the client sees a connection failure.
-5. .mcp.json (env) holds an access token made for this download. Do not share the archive. Superme asks you to
-   allow the client when it first connects.
-6. Skills come from Superme directly, as superme:<name>. Edits apply at once and a disabled skill can no longer be
-   read. The list of names updates when Codex starts again: quit and reopen the ChatGPT desktop app (a new chat
-   is not enough) or start the Codex CLI again. Skill changes need no new export.
-7. To update the plugin, export again, unzip over the same location, reinstall superme in the ChatGPT desktop app,
-   then start a new chat (and a new Codex CLI session).
-8. The link names this machine's Superme data directory. On another machine, or after moving the data
-   directory, export again from that Superme and repeat these steps.
+Node 18+ is required, and Superme must be running ({mcp_url}).
+.mcp.json holds an access token made for this download. Do not share the zip.
+Skills appear as superme:<name> and follow Superme. New names appear after you quit and reopen the app.
+To update, or after moving Superme's data folder, download the zip again and repeat these steps.
 Superme never writes to any client configuration.
 """
 PLUGIN_DIR = ".codex/plugins/superme/"
@@ -218,7 +202,8 @@ def snippets(url: str, token: str, folder: Path) -> dict:
     return {
         "codex_toml": f'[mcp_servers.superme]\nurl = "{url}"\nhttp_headers = {{ Authorization = "{bearer}" }}',
         "codex_command": f"codex mcp add superme --url {url}  # then add the http_headers line from the snippet to ~/.codex/config.toml",
-        "claude_code_command": f'claude mcp add --transport http --scope user superme {url} --header "Authorization: {bearer}"',
+        # Claude Code refuses a name it already has, so an earlier superme is removed first.
+        "claude_code_command": f'claude mcp remove superme --scope user >/dev/null 2>&1; claude mcp add --transport http --scope user superme {url} --header "Authorization: {bearer}"',
         "claude_code_mcp_json": json.dumps({"mcpServers": {"superme": {
             "type": "http", "url": url, "headers": {"Authorization": bearer}}}}, indent=2),
         # The same three facts for any client that connects to an HTTP MCP server with a custom header.
@@ -297,8 +282,8 @@ def mcpb_bundle(url: str, token: str) -> bytes:
 
 
 def chatgpt_bundle(url: str, folder: Path, token: str) -> bytes:
-    """No skill copies and no link (the unzip of recent macOS versions refuses one with an absolute target): the README gives the
-    command that links ~/.agents/skills/superme to this machine's skills folder."""
+    """No skill copies and no link, which some versions of unzip refuse when its target is absolute: the command in the README and
+    on the Clients page unzips and links ~/.agents/skills/superme to this machine's skills folder."""
     def build(archive):
         archive.writestr(MARKETPLACE_FILE, _dump(_marketplace()))
         # The root plugin.json (no schema) overwrites an earlier export's Agent Plugins manifest when unzipped over it.

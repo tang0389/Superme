@@ -11,8 +11,7 @@ each client again, and allow it when it connects. Your data stays.
   Another client cannot use an allowed client's name.
 - **MCP servers:** connections stay open between calls, so servers that remember state work. Each agent session has its
   own; clients on the newest MCP protocol, which has no sessions, have one per installation. Commands from Homebrew and
-  `~/.local/bin` are found, and a Python given by path is used as written. `npx` and `uvx` are refused when you save,
-  with what to do instead.
+  `~/.local/bin` are found, and a Python given by path is used as written. `npx` and `uvx` work.
 - **Editing:** changes an agent makes while you edit a memory or topic are no longer overwritten.
 - **Restore:** a failed restore says so. MCP servers and tools you had switched off stay off.
 - **Memory:** a recall limited to a scope or tags no longer misses entries, and failed indexing is tried again.

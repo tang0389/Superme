@@ -73,9 +73,8 @@ To check the download, compare `shasum -a 256 <file>.dmg` with the value on the 
 
 - **Approval is not a sandbox.** It stops a client from using Superme before you allow it, or in another client's
   name. An agent that can run shell commands as you can also read your files, including Superme's own access tokens.
-- **MCP servers must be installed first.** Superme does not start `npx` or `uvx`, which can download new code at every
-  start. Install the server (`npm install -g` or `uv tool install`), then enter its command. A script or `sh -c` that
-  calls them is not detected.
+- **`npx` and `uvx` run code from the internet.** Give an exact version, such as `npx -y some-server@1.2.3`, so it does
+  not change without you.
 - **Icons come from the internet.** To show a logo, Superme asks GitHub or the website of the service you added. Nothing
   else about you is sent.
 - **Hiding a memory does not rewrite its topic.** A topic's summary may still repeat what the entry said, and has no

@@ -202,18 +202,19 @@ def test_a_python_given_by_its_path_is_used_as_written_and_commands_are_found_be
     folder=sandbox/'venv/bin'
     folder.mkdir(parents=True)
     used=sandbox/'used'
-    for name in ('python','p3-installed-server'):
-        (folder/name).write_text(f'#!/bin/sh\necho "$0 $PATH" >> "{used}"\nexec "{sys.executable}" "$@"\n')
+    for name in ('python','npx'):
+        (folder/name).write_text(f'#!/bin/sh\necho "$0 ${{PYTHONNOUSERSITE:-user}} $PATH" >> "{used}"\nexec "{sys.executable}" "$@"\n')
         (folder/name).chmod(0o755)
-    item=create(client,{**upstream.config,'command':str(folder/'python')})
-    assert write(client,item,'test',{})['tested']
-    assert used.read_text().startswith(str(folder/'python'))
+    for command in (str(folder/'python'),os.path.relpath(folder/'python',upstream.config['cwd'])):  # relative: from the working directory
+        item=create(client,{**upstream.config,'command':command})
+        assert write(client,item,'test',{})['tested'],command
+        assert '/venv/bin/python user ' in used.read_text().splitlines()[-1],command  # with the user's own packages
     monkeypatch.setenv('PATH','/usr/bin:/bin')  # what the window gives the backend
     monkeypatch.setattr(paths,'EXTRA_PATH',(str(folder),))
-    item=create(client,{**upstream.config,'command':'p3-installed-server'})
+    item=create(client,{**upstream.config,'command':'npx'})
     assert write(client,item,'test',{})['tested']
-    name,path=used.read_text().splitlines()[-1].split(' ',1)
-    assert Path(name).name=='p3-installed-server' and path.split(':')[2]==str(folder)
+    name,_,path=used.read_text().splitlines()[-1].split(' ',2)
+    assert Path(name).name=='npx' and path.split(':')[2]==str(folder)
 
 
 async def test_a_name_taken_while_the_test_ran_gets_a_free_one(client,upstream):

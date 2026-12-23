@@ -76,13 +76,11 @@ def test_chatgpt_zip_unzips_into_the_home_folder_and_its_link_command_follows_su
     first = re.search(r'^1\.(.*?)^2\.', readme, re.S | re.M)
     assert first and re.search(r'unzip -o \S+ -d ~(\s|$)', first.group(1)), readme  # item 1 gives the exact command
     assert '-x .agents/plugins/marketplace.json' in readme and '~/.agents/skills/superme' in readme, readme
-    for old in ('~/.codex/plugins/superme/skills', '~/.codex/skills'):
-        assert any(old in s and DELETE.search(s) for s in sentences(readme)), old
     bundle, home = tmp_path / 'superme-chatgpt-plugin.zip', tmp_path / 'home'  # a stand-in home inside the workspace, never ~
     bundle.write_bytes(response.content)
     home.mkdir()
     (home / 'README.txt').write_text('mine')
-    command, = re.findall(r'^ +(mkdir -p ~/.agents/skills && ln -sfn .+)$', readme, re.M)
+    command, = set(re.findall(r'^ +unzip -o .+? -d ~ && (mkdir -p ~/.agents/skills && ln -sfn .+)$', readme, re.M))  # unzip and link in one line
     link = home / '.agents/skills/superme'
     for _ in range(2):  # unzipping again over the same home works; this sandbox refuses to create files named .mcp.json
         done = subprocess.run([shutil.which('unzip') or '/usr/bin/unzip', '-o', str(bundle), '-d', str(home), '-x', '*.mcp.json'],

@@ -19,7 +19,7 @@ from fastmcp.client.transports import StdioTransport, StreamableHttpTransport
 import httpx2
 from jsonschema.validators import validator_for
 from mcp.shared.exceptions import MCPError
-from mcp_types import REQUEST_TIMEOUT
+from mcp_types import INVALID_REQUEST, REQUEST_TIMEOUT
 from sqlalchemy import delete, select, update
 
 from .errors import HubError, validation_error
@@ -27,28 +27,17 @@ from . import icons
 from .mcp_config import _secret_items, credential_ids, import_document, metadata_fields, origin, secret_confirm_required, stored_names, text, validate_config
 from .mcp_oauth import (EXCHANGE_SECONDS, AuthorizationCodeResult, KeyringStorage, Provider, SignIns, oauth_key, provided_client,
                         safe_error)
-from .mcp_sessions import SessionPool
+from .mcp_sessions import SessionExpired, SessionPool
 from .paths import search_path
 from .registry import _id, _now, _version
 from .store import gateway_names, mcp_servers, resources
 
 TEST_TIMEOUT = 30.0
+START_TIMEOUT = 120.0  # testing a local server: npx and uvx download it first
 CALL_TIMEOUT = 60.0
 MAX_TOOLS = 256
 MAX_WAITING = 32
 MAX_SCHEMA_BYTES = 65536
-INSTALLER_COMMANDS = frozenset({"npx", "npm", "pnpm", "pnpx", "yarn", "bunx", "uv", "uvx", "pip", "pip3"})
-
-
-def _is_installer(command: str) -> bool:
-    return Path(command).name.lower() in INSTALLER_COMMANDS
-
-
-def refuse_installer(config: dict) -> None:
-    """Said when a server is saved, not only when it is tested. Servers saved earlier stay as they are and fail their test."""
-    if config["transport"] == "stdio" and _is_installer(config["command"]):
-        raise HubError("installer_not_supported", "Superme does not download MCP servers when it starts them. Install this one first (npm "
-                       "install -g or uv tool install), then enter the installed command.", 422)
 
 
 def conflict() -> HubError:
@@ -193,12 +182,22 @@ async def _reject_redirect_only(response):
         raise HubError("upstream_redirect", "MCP redirects are not supported.", 502)
 
 
+async def _session_expired(response):
+    # 404 for a request with a session id: the server no longer knows the session and did not run the request. Without a
+    # content type the SDK ignores the server's own wording and reports SESSION_EXPIRED for exactly this request.
+    if response.status_code == 404 and "mcp-session-id" in response.request.headers:
+        response.headers.pop("content-type", None)
+
+
+SESSION_EXPIRED = (INVALID_REQUEST, "Session terminated")
+
+
 def _http_client(**kwargs):
     auth = kwargs.get("auth")
     return httpx2.AsyncClient(
         headers=kwargs.get("headers"), auth=auth, trust_env=False, follow_redirects=False,
         timeout=httpx2.Timeout(5.0, read=CALL_TIMEOUT),
-        event_hooks={"response": [_reject_redirect if auth is None else _reject_redirect_only]},
+        event_hooks={"response": [_reject_redirect if auth is None else _reject_redirect_only, _session_expired]},
     )
 
 
@@ -213,7 +212,7 @@ def _upstream_error(exc: BaseException) -> HubError:
         if id(current) in visited:
             continue
         visited.add(id(current))
-        if isinstance(current, HubError) and (current.code.startswith(("upstream_", "oauth_")) or current.code == "unsupported_launcher"):
+        if isinstance(current, HubError) and current.code.startswith(("upstream_", "oauth_")):
             return current
         if isinstance(current, (TimeoutError, httpx2.TimeoutException)) or (isinstance(current, MCPError) and current.code == REQUEST_TIMEOUT):
             timeout = True
@@ -359,21 +358,13 @@ class MCPManager(SecretFields):
             raise validation_error()
         fields = metadata_fields(payload["name"], payload.get("description", ""))
         config = validate_config(payload["config"], self.runtime.paths.root)
-        refuse_installer(config)
         with self.store.transaction(write=True) as connection:
             return self._insert(connection, fields, config, restored)
 
     def import_servers(self, document) -> dict:
-        """{"items", "skipped"}: a server that an installer would download is left out and reported, the others are added."""
-        entries, skipped = [], []
-        for fields, config in import_document(document, self.runtime.paths.root):
-            try:
-                refuse_installer(config)
-                entries.append((fields, config))
-            except HubError as exc:
-                skipped.append({"name": fields["name"], "code": exc.code, "message": exc.message})
+        entries = import_document(document, self.runtime.paths.root)
         with self.store.transaction(write=True) as connection:
-            return {"items": [self._insert(connection, fields, config) for fields, config in entries], "skipped": skipped}
+            return {"items": [self._insert(connection, fields, config) for fields, config in entries]}
 
     def _cas(self, connection, resource_id, version, **changes):
         row = connection.execute(update(resources).where(resources.c.id == resource_id, resources.c.version == version)
@@ -389,8 +380,6 @@ class MCPManager(SecretFields):
                 or type(keep_secrets) is not bool):
             raise validation_error()
         config = validate_config(changes["config"], self.runtime.paths.root) if "config" in changes else None
-        if config is not None:
-            refuse_installer(config)
         with self.store.transaction(write=True) as connection:
             current, server = self._current(connection, resource_id)
             if current["version"] != expected_version:
@@ -526,8 +515,8 @@ class MCPManager(SecretFields):
         # The SDK adds only its safe default inheritance list (HOME, PATH, ...)
         # to this mapping; provider keys and proxies are not inherited.
         return {key: str(path) for key, path in paths.items()} | {
-            "PYTHONNOUSERSITE": "1", "PYTHON_KEYRING_BACKEND": "keyring.backends.null.Keyring",
-            "UV_OFFLINE": "true", "UV_PYTHON_DOWNLOADS": "never", "PATH": search_path(),
+            "PYTHON_KEYRING_BACKEND": "keyring.backends.null.Keyring",
+            "PATH": search_path(),
         }
 
     async def _extras(self, server: dict, config: dict) -> tuple[dict, object]:
@@ -542,22 +531,23 @@ class MCPManager(SecretFields):
         config = validate_config(server["config"], self.runtime.paths.root)
         if config["transport"] == "stdio":
             command = config["command"]
-            if _is_installer(command):
-                raise HubError("unsupported_launcher", "Use an installed MCP command or a project script.", 502)
             values, _ = extras or await self._extras(server, config)
             env = self._environment(server["id"]) | values
             if re.fullmatch(r"python(?:[0-9]+(?:\.[0-9]+)*)?", command.lower()):
                 command = sys.executable  # the bare name is Superme's own Python; a path, such as a venv's, is used as written
             else:
-                command = shutil.which(command, path=env["PATH"])
+                # A relative path such as .venv/bin/python starts at the server's working directory.
+                command = shutil.which(os.path.join(config["cwd"], command) if os.sep in command else command, path=env["PATH"])
                 if command is None:
                     raise HubError("upstream_command_missing", "MCP executable is not installed.", 502)
                 if "PATH" not in values:  # what is installed beside the command, such as the node its script starts with
                     env["PATH"] += os.pathsep + str(Path(command).parent)
+            if command == sys.executable:
+                env.setdefault("PYTHONNOUSERSITE", "1")  # the user's own Python keeps what pip install --user added
             with open(os.devnull, "w") as errlog:
                 transport = StdioTransport(command=command, args=config["args"], cwd=config["cwd"],
                                            env=env, keep_alive=False, log_file=errlog)
-                async with Client(transport, name="superme-upstream", timeout=CALL_TIMEOUT, init_timeout=TEST_TIMEOUT,
+                async with Client(transport, name="superme-upstream", timeout=CALL_TIMEOUT, init_timeout=START_TIMEOUT,
                                   auth=None, cache=False, log_handler=_ignore_log, progress_handler=_ignore_log) as client:
                     yield client
         else:
@@ -618,7 +608,7 @@ class MCPManager(SecretFields):
                 raise HubError("upstream_invalid_schema", "MCP tools have an invalid schema.", 502) from None
 
         try:
-            tools, icon, website = await self._run(snapshot, discover, TEST_TIMEOUT)
+            tools, icon, website = await self._run(snapshot, discover, START_TIMEOUT if snapshot["config"]["transport"] == "stdio" else TEST_TIMEOUT)
         except HubError as exc:
             if exc.code in {"version_conflict", "not_found", "not_ready", "upstream_busy"}:
                 raise
@@ -650,7 +640,12 @@ class MCPManager(SecretFields):
             # Connecting may take seconds; revocation during the handshake
             # must stop tools/call before it is sent.
             await recheck()
-            return await client.call_tool_mcp(raw_name, arguments, timeout=CALL_TIMEOUT)
+            try:
+                return await client.call_tool_mcp(raw_name, arguments, timeout=CALL_TIMEOUT)
+            except MCPError as exc:
+                if (exc.code, exc.message) == SESSION_EXPIRED:
+                    raise SessionExpired from exc
+                raise
 
         async def invoke(current):
             if agent is None:

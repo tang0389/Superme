@@ -8,7 +8,7 @@ from pathlib import Path
 import webbrowser
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastmcp import Client
 import httpx
 import pytest
@@ -52,6 +52,44 @@ async def test_real_streamable_http_discovery_and_gateway_client_transport(app_f
                     assert response.status_code==200
                     result=await left.call_tool(gateway_name(item),{'message':'revoked-http'},raise_on_error=False)
                     assert result.is_error
+
+
+async def test_a_call_the_server_dropped_with_its_session_is_sent_once_more(app_factory,data_dir):
+    sessions,attempts,ran,dropping=set(),[],[],[]
+    upstream=FastAPI()
+    @upstream.post('/mcp')
+    async def mcp(request:Request):
+        message=await request.json()
+        method,number=message['method'],message.get('id')
+        def answer(result,**headers):
+            return JSONResponse({'jsonrpc':'2.0','id':number,'result':result},headers=headers)
+        if method=='initialize':
+            sessions.add(f's{len(attempts)}')
+            return answer({'protocolVersion':'2025-06-18','capabilities':{'tools':{}},'serverInfo':{'name':'x','version':'1'}},
+                          **{'mcp-session-id':f's{len(attempts)}'})
+        if method=='tools/call':
+            attempts.append(message['params']['arguments']['n'])
+        if request.headers.get('mcp-session-id') not in sessions or (dropping and method=='tools/call'):
+            return JSONResponse({'jsonrpc':'2.0','id':number,'error':{'code':-32603,'message':'Session not found'}},status_code=404)
+        if number is None:
+            return Response(status_code=202)
+        if method=='tools/list':
+            return answer({'tools':[{'name':'count','inputSchema':{'type':'object'}}]})
+        ran.append(message['params']['arguments']['n'])
+        return answer({'content':[{'type':'text','text':'done'}]})
+    async with serve(upstream) as url,serve(app_factory(data_dir)) as gateway:
+        async with httpx.AsyncClient(base_url=gateway,trust_env=False,timeout=15) as admin,Client(gateway+'/mcp') as agent:
+            item=(await admin.post(BASE,json={'name':'Drops','config':{'transport':'streamable-http','url':url+'/mcp'}})).json()
+            item=(await admin.post(f"{BASE}/{item['id']}/test",json={'expected_version':item['version']})).json()
+            async def call(n):
+                return (await agent.call_tool(gateway_name(item,'count'),{'n':n},raise_on_error=False)).is_error
+            assert not await call(1)
+            sessions.clear()  # restarted, or the session sat unused too long
+            assert not await call(2)
+            assert (attempts,ran)==([1,2,2],[1,2])
+            dropping.append(True)
+            assert await call(3)  # sent once more, not forever
+            assert (attempts,ran)==([1,2,2,3,3],[1,2])
 
 
 @pytest.mark.parametrize('status',[401,403,307])

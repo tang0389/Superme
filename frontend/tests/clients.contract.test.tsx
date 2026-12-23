@@ -63,7 +63,7 @@ describe('connections page with strict HTTP/DTO fixtures', () => {
     expect(exports().getByText(/Superme never writes to any client configuration\. It only provides downloads and steps/)).toBeVisible()
     // The archives are fetched with the token on click, so the exports are buttons and nothing is fetched until one is pressed.
     for (const name of ['Download Claude Desktop extension (.mcpb)', 'Download ChatGPT local plugin (zip)', 'Download Skills (zip)']) expect(exports().getByRole('button', { name })).toBeEnabled()
-    for (const step of [/Double-click the \.mcpb/, /Node 18\+ \(bundled with Claude Desktop\)/, /Run unzip -o superme-chatgpt-plugin\.zip -d ~/, /local marketplace/, /cannot read Superme's skills folder/, /~\/\.codex\/config\.toml/, /\.mcp\.json at the project root/]) expect(exports().getByText(step)).toBeInTheDocument()  // steps sit behind each card's "How to install"
+    for (const step of [/Double-click the \.mcpb/, /Node 18\+ \(bundled with Claude Desktop\)/, /^unzip -o superme-chatgpt-plugin\.zip -d ~ && mkdir -p ~\/\.agents\/skills && ln -sfn /, /local marketplace/, /cannot read Superme's skills folder/, /~\/\.codex\/config\.toml/, /save as \.mcp\.json in its root/]) expect(exports().getByText(step)).toBeInTheDocument()  // steps sit behind each card's "How to install"
     const write = vi.spyOn(navigator.clipboard, 'writeText')
     const codex = exports().getByRole('button', { name: 'Copy config snippet for Codex' })  // one install item per client
     await user.click(codex.closest('details')!.querySelector('summary')!)  // connected: the button sits under "How to install"

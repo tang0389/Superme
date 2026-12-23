@@ -18,7 +18,7 @@ def test_onboarding_fields_snippets_and_enabled_skill_names(client, sandbox, app
     snippets = body['snippets']
     token = '<token>'  # the page shows no token; each copy gets its own (test_every_export_has_its_own_token)
     assert snippets['codex_command'].startswith(f'codex mcp add superme --url {MCP_URL}')
-    assert snippets['claude_code_command'] == f'claude mcp add --transport http --scope user superme {MCP_URL} --header "Authorization: Bearer {token}"'
+    assert snippets['claude_code_command'] == f'claude mcp remove superme --scope user >/dev/null 2>&1; claude mcp add --transport http --scope user superme {MCP_URL} --header "Authorization: Bearer {token}"'
     assert json.loads(snippets['claude_code_mcp_json']) == {'mcpServers': {'superme': {'type': 'http', 'url': MCP_URL, 'headers': {'Authorization': f'Bearer {token}'}}}}
     alpha = skill(client, skill_source(sandbox / 'sources', 'alpha-skill'), True)
     skill(client, skill_source(sandbox / 'sources', 'beta-skill'), False)

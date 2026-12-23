@@ -243,41 +243,6 @@ def test_nonexistent_server_routes_are_safe_uniform_errors(client):
         error(response,404,'not_found')
 
 
-INSTALLED = 'installer_not_supported'
-
-
-@pytest.mark.parametrize('command',['npx','uvx','/opt/homebrew/bin/npx'])
-def test_a_command_that_downloads_the_server_is_refused_when_saved(client,command):
-    config={'transport':'stdio','command':command,'args':['NEVER_INSTALL_SENTINEL']}
-    error(client.post(BASE,json={'name':'x','config':config}),422,INSTALLED,forbidden=('NEVER_INSTALL_SENTINEL',))
-    item=create(client,{'transport':'stdio','command':'python'})
-    error(client.patch(f"{BASE}/{item['id']}",json={'expected_version':1,'config':config}),422,INSTALLED)
-    assert client.get(BASE).json()=={'items':[item]}
-    imported=client.post('/api/v1/mcp/import',json={'document':{'mcpServers':{
-        'downloads':{'command':command,'args':['NEVER_INSTALL_SENTINEL']},'kept':{'command':'python'}}}})
-    assert imported.status_code==201 and [value['name'] for value in imported.json()['items']]==['kept']
-    skipped,=imported.json()['skipped']
-    assert (skipped['name'],skipped['code'])==('downloads',INSTALLED) and 'install' in skipped['message']
-
-
-def test_an_npx_server_saved_by_an_earlier_version_fails_its_test_without_spawning(client,monkeypatch):
-    attempts=[]
-    def forbidden(*args,**kwargs):
-        attempts.append(True)
-        raise AssertionError('Unsupported installer was launched')
-    item=create(client,{'transport':'stdio','command':'python','args':['NEVER_INSTALL_SENTINEL']})
-    with client.app.state.runtime._store.transaction(write=True) as connection:
-        connection.exec_driver_sql("UPDATE mcp_servers SET config=json_set(config,'$.command','npx')")
-    renamed=client.patch(f"{BASE}/{item['id']}",json={'expected_version':1,'name':'renamed'})  # still editable
-    assert renamed.status_code==200
-    monkeypatch.setattr(subprocess,'Popen',forbidden)
-    response=client.post(f"{BASE}/{item['id']}/test",json={'expected_version':2})
-    error(response,502,'unsupported_launcher',forbidden=('NEVER_INSTALL_SENTINEL',))
-    saved=get(client,item)
-    assert not saved['tested'] and saved['last_error']['code']=='unsupported_launcher'
-    assert not attempts
-
-
 def test_a_tool_name_made_unique_keeps_to_fifty_characters():
     from superme.core.mcp_manager import name_tools
     found = [{'name': 'a_very_long_tool_name_that_goes_on_and_on_' + end} for end in ('one', 'two', 'six')]

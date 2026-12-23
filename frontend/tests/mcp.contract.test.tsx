@@ -199,10 +199,10 @@ describe('real MCP user flow with strict HTTP/DTO fixtures', () => {
     await user.click(field)
     await user.paste(JSON.stringify({ mcpServers: { first: { command: 'python', args: ['fixture.py'] }, second: { type: 'http', url: 'http://127.0.0.1:9876/mcp' }, downloads: { command: 'npx', args: ['some-server'] } } }))
     await user.click(screen.getByRole('button', { name: 'Import servers' }))
-    await waitFor(() => expect(api.state.items).toHaveLength(2))
+    await waitFor(() => expect(api.state.items).toHaveLength(3))
     expect(api.state.items.every((item) => !item.enabled && !item.tested)).toBe(true)
     expect(api.mutations().every((call) => call.path === '/backend/api/v1/mcp/import')).toBe(true)
-    expect(await screen.findByText(/Not imported: downloads\. Superme does not download MCP servers/)).toBeInTheDocument()
+    expect(await screen.findByText('Imported 3 servers, off until you test them.')).toBeInTheDocument()
   })
 
   it('edits config to require retest and deletes only on confirmation', async () => {

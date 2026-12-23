@@ -18,6 +18,10 @@ CLOSE_SECONDS = 10.0
 ANSWERS = (METHOD_NOT_FOUND, INVALID_PARAMS, INTERNAL_ERROR)  # the server's own errors; the session goes on
 
 
+class SessionExpired(Exception):
+    """The server no longer knows the session, so it did not run the call."""
+
+
 def _alive(client) -> bool:
     """A stdio server that exited is seen before anything is sent; the transport knows, its public API does not say."""
     dead = getattr(client.transport, "_is_session_dead", None)
@@ -100,8 +104,15 @@ class SessionPool:
         return session
 
     async def call(self, agent: str, server_id: str, stamp, connect, send):
-        """send(client) in the agent's session with this server. A call is never sent twice: when it fails in a way that leaves
-        the session in doubt, the error goes to the agent and its next call opens a new session."""
+        """send(client) in the agent's session with this server. A call that may have run is never sent twice: when it leaves the
+        session in doubt, the error goes to the agent and its next call opens a new session. Only a call the server did not
+        run, because it had dropped the session, is sent once more in a new one, as the MCP specification asks."""
+        try:
+            return await self._call(agent, server_id, stamp, connect, send)
+        except SessionExpired:
+            return await self._call(agent, server_id, stamp, connect, send)
+
+    async def _call(self, agent: str, server_id: str, stamp, connect, send):
         session = self._session((agent, server_id), stamp, connect)
         session.active += 1
         sent = False
