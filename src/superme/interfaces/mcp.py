@@ -616,13 +616,15 @@ class ClientSessions:
 
     async def __call__(self, scope, receive, send):
         token_id = scope.get("state", {}).get("token_id")
-        session = dict(scope.get("headers") or []).get(b"mcp-session-id", b"").decode("latin-1")
+        given = [value for name, value in scope.get("headers") or [] if name == b"mcp-session-id"]
+        session = given[0].decode("latin-1") if given else ""
         now = time.monotonic()
+        # One id only: with two, the one checked here need not be the one the SDK routes by.
+        if len(given) > 1 or session and (session not in self._owners or self._owners[session][0] != token_id):
+            await JSONResponse({"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Session not found"}},
+                               status_code=404)(scope, receive, send)
+            return
         if session:
-            if session not in self._owners or self._owners[session][0] != token_id:
-                await JSONResponse({"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Session not found"}},
-                                   status_code=404)(scope, receive, send)
-                return
             self._owners[session] = token_id, now
 
         async def owned(message):

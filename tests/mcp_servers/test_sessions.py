@@ -156,6 +156,38 @@ def test_unused_sessions_close_and_the_oldest_makes_room(client,upstream,monkeyp
     gone(pid_of(upstream,agents[0].instance(item)))
 
 
+async def test_a_session_that_is_closing_gets_no_new_call(monkeypatch):
+    """An idle session leaves the pool when it starts to close, not once its server has gone."""
+    from contextlib import asynccontextmanager
+    monkeypatch.setattr(mcp_sessions,'IDLE_SECONDS',.05)
+    opened,leave=[],asyncio.Event()
+
+    class Client:
+        transport=None
+        def is_connected(self):
+            return True
+
+    @asynccontextmanager
+    async def connect():
+        opened.append(Client())
+        try:
+            yield opened[-1]
+        finally:
+            await leave.wait()  # a server that takes its time to go
+
+    async def send(client):
+        return client
+
+    pool=mcp_sessions.SessionPool()
+    first=await pool.call('agent','server',1,connect,send)
+    await asyncio.sleep(.3)  # past the idle limit: the first session is closing
+    try:
+        assert await pool.call('agent','server',1,connect,send) is not first and len(opened)==2
+    finally:
+        leave.set()
+        await pool.close()
+
+
 def test_quitting_ends_the_servers_of_open_sessions(data_dir,upstream):
     from fastapi.testclient import TestClient
     from superme.app import create_app

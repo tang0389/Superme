@@ -45,6 +45,7 @@ class _Session:
                 while not self._stop.is_set():
                     left = IDLE_SECONDS if self.active else self.used + IDLE_SECONDS - time.monotonic()
                     if left <= 0:
+                        self._stop.set()  # closed from here on: the pool gives it no call while the server goes
                         break
                     with suppress(TimeoutError):
                         await asyncio.wait_for(self._stop.wait(), left)

@@ -4,7 +4,7 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use superme_desktop::backend::{data_dir, find, healthy, is_loopback, launch_command, parse_server_file, wait_for_backend};
+use superme_desktop::backend::{data_dir, find, healthy, is_loopback, launch_command, parse_server_file, stop, wait_for_backend};
 
 const VALID: &str = r#"{"url":"http://127.0.0.1:8766","pid":4242,"instance_id":"abc-123"}"#;
 const REPO: &str = "/repo";
@@ -80,6 +80,60 @@ fn wait_for_backend_times_out_without_server_file() {
     let started = Instant::now();
     assert!(wait_for_backend(&dir, started + Duration::from_millis(300)).is_err());
     assert!(started.elapsed() < Duration::from_secs(5), "must give up at the deadline");
+}
+
+#[test]
+fn stop_takes_a_backend_that_server_json_does_not_name_as_stopped() {
+    let dir = std::env::temp_dir().join("superme-stop");
+    std::fs::create_dir_all(&dir).unwrap();
+    assert!(stop(&dir, "http://127.0.0.1:8766", "token"), "no server.json");
+    std::fs::write(dir.join("server.json"), VALID).unwrap();
+    assert!(stop(&dir, "http://127.0.0.1:9", "token"), "server.json names another address");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+#[ignore = "loopback: binds 127.0.0.1; run `python3 scripts/desktop.py test -- --ignored` in the user's terminal"]
+fn stop_reports_a_backend_that_listens_without_answering() {
+    let dir = std::env::temp_dir().join("superme-stop-silent");
+    std::fs::create_dir_all(&dir).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").expect("loopback bind (run outside the sandbox)");
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    std::fs::write(dir.join("server.json"), format!(r#"{{"url":"{url}","pid":1,"instance_id":"abc-123"}}"#)).unwrap();
+    assert!(!stop(&dir, &url, "token"), "it listens and does not answer: still running");
+    drop(listener);
+    assert!(stop(&dir, &url, "token"), "nothing listens any more: stopped");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+#[ignore = "loopback: binds 127.0.0.1; run `python3 scripts/desktop.py test -- --ignored` in the user's terminal"]
+fn stop_sends_the_token_only_after_the_instance_answered() {
+    let dir = std::env::temp_dir().join("superme-stop-ours");
+    std::fs::create_dir_all(&dir).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").expect("loopback bind (run outside the sandbox)");
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    std::fs::write(dir.join("server.json"), format!(r#"{{"url":"{url}","pid":1,"instance_id":"abc-123"}}"#)).unwrap();
+    let body = r#"{"status":"ok","instance_id":"abc-123"}"#;
+    let answers = [format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()),
+                   "HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()];
+    let served = std::thread::spawn(move || answers.map(|answer| {
+        let (mut stream, _) = listener.accept().unwrap();
+        let (mut request, mut chunk) = (Vec::new(), [0u8; 2048]);
+        while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+            match stream.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(read) => request.extend_from_slice(&chunk[..read]),
+            }
+        }
+        let _ = stream.write_all(answer.as_bytes());
+        String::from_utf8_lossy(&request).to_string()
+    }));
+    assert!(stop(&dir, &url, "secret"), "it answered as the instance and accepted the request");
+    let [health, shutdown] = served.join().unwrap();
+    assert!(health.starts_with("GET /health ") && !health.contains("secret"), "{health}");
+    assert!(shutdown.starts_with("POST /api/v1/shutdown ") && shutdown.contains("Authorization: Bearer secret"), "{shutdown}");
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// One canned backend: answers the first connection with `{"status":"ok","instance_id":...}` and closes.

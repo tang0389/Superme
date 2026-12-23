@@ -142,8 +142,8 @@ pub fn run() {
             // Quitting stops the backend too, so Agents no longer reach Superme until it is opened again.
             RunEvent::Exit => {
                 if let Some((url, token)) = current(&exit_url) {
-                    let ours = locate().ok().and_then(|(_, data_dir)| backend::find(&data_dir)).is_some_and(|info| info.url == url);
-                    if ours && !backend::request_shutdown(&url, &token) {
+                    let stopped = locate().map_or(true, |(_, data_dir)| backend::stop(&data_dir, &url, &token));
+                    if !stopped {
                         still_running();
                     }
                 }
@@ -274,7 +274,7 @@ fn still_running() {
     let Some(marker) = MainThreadMarker::new() else { return };
     let alert = NSAlert::new(marker);
     alert.setMessageText(&NSString::from_str("Superme is still running in the background"));
-    alert.setInformativeText(&NSString::from_str("It did not answer the request to stop. Open Superme and quit again to stop it."));
+    alert.setInformativeText(&NSString::from_str("It could not be stopped. Open Superme and quit again to stop it."));
     alert.runModal();
 }
 

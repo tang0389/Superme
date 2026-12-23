@@ -62,6 +62,20 @@ def test_a_session_belongs_to_the_token_that_opened_it(start, data_dir):
         assert active.delete('/mcp', headers=owner.headers).status_code == 200
         assert owner.post({'id': 4, 'method': 'tools/list'}).status_code == 404
 
+def test_a_second_session_header_does_not_reach_another_clients_session(start, data_dir):
+    """The MCP SDK takes the first Mcp-Session-Id of a request: one with two is refused, whichever is the sender's own."""
+    with start() as active:
+        owner, other = (Session(active, issue(active, data_dir), name) for name in ('claude-code', 'codex'))
+        theirs, own = owner.headers['mcp-session-id'], other.headers['mcp-session-id']
+        rest = [(key, value) for key, value in other.headers.items() if key != 'mcp-session-id']
+        for ids in ((theirs, own), (own, theirs)):
+            twice = rest + [('mcp-session-id', value) for value in ids]
+            call = {'id': 3, 'method': 'tools/call', 'params': {'name': 'skill_list', 'arguments': {}}}
+            assert other.post(call, twice).status_code == 404
+            assert active.delete('/mcp', headers=twice).status_code == 404
+        assert owner.call() and other.call()  # both sessions are still there, and nothing ran in the owner's name
+        assert {item['name']: item['calls'] for item in listed(active, data_dir)} == {'claude-code': 1, 'codex': 1}
+
 def test_clients_of_the_shared_token_stay_listed_until_a_new_export_is_allowed(start, data_dir):
     """A schema 22 database: records without a token, which nothing can connect as any more."""
     with start():

@@ -247,6 +247,23 @@ pub fn request_shutdown(url: &str, token: &str) -> bool {
     matches!(http_request("POST", url, "/api/v1/shutdown", PROBE_TIMEOUT, Some(token)), Ok((202, _)))
 }
 
+/// True while anything accepts connections at the backend's address: a busy backend does, one that has stopped does not.
+pub fn listening(url: &str) -> bool {
+    let Some(address) = authority(url).and_then(|host| host.to_socket_addrs().ok()).and_then(|mut found| found.next()) else { return false };
+    TcpStream::connect_timeout(&address, PROBE_TIMEOUT).is_ok()
+}
+
+/// Quit: stop the backend the window was showing; false when it may still be running. The token goes only to the instance
+/// server.json names, after it answered as that instance. One that listens there without answering in time is still
+/// running; nothing recorded for that address, or nothing listening, means it has stopped.
+pub fn stop(data_dir: &Path, url: &str, token: &str) -> bool {
+    let Some(info) = read_server_file(data_dir).filter(|info| info.url == url) else { return true };
+    if (0..2).any(|_| healthy(&info.url, &info.instance_id)) {
+        return request_shutdown(url, token);
+    }
+    !listening(url)
+}
+
 /// Poll server.json and /health until the backend is healthy or the deadline passes.
 pub fn wait_for_backend(data_dir: &Path, deadline: Instant) -> Result<String, String> {
     loop {
