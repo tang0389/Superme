@@ -207,9 +207,16 @@ class ClientRegistry:
         return items
 
     def forget(self, client_id: str) -> None:
-        """Delete the record only: its token stays valid, so the client waits for approval when it comes back."""
+        """Delete the client and its token. A token other clients also use (one export can serve several) stays until the
+        last of them is deleted; until then a deleted one waits for approval when it comes back."""
         with self.store.transaction(write=True) as connection:
             row = self._get(connection, client_id)
             connection.execute(delete(clients).where(clients.c.id == client_id))
+            token_id = row["token_id"]
+            last = token_id is not None and connection.execute(select(clients.c.id).where(clients.c.token_id == token_id)).first() is None
+            if last:
+                connection.execute(delete(client_tokens).where(client_tokens.c.id == token_id))
+        if last:
+            self.runtime.client_tokens.revoked(token_id)
         self._known.pop(Identity(row["token_id"], row["name"]), None)
         self._stopped(row)

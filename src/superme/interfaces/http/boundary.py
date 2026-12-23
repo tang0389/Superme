@@ -20,6 +20,7 @@ _ORIGIN = re.compile(r"(https?)://(localhost|127\.0\.0\.1|\[::1\])(?::([0-9]{1,5
 _METHODS = frozenset({"GET", "HEAD", "POST", "PATCH", "DELETE", "PUT", "OPTIONS"})
 _CORS_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE"})
 _CORS_HEADERS = frozenset({"content-type", "authorization"})
+_POLLED = frozenset({"/health", "/api/v1/clients"})  # the window reads both every 2 s: logged only when they fail
 
 
 def error_response(code: str, message: str, request_id: str, status_code: int):
@@ -227,11 +228,12 @@ class ManagementBoundaryMiddleware:
             elif not response_completed:
                 await correlated_send({"type": "http.response.body", "body": b""})
         finally:
-            await safe_log(
-                self.runtime_getter(), "http_request", request_id=request_id,
-                method=safe_method, route=self._route(scope), status_code=status_code,
-                duration_ms=round((time.perf_counter() - started_at) * 1000, 3),
-            )
+            if not (method == "GET" and status_code == 200 and self._route(scope) in _POLLED):
+                await safe_log(
+                    self.runtime_getter(), "http_request", request_id=request_id,
+                    method=safe_method, route=self._route(scope), status_code=status_code,
+                    duration_ms=round((time.perf_counter() - started_at) * 1000, 3),
+                )
 
     @staticmethod
     def _route(scope: Scope) -> str:

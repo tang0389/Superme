@@ -6,7 +6,7 @@
 
 **Set it up once. Every agent has it.**
 
-[![Release](https://img.shields.io/badge/release-v0.35.0%20beta-8b5cf6)](https://github.com/tang0389/Superme/releases)
+[![Release](https://img.shields.io/badge/release-v0.35.1%20beta-8b5cf6)](https://github.com/tang0389/Superme/releases)
 [![macOS 12+](https://img.shields.io/badge/macOS-12%2B%20Apple%20silicon-18181b?logo=apple)](#install)
 [![License](https://img.shields.io/badge/license-Apache--2.0-3b82f6)](LICENSE)
 
@@ -106,7 +106,7 @@ If Superme helps your research, please cite it. **Cite this repository** on GitH
   author  = {Tang, Ziyuan and Xu, Tianshi},
   title   = {Superme: a local hub for AI clients on macOS},
   year    = {2026},
-  version = {0.35.0},
+  version = {0.35.1},
   url     = {https://github.com/tang0389/Superme}
 }
 ```

@@ -7,10 +7,10 @@ import hashlib
 import secrets
 from uuid import uuid4
 
-from sqlalchemy import delete, insert, select
+from sqlalchemy import delete, exists, insert, select
 
 from .registry import _now
-from .store import client_tokens
+from .store import client_tokens, clients
 
 # What was exported: the Clients page names a client's installation by it.
 KINDS = ("claude-desktop", "claude-code", "claude-code-project", "chatgpt", "codex", "generic")
@@ -29,6 +29,9 @@ class ClientTokens:
         oldest = (datetime.now(timezone.utc) - timedelta(days=UNUSED_DAYS)).isoformat(timespec="microseconds").replace("+00:00", "Z")
         with store.transaction(write=True) as connection:
             connection.execute(delete(client_tokens).where(client_tokens.c.last_used.is_(None), client_tokens.c.created_at < oldest))
+            # Used, but its clients are gone: 0.35.0 kept the token when the user deleted a client.
+            connection.execute(delete(client_tokens).where(client_tokens.c.last_used.is_not(None),
+                                                           ~exists().where(clients.c.token_id == client_tokens.c.id)))
             rows = connection.execute(select(client_tokens.c.token_hash, client_tokens.c.id)).all()
         self._ids = {token_hash: token_id for token_hash, token_id in rows}
 
@@ -43,3 +46,7 @@ class ClientTokens:
     def find(self, token: str) -> str | None:
         """The id of a token this hub issued. Looking up its hash tells nothing about a guess, so no constant-time compare."""
         return self._ids.get(_hash(token))
+
+    def revoked(self, token_id: str) -> None:
+        """The token's row is gone (clients.py forget): refuse it from the next request on."""
+        self._ids = {token_hash: known for token_hash, known in self._ids.items() if known != token_id}

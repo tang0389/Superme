@@ -103,3 +103,16 @@ def test_an_export_never_used_expires_and_a_used_one_does_not(start, data_dir):
         db.execute("UPDATE client_tokens SET created_at = '2020-01-01T00:00:00.000000Z'")
     with start() as active:
         assert active.app.state.runtime.client_tokens.find(used) and not active.app.state.runtime.client_tokens.find(unused)
+
+def test_deleting_the_last_client_of_a_token_revokes_it(start, data_dir):
+    with start() as active:
+        token, admin = issue(active, data_dir, 'generic'), bearer(admin_of(data_dir))
+        sessions = {name: Session(active, token, name) for name in ('codex', 'chatgpt')}
+        assert all(session.call() for session in sessions.values())
+        ids = {item['name']: item['id'] for item in listed(active, data_dir)}
+        assert active.delete(f"{CLIENTS}/{ids['codex']}", headers=admin).status_code == 204
+        assert sessions['chatgpt'].call()  # the other client of the same export keeps working
+        assert active.delete(f"{CLIENTS}/{ids['chatgpt']}", headers=admin).status_code == 204
+        assert sessions['chatgpt'].post({'id': 3, 'method': 'tools/list'}).status_code == 401
+    with start() as active:
+        assert active.post('/mcp', json=INITIALIZE, headers={**MCP_HEADERS, **bearer(token)}).status_code == 401

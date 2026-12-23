@@ -2,6 +2,12 @@
 
 What changes for you in each release. Superme is in beta: back up before you upgrade.
 
+## 0.35.1 (beta), 2026-12-23
+
+- **Clients:** deleting a client revokes its token, so using it again needs a new setup. If several clients share one
+  setup, the token is revoked when the last one is deleted.
+- **Logs:** the window's status checks no longer fill the log, so it reaches back further.
+
 ## 0.35.0 (beta), 2026-12-23
 
 - **Clients:** each installation has a token of its own, which opens the shared tools but not Superme's settings.
