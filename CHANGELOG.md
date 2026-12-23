@@ -2,10 +2,7 @@
 
 What changes for you in each release. Superme is in beta: back up before you upgrade.
 
-## 0.35.0 (beta), not released yet
-
-**Set up your clients again after this upgrade.** The old shared access token no longer works. Open **Clients**, install
-each client again, and allow it when it connects. Your data stays.
+## 0.35.0 (beta), 2026-12-23
 
 - **Clients:** each installation has a token of its own, which opens the shared tools but not Superme's settings.
   Another client cannot use an allowed client's name.
