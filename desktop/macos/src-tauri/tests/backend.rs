@@ -143,8 +143,13 @@ fn canned_backend(instance_id: &str) -> String {
     let body = format!(r#"{{"status":"ok","instance_id":"{instance_id}"}}"#);
     std::thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
-        let mut request = [0u8; 2048];
-        let _ = stream.read(&mut request);
+        let (mut request, mut chunk) = (Vec::new(), [0u8; 2048]);
+        while !request.windows(4).any(|window| window == b"\r\n\r\n") {  // the whole request: closing on unread bytes resets the answer
+            match stream.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(read) => request.extend_from_slice(&chunk[..read]),
+            }
+        }
         let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
         let _ = stream.flush();
     });
