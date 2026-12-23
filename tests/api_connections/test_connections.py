@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 from fastmcp import Client
+import pytest
 
 from .helpers import (BASE, CREDENTIALS, PROVIDER_URL, SAMPLE, SCHEMA, SECRET, create, endpoint, error, gateway_name,
                       get, new_credential, pairs, ready, sent_json, stamp, write)
@@ -78,7 +79,7 @@ def test_cas_conflicts_strict_types_and_unknown_routes(client):
         error(response, 404, 'not_found')
 
 def test_config_change_resets_enabled_tested_and_last_error_atomically(client, provider, subtests):
-    for change in ({'base_url':'https://provider.invalid/v2'}, {'auth':{'type':'none'}}, {'headers':{'X-Static':'changed'}}):
+    for change in ({'base_url':PROVIDER_URL + '/v2'}, {'auth':{'type':'none'}}, {'headers':{'X-Static':'changed'}}):
         with subtests.test(change=next(iter(change))):
             item = ready(client, provider, [endpoint('emb','/v1/embeddings',sample=SAMPLE), endpoint('bad','/status/500',sample={})])
             error(client.post(f"{BASE}/{item['id']}/test", json={'expected_version':item['version'],'endpoint':'bad'}), 502, 'upstream_status')
@@ -185,7 +186,7 @@ async def test_restart_restores_connections_and_lost_keyring_fails_closed(app_fa
     sent = len(provider.requests)
     with TestClient(app_factory(data_dir), base_url='http://localhost') as active:
         assert get(active, item) == item and active.get(CREDENTIALS).json() == keys
-        assert active.get('/ready').json()['schema_version'] == 22
+        assert active.get('/ready').json()['schema_version'] == 24
         async with Client(active.app.state.mcp) as gateway:
             assert {tool.name for tool in await gateway_tools(gateway)} == {entry['gateway_name'] for entry in item['endpoints']}
             result = await gateway.call_tool(gateway_name(item, 'models'))
@@ -199,4 +200,20 @@ async def test_restart_restores_connections_and_lost_keyring_fails_closed(app_fa
         error(active.post(f"{BASE}/{item['id']}/test", json={'expected_version':item['version'],'endpoint':'emb'}), 502, 'credential_missing')
         assert len(provider.requests) == sent + 1
     with sqlite3.connect(data_dir/'state/superme.sqlite') as db:
-        assert db.execute('PRAGMA user_version').fetchone() == (22,) and db.execute('PRAGMA foreign_key_check').fetchall() == []
+        assert db.execute('PRAGMA user_version').fetchone() == (24,) and db.execute('PRAGMA foreign_key_check').fetchall() == []
+
+@pytest.mark.parametrize('url', ['https://elsewhere.invalid/v1', 'http://127.0.0.1:2'])
+def test_a_saved_credential_goes_to_another_host_only_when_confirmed(client, url):
+    item = create(client, [EP])
+    body = {'expected_version': 1, 'base_url': url}
+    error(client.patch(f"{BASE}/{item['id']}", json=body), 422, 'secret_confirm_required')
+    assert get(client, item) == item
+    assert write(client, item, 'patch', {'base_url': url, 'keep_secrets': True})['base_url'] == url
+    other = create(client, [EP])  # another credential, or none, is a choice of its own
+    changed = write(client, other, 'patch', {'base_url': url, 'auth': {'type': 'bearer', 'credential_id': new_credential(client)['id']}})
+    write(client, changed, 'patch', {'base_url': PROVIDER_URL, 'auth': {'type': 'none'}})
+
+def test_a_name_made_unique_keeps_to_fifty_characters(client):
+    long = [endpoint('a very long endpoint name that goes on ' + end) for end in ('and on one', 'and on two')]
+    names = [e['gateway_name'] for _ in range(2) for e in create(client, long, name='A connection with a long name')['endpoints']]
+    assert len(set(names)) == 4 and max(map(len, names)) == 50

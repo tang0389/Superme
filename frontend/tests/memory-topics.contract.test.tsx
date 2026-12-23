@@ -52,6 +52,28 @@ describe('Memory page: topics, details and the Unfiled filter ', () => {
     await waitFor(() => expect(screen.getByDisplayValue('Open Qdrant from one process')).toBeVisible())  // the entry, in the Memories view
   })
 
+  it('keeps a draft that an agent has overtaken and saves nothing over the agent\'s text', async () => {
+    fixture = mockMemory({ entries: [lock, proxy, loose], topics: [local()] })
+    fixture.state.conflicts = true
+    const user = userEvent.setup()
+    render(<App />)
+    await openTopics(user)
+    await user.click(await list().findByRole('button', { name: /Qdrant local mode/ }))
+    await user.type(await screen.findByLabelText(/^Title/), ' (mine)')
+    await user.click(await screen.findByRole('button', { name: /Remove.*Old proxy settings/ }))  // the user's own change: the draft follows it
+    await screen.findByText(/^Removed "Old proxy settings"/)
+    Object.assign(fixture.state.topics[0], { summary: `The agent wrote this (${lock.id}).`, version: 5 })
+    await user.click(screen.getByRole('button', { name: /^Save/ }))
+    expect(await screen.findByText('This topic was updated elsewhere. Refresh and retry.')).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Save/ })).toBeDisabled())
+    expect(screen.getByLabelText(/^Title/)).toHaveValue('Qdrant local mode (mine)')
+    expect(fixture.writes().map((call) => call.body)).toEqual([{ expected_version: 3, remove: [proxy.id] }, { expected_version: 4, title: 'Qdrant local mode (mine)' }])
+    expect(fixture.state.topics[0]).toMatchObject({ title: 'Qdrant local mode', version: 5 })
+    await user.click(screen.getByRole('button', { name: 'Load latest (replaces draft)' }))
+    await waitFor(() => expect(screen.getByLabelText(/^Summary/)).toHaveValue(`The agent wrote this (${lock.id}).`))
+    expect(screen.getByLabelText(/^Title/)).toHaveValue('Qdrant local mode')
+  })
+
   it('creates a topic with New topic and deletes one after confirmation, leaving entries alone', async () => {
     fixture = mockMemory({ entries: [lock, proxy], topics: [local()] })
     const user = userEvent.setup()

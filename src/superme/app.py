@@ -30,7 +30,7 @@ from superme.core.tools import ToolManager
 from superme.interfaces.http.boundary import ManagementBoundaryMiddleware, error_response
 from superme.interfaces.http.routes import router
 from superme.interfaces.http.ui import BackendPrefix, install_ui
-from superme.interfaces.mcp import INSTRUCTIONS, ClientMiddleware, EndSessions, GatewayProvider
+from superme.interfaces.mcp import INSTRUCTIONS, ClientMiddleware, ClientSessions, GatewayProvider
 
 
 def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | None = None,
@@ -40,7 +40,7 @@ def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | N
     keyring: a keyring backend instance; the default follows PYTHON_KEYRING_BACKEND.
     transport: an httpx2 transport for API requests; the default is the real network.
     ui_dir: a built Web UI to serve at `/`; None keeps every unknown path a JSON 404.
-    require_token: `/api/*` and `/mcp` need `Authorization: Bearer <data_dir>/config/token`;
+    require_token: `/api/*` needs `Authorization: Bearer <data_dir>/config/admin-token`, `/mcp` a token issued with an export;
         False is for embedding and tests only (`python -m superme` never passes it).
     enable_new_clients: a client seen for the first time waits for the user's approval; True lets it in at once for
         tests that are not about approval (`python -m superme` never passes it).
@@ -56,6 +56,7 @@ def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | N
     library.graph = Graph(runtime, library)  # the Library knowledge graph
     library.wiki = Wiki(runtime, library)  # the Library wiki
     clients = ClientRegistry(runtime, enable_new=enable_new_clients)
+    clients.on_stopped = manager.end_agent
     skills = SkillManager(runtime)
     tools = ToolManager(runtime, credentials)
     provider = GatewayProvider(manager, gateway, retrieval, library, skills, tools)
@@ -122,7 +123,7 @@ def create_app(data_dir: Path, *, keyring=None, transport=None, ui_dir: Path | N
     app.include_router(router)
     # Preserve the FastMCP ASGI middleware and the exact /mcp path, while
     # letting FastAPI retain its uniform errors for other unknown routes.
-    app.add_route("/mcp", EndSessions(mcp_http, clients.presence), methods=["GET", "POST", "DELETE", "OPTIONS"])
+    app.add_route("/mcp", ClientSessions(mcp_http, clients.presence, manager.end_agent), methods=["GET", "POST", "DELETE", "OPTIONS"])
     if ui_dir is not None:
         install_ui(app, ui_dir)
     app.add_middleware(ManagementBoundaryMiddleware, runtime_getter=lambda: app.state.runtime,

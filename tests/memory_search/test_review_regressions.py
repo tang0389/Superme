@@ -9,7 +9,7 @@ def test_explain_sends_the_token_only_to_the_loopback_backend_even_with_a_proxy_
     """Secret class: --explain must not hand the access token to an http_proxy from the user's shell."""
     from superme.__main__ import _explain
     (data_dir / 'config').mkdir(parents=True)
-    (data_dir / 'config' / 'token').write_text('p11-review-token')
+    (data_dir / 'config' / 'admin-token').write_text('p11-review-token')
     (data_dir / 'server.json').write_text(json.dumps({'url': 'http://127.0.0.1:9'}))
     monkeypatch.setenv('http_proxy', 'http://proxy.fixture.invalid:3128')
     monkeypatch.setenv('HTTP_PROXY', 'http://proxy.fixture.invalid:3128')

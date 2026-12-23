@@ -54,7 +54,7 @@ def test_graph_routes_need_the_token_and_the_tools_are_listed_and_described(sand
     from superme.app import create_app
     from superme.core.credentials import MemoryKeyring
     with TestClient(create_app(data_dir=inside(data_dir), keyring=MemoryKeyring(), enable_new_clients=True), base_url=BASE) as active:
-        token = (data_dir / 'config/token').read_text().strip()
+        token = (data_dir / 'config/admin-token').read_text().strip()
         assert active.get(GRAPH).status_code == 401 and active.delete(f'{GRAPH}/nodes/x').status_code == 401
         assert active.get(GRAPH, headers={'Authorization': f'Bearer {token}'}).json()['counts'] == dict.fromkeys(('direction', 'problem', 'technique', 'finding', 'paper', 'training_data', 'evaluation', 'result'), 0)
     from memory_search.conftest import Agent

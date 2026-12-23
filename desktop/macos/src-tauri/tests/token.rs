@@ -13,9 +13,9 @@ fn read_token_trims_whitespace_and_rejects_a_malformed_or_missing_file() {
     let dir = std::env::temp_dir().join("superme-p8b-token"); // TMPDIR is set by scripts/desktop.py inside the workspace
     std::fs::create_dir_all(dir.join("config")).unwrap();
     assert!(read_token(&dir.join("missing")).is_err(), "no file yet: the window keeps waiting");
-    std::fs::write(dir.join("config/token"), format!("{TOKEN}\n")).unwrap();
+    std::fs::write(dir.join("config/admin-token"), format!("{TOKEN}\n")).unwrap();
     assert_eq!(read_token(&dir), Ok(TOKEN.to_string()));
-    std::fs::write(dir.join("config/token"), "abc\n").unwrap();
+    std::fs::write(dir.join("config/admin-token"), "abc\n").unwrap();
     assert!(read_token(&dir).is_err(), "not 64 hex: Err, never a navigate with a bad token");
     std::fs::remove_dir_all(&dir).unwrap();
 }

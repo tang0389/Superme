@@ -231,9 +231,9 @@ async def test_cancelled_tool_reaps_owned_process_and_leaves_healthy_backend(cli
 
 
 async def test_test_initialization_timeout_is_bounded_persisted_and_reaps_process(client,upstream,monkeypatch):
-    # Product default is 30s; the bound/persist/reap assertions use a short budget.
+    # Product default is 120s for a local server; the bound/persist/reap assertions use a short budget.
     from superme.core import mcp_manager
-    monkeypatch.setattr(mcp_manager,'TEST_TIMEOUT',3.0)
+    monkeypatch.setattr(mcp_manager,'START_TIMEOUT',3.0)
     item=create(client,upstream.config)
     upstream.set_control(init_delay=60)
     start=time.monotonic()

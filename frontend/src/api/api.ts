@@ -29,7 +29,7 @@ export interface APIConnection {
   last_error: { code: string; message: string } | null
 }
 export type NewConnection = { name: string; description: string; base_url: string; auth: Auth; headers: Record<string, string>; endpoints: EndpointInput[] }
-export type EditConnection = { expected_version: number; name?: string; description?: string; base_url?: string; auth?: Auth; headers?: Record<string, string>; endpoints?: EndpointInput[] }
+export type EditConnection = { expected_version: number; name?: string; description?: string; base_url?: string; auth?: Auth; headers?: Record<string, string>; endpoints?: EndpointInput[]; keep_secrets?: boolean }
 /** Same shape as MCPError so displayError and the MCP dialogs treat both alike. */
 export class APIError extends MCPError {}
 
@@ -57,6 +57,7 @@ const connection = reader(isConnection)
 const credential = reader(isCredential)
 
 const codeText: Record<string, string> = {
+  secret_confirm_required: 'The address has a new host. Confirm that the saved credential may be sent there, or select another.',
   version_conflict: 'Configuration has changed. Refresh and retry.',
   credential_in_use: 'This credential is referenced by an API connection. Edit or delete that connection first.',
   api_not_tested: 'Test an endpoint first and expose at least one.',

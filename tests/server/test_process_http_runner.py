@@ -122,7 +122,7 @@ def test_real_uvicorn_cli_start_stop_restart_and_port_override(data_dir, childre
         pytest.fail("CLI did not become ready on the selected loopback port")
 
     first, ready = start()
-    token = (data_dir / "config/token").read_text(encoding="utf-8").strip()
+    token = (data_dir / "config/admin-token").read_text(encoding="utf-8").strip()
     status, item, headers = local_http(
         opener, base, "/api/v1/resources",
         payload={"type": "api", "name": "TCP durable fixture", "capabilities": ["embed"]}, token=token,

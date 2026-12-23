@@ -35,9 +35,10 @@ function resolve(from: string, href: string) {
 }
 export const decode = (text: string) => { try { return decodeURIComponent(text) } catch { return text } }
 // Raw HTML is never rendered: `<a id="X"></a>` becomes an anchor link and `[[name]]` a wiki link, both handled in `components.a`.
-export const prepare = (text: string) => text
-  .replace(/<a\s+(?:id|name)="([^"]+)"\s*>\s*<\/a>/g, (_, id: string) => `[​](anchor:${encodeURIComponent(id)})`)
-  .replace(/\[\[([^\]|]+?)(?:\|([^\]]+))?\]\]/g, (_, name: string, label?: string) => `[${(label ?? name).trim()}](wiki:${encodeURIComponent(name.trim())})`)
+// Code, fenced or inline, stays as written: the first alternative takes it whole.
+const LINKS = /^[ \t>]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t>]*\1[`~]*[ \t]*$|$(?![\s\S]))|(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?[^`]\2(?!`)|<a\s+(?:id|name)="([^"]+)"\s*>\s*<\/a>|\[\[([^\]|]+?)(?:\|([^\]]+))?\]\]/gm
+export const prepare = (text: string) => text.replace(LINKS, (all, _fence, _ticks, id?: string, name?: string, label?: string) =>
+  id !== undefined ? `[​](anchor:${encodeURIComponent(id)})` : name !== undefined ? `[${(label ?? name).trim()}](wiki:${encodeURIComponent(name.trim())})` : all)
 export const urlTransform = (url: string) => /^(anchor|wiki|library):/.test(url) ? url : defaultUrlTransform(url)
 const absolute = (folder: Folder, path: string) => path ? `${folder.path.replace(/\/$/, '')}/${path}` : folder.path
 
@@ -170,6 +171,11 @@ async function sandboxedPage(folderId: string, path: string): Promise<string> {
     if (LOCAL(href)) jobs.push(libraryAPI.file(folderId, local(href)).then(blob => blob.text()).then(css => { const style = doc.createElement('style'); style.textContent = css; doc.head.append(style) }, () => undefined))
   })
   await Promise.all(jobs)
+  // The page was saved from the web: nothing in it may load from there again and tell a site it was opened.
+  const policy = doc.createElement('meta')
+  policy.httpEquiv = 'Content-Security-Policy'
+  policy.content = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:"
+  doc.head.prepend(policy)
   return '<!doctype html>' + doc.documentElement.outerHTML
 }
 

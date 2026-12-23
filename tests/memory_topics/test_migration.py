@@ -51,7 +51,7 @@ def test_a_schema_13_database_with_a_knowledge_graph_upgrades_to_14(sandbox):
                 expected['top_k'] = 6
                 assert changed['ranking'] == expected  # the seven remaining fields save
     with closing(sqlite3.connect(database)) as db:
-        assert db.execute('PRAGMA user_version').fetchone() == (22,) and db.execute('PRAGMA integrity_check').fetchone() == ('ok',)
+        assert db.execute('PRAGMA user_version').fetchone() == (24,) and db.execute('PRAGMA integrity_check').fetchone() == ('ok',)
         tables = {name for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         assert not tables & {'memory_entities', 'memory_mentions', 'memory_relationships'}, tables
         assert db.execute('SELECT entry_id, layer FROM memory_index_state').fetchall() == [(A, 'semantic')]  # graph rows gone, the vector state kept

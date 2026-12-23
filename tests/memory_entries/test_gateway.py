@@ -14,7 +14,7 @@ def remembered(n=0, **changes):
 
 async def recall(gateway, **arguments):
     result = result_of(await gateway.call_tool('memory_recall', arguments))
-    assert set(result) == {'entries', 'semantic'} and isinstance(result['entries'], list)  # adds 'semantic'
+    assert set(result) - {'more'} == {'entries', 'semantic'} and isinstance(result['entries'], list)  # adds 'semantic'
     return [header(value) for value in result['entries']]
 
 async def test_handshake_and_list_tools_expose_two_fixed_tools_without_entry_text(client):
@@ -127,7 +127,10 @@ async def test_recall_total_bytes_capped_at_8_kib_by_truncating_entry_count(clie
     async with agent(client) as gateway:
         for arguments in ({'scope': 'cap', 'limit': 20}, {'query': 'capacity title', 'limit': 20}, {'tags': ['0000' + 'g' * 28]}, {'scope': 'cap'}):
             result = await gateway.call_tool('memory_recall', arguments)
-            entries = [header(value) for value in result_of(result)['entries']]
+            value = dict(result_of(result))
+            more = value.pop('more', 0)
+            assert set(value) == {'entries', 'semantic'} and (more > 0) == (arguments.get('limit') == 20)  # what did not fit is counted
+            entries = [header(item) for item in value['entries']]
             assert len(result.content[0].text.encode()) <= 8192 and len(json.dumps(result.structured_content, separators=(',', ':')).encode()) <= 8192
             assert 1 <= len(entries) <= arguments.get('limit', 5) and all(len(h['title']) == 120 and len(h['tags']) == 10 for h in entries)
         assert len(await recall(gateway, scope='cap', limit=20)) < 20 and len(await recall(gateway, scope='cap', limit=3)) == 3

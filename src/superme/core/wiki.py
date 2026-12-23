@@ -11,6 +11,7 @@ import html
 import os
 import posixpath
 import re
+import unicodedata
 from collections import Counter
 from urllib.parse import quote, unquote
 from uuid import uuid4
@@ -19,7 +20,7 @@ from sqlalchemy import delete, insert, select, update
 
 from .errors import HubError
 from .graph import _now, find_folder
-from .library import Finder, _fold, _lines, _section, fingerprint, hidden_from_agents, resolve
+from .library import Finder, _lines, _section, fingerprint, hidden_from_agents, resolve
 from .store import wiki_history as H, wiki_pages as W
 
 NAME_MAX, TEXT_MAX, SEARCH_MAX, HISTORY_MAX, SNIPPET, INDEX = 120, 1 << 20, 100, 50, 200, "INDEX"
@@ -51,7 +52,7 @@ def no_page(name) -> HubError:
 
 
 def _key(name: str) -> str:
-    return _fold(name.strip())
+    return unicodedata.normalize("NFC", name.strip()).casefold()  # stored as name_key
 
 
 def _unusable(name: str) -> bool:
@@ -343,10 +344,10 @@ class Wiki:
             if start_line is not None and (type(start_line) is not int or not 1 <= start_line <= len(lines)):
                 raise invalid(f"start_line is 1-{len(lines)}.")
             start, stop = (start_line or 1) - 1, len(lines)
-        text, end = _lines(lines, start, stop)
+        text, end, cut = _lines(lines, start, stop)
         return {"page": row["name"], "version": row["version"], "updated_by": row["updated_by"], "updated_at": row["updated_at"],
                 "total_lines": len(lines), "start_line": start + 1, "end_line": end, "text": text,
-                "next_start_line": end + 1 if end < stop else None}
+                "next_start_line": end + 1 if end < stop else None, **({"truncated": True} if cut else {})}
 
     def page(self, name) -> dict:
         """The user's page: the whole text, every file link's state (ok, hidden, missing) by folder/path."""
@@ -482,7 +483,7 @@ class Wiki:
             if not isinstance(arguments["anchor"], str) or not arguments["anchor"].strip():
                 raise invalid("anchor is an id or heading text.")
             start, stop = _section(lines, arguments["anchor"].strip())
-            if _lines(lines, start, stop) != ("\n".join(lines[start:stop]), stop):
+            if _lines(lines, start, stop) != ("\n".join(lines[start:stop]), stop, False):
                 raise refused(["This section is longer than one read (about 32 KiB); edit it with old + new or the whole text."])
             replaced = lines[:start] + _split(_body(arguments.get("text")))[0] + lines[stop:]
             wanted = "\n".join(replaced) + ("\n" if trailing else "")

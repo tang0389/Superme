@@ -19,14 +19,15 @@ document.addEventListener('click', (event) => {
 beforeEach(() => { localStorage.clear(); localStorage.setItem('superme.token', TOKEN); saved.length = 0 })
 afterEach(() => localStorage.clear())
 
+const OWN: Record<string, string> = { 'claude-code': 'own-token-1', codex: 'own-token-2', generic: 'own-token-3' }
 function guide() {
   const frozen = onboarding()
-  const header = `Authorization: Bearer ${TOKEN}`
+  const header = 'Authorization: Bearer <token>'
   return { ...frozen, mcp_url: URL_NOW, snippets: { ...frozen.snippets,
-    codex_toml: `[mcp_servers.superme]\nurl = "${URL_NOW}"\nhttp_headers = { Authorization = "Bearer ${TOKEN}" }`,
+    codex_toml: `[mcp_servers.superme]\nurl = "${URL_NOW}"\nhttp_headers = { Authorization = "Bearer <token>" }`,
     codex_command: `codex mcp add superme --url ${URL_NOW}`,
     claude_code_command: `claude mcp add --transport http --scope user superme ${URL_NOW} --header "${header}"`,
-    claude_code_mcp_json: `{"mcpServers":{"superme":{"type":"http","url":"${URL_NOW}","headers":{"Authorization":"Bearer ${TOKEN}"}}}}`,
+    claude_code_mcp_json: `{"mcpServers":{"superme":{"type":"http","url":"${URL_NOW}","headers":{"Authorization":"Bearer <token>"}}}}`,
     generic_http: `URL: ${URL_NOW}\nTransport: Streamable HTTP\nHeader: ${header}` } }
 }
 
@@ -38,6 +39,11 @@ function mockBackend() {
     const url = new URL(request?.url ?? String(input), window.location.href)
     const method = (init?.method ?? request?.method ?? 'GET').toUpperCase()
     calls.push({ method, path: url.pathname, authorization: new Headers(init?.headers ?? request?.headers).get('authorization') })
+    const kind = /^\/backend\/api\/v1\/onboarding\/exports\/(claude-code|codex|generic)$/.exec(url.pathname)?.[1]
+    if (kind && method === 'POST') {  // a copied export: the text with an access token made for it, not the UI's own token
+      const { claude_code_command, codex_toml, generic_http } = guide().snippets
+      return reply({ text: { 'claude-code': claude_code_command, codex: codex_toml, generic: generic_http }[kind]!.replace('<token>', OWN[kind]) })
+    }
     if (method !== 'GET') throw new Error(`Unexpected write ${method} ${url.pathname}`)
     if (url.pathname === '/backend/health') return reply({ status: 'ok', instance_id: 'p9-independent-ui' })
     if (url.pathname === '/backend/api/v1/onboarding') return reply(guide())
@@ -70,7 +76,7 @@ describe('backup and install commands in the Web UI', () => {
     expect(backups).toEqual([{ method: 'GET', path: '/backend/api/v1/backup', authorization: `Bearer ${TOKEN}` }])
   })
 
-  it('Clients "Copy install command" copies text with the current MCP address and the token for Claude Code, Codex and any MCP client', async () => {
+  it('Clients "Copy install command" copies text with the current MCP address and an access token of its own for Claude Code, Codex and any MCP client', async () => {
     window.history.replaceState({}, '', '/connections')
     mockBackend()
     const user = userEvent.setup()
@@ -79,16 +85,19 @@ describe('backup and install commands in the Web UI', () => {
     await exports.findByText(URL_NOW, { exact: true })
     const write = vi.spyOn(navigator.clipboard, 'writeText')
     await user.click(exports.getByRole('button', { name: 'Copy install command for Claude Code' }))
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(1))
     const claude = String(write.mock.lastCall?.[0])
     expect(claude).toMatch(/^claude mcp add --transport http /)
     expect(claude).toContain(URL_NOW)
-    expect(claude).toContain(TOKEN)
+    expect(claude).toContain(OWN['claude-code'])
     await user.click(exports.getByRole('button', { name: /^Copy (install command|config snippet) for Codex$/ }))
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(2))
     const codex = String(write.mock.lastCall?.[0])
     expect(codex).toMatch(/codex mcp add|\[mcp_servers\.superme\]/)
     expect(codex).toContain(URL_NOW)
-    expect(codex).toContain(TOKEN)
+    expect(codex).toContain(OWN.codex)
     await user.click(exports.getByRole('button', { name: 'Copy connection details for Any MCP client' }))  //
-    expect(write).toHaveBeenLastCalledWith(`URL: ${URL_NOW}\nTransport: Streamable HTTP\nHeader: Authorization: Bearer ${TOKEN}`)
+    await waitFor(() => expect(write).toHaveBeenLastCalledWith(`URL: ${URL_NOW}\nTransport: Streamable HTTP\nHeader: Authorization: Bearer ${OWN.generic}`))
+    for (const [text] of write.mock.calls) expect(text).not.toContain(TOKEN)  // the UI's token opens the management API
   })
 })

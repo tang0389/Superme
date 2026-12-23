@@ -128,7 +128,7 @@ def _explain(data_dir: Path, query: str, scope: str | None, tags: list[str]) -> 
 
     try:
         url = json.loads((data_dir / "server.json").read_text(encoding="utf-8"))["url"]
-        token = (data_dir / "config" / "token").read_text(encoding="utf-8").strip()
+        token = (data_dir / "config" / "admin-token").read_text(encoding="utf-8").strip()
     except (OSError, ValueError, KeyError, TypeError):
         print(f"Superme is not running on {data_dir}.", file=sys.stderr)
         return 1
@@ -189,7 +189,7 @@ def main(argv: list[str] | None = None) -> int:
         return _explain(Path(args.data_dir).absolute(), args.explain, args.scope, args.tag)
     if args.restore is not None:
         try:
-            print(backup.restore(Path(args.data_dir).absolute(), Path(args.restore)))
+            print(backup.restore(Path(args.data_dir).absolute(), Path(args.restore), rebuild=True))
         except backup.RestoreError as exc:
             print(f"Restore refused: {exc}", file=sys.stderr)
             return exc.code

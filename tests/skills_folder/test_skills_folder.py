@@ -14,8 +14,8 @@ from client_exports.helpers import FILES, ONBOARDING, SKILLS, Archive, copy_tree
 from .helpers import BASE, DELETE, check, folder, info, inside, links, sentences, snippet_paths
 
 ROOT = '.codex/plugins/superme/'
-FIXED = ['.agents/plugins/marketplace.json', 'README.txt'] + [ROOT + name for name in  # the files
-         ('.codex-plugin/plugin.json', '.mcp.json', 'assets/icon.png', 'plugin.json', 'server/bridge.mjs')]
+FIXED = ['.agents/plugins/marketplace.json'] + [ROOT + name for name in  # the files
+         ('.codex-plugin/plugin.json', '.mcp.json', 'assets/icon.png', 'plugin.json', 'server/bridge.mjs', 'README.txt')]
 
 def stamps(root):
     return {p: (p.stat().st_ino, p.stat().st_mtime_ns) for p in [root, *root.rglob('*')]}
@@ -61,31 +61,32 @@ def test_start_rebuilds_the_folder_after_tampering_and_a_move_to_a_spaced_path(a
         assert check(second, moved) == {'alpha-skill', 'beta-skill'}
         body = info(second)
         assert Path(body['skills_folder']) == moved / 'clients' and snippet_paths(body['snippets']) == (moved / 'clients', skills)
-        assert links(download(second, 'chatgpt-plugin.zip')) == {'.agents/skills/superme': skills}
+        assert info(second)['snippets']['codex_skills_command'] in download(second, 'chatgpt-plugin.zip').text(ROOT + 'README.txt')
     assert folder(data_dir) == original  # the old location is left alone
 
-def test_chatgpt_zip_ships_one_link_that_unzip_restores_and_that_follows_superme(client, data_dir, sandbox, tmp_path):
+def test_chatgpt_zip_unzips_into_the_home_folder_and_its_link_command_follows_superme(client, data_dir, sandbox, tmp_path):
     alpha = skill(client, skill_source(sandbox / 'sources', 'alpha-skill', FILES), True)
     beta = skill(client, skill_source(sandbox / 'sources', 'beta-skill'), False)
-    response = client.get(f'{ONBOARDING}/chatgpt-plugin.zip')
+    response = client.post(f'{ONBOARDING}/exports/chatgpt')
     assert response.status_code == 200, response.text
     archive, target = Archive(response.content), inside(data_dir) / 'clients/plugin/skills'
-    assert links(archive) == {'.agents/skills/superme': target} and target.is_absolute()
-    assert sorted(set(archive.files) - {'.agents/skills/superme'}) == sorted(FIXED)  # no skill entries
-    readme = archive.text('README.txt')
+    assert links(archive) == {} and target.is_absolute()
+    assert sorted(archive.files) == sorted(FIXED)  # no skill entries, and nothing directly in the home folder
+    readme = archive.text(ROOT + 'README.txt')
     first = re.search(r'^1\.(.*?)^2\.', readme, re.S | re.M)
     assert first and re.search(r'unzip -o \S+ -d ~(\s|$)', first.group(1)), readme  # item 1 gives the exact command
     assert '-x .agents/plugins/marketplace.json' in readme and '~/.agents/skills/superme' in readme, readme
-    for old in ('~/.codex/plugins/superme/skills', '~/.codex/skills'):
-        assert any(old in s and DELETE.search(s) for s in sentences(readme)), old
     bundle, home = tmp_path / 'superme-chatgpt-plugin.zip', tmp_path / 'home'  # a stand-in home inside the workspace, never ~
     bundle.write_bytes(response.content)
     home.mkdir()
+    (home / 'README.txt').write_text('mine')
+    command, = set(re.findall(r'^ +unzip -o .+? -d ~ && (mkdir -p ~/.agents/skills && ln -sfn .+)$', readme, re.M))  # unzip and link in one line
     link = home / '.agents/skills/superme'
     for _ in range(2):  # unzipping again over the same home works; this sandbox refuses to create files named .mcp.json
         done = subprocess.run([shutil.which('unzip') or '/usr/bin/unzip', '-o', str(bundle), '-d', str(home), '-x', '*.mcp.json'],
                               capture_output=True, text=True, timeout=60)
-        assert done.returncode == 0 and link.is_symlink() and Path(os.readlink(link)) == target, done.stdout + done.stderr
+        subprocess.run(['/bin/sh', '-c', command], env={'HOME': str(home), 'PATH': '/usr/bin:/bin'}, check=True, timeout=60)
+        assert done.returncode == 0 and (home / 'README.txt').read_text() == 'mine' and link.is_symlink() and Path(os.readlink(link)) == target, done.stdout + done.stderr
     assert (link / 'alpha-skill/SKILL.md').read_bytes() == copy_tree(data_dir, alpha)['SKILL.md'] and not (link / 'beta-skill').exists()
     assert not (home / ROOT / 'skills').exists()
     switch(client, alpha, False)

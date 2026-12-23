@@ -111,6 +111,7 @@ describe('Library user flow over the HTTP contract ', () => {
       const html = frame.getAttribute('srcdoc')!
       expect(frame.getAttribute('sandbox')).toBe('')
       expect(html).not.toContain('<script')
+      expect(html).toMatch(/<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:;/)
       expect(html).toContain('rebeccapurple')
       expect(html).toMatch(/src="data:[^"]+"/)
       expect(html).toContain('<math') // raw TeX left by MathJax-at-load pages is rendered to MathML before sandboxing

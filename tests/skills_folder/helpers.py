@@ -37,8 +37,7 @@ def check(client, data_dir):
     assert 'mcpServers' not in plugin
     for text in manifests.values():
         assert not re.search(r'"\s*[/~]', text) and str(PROJECT) not in text, text
-    token = client.app.state.runtime.token.encode()
-    assert not any(token in data for data in folder(data_dir).values())
+    assert not any(re.search(rb'[0-9a-f]{64}', data) for data in folder(data_dir).values())  # no access token
     return {i['skill_name'] for i in on}
 
 def info(client):

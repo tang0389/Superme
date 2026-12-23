@@ -91,7 +91,7 @@ function RestoreDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
   const [file, setFile] = useState<File | null>(null)
   const [asking, setAsking] = useState<(Source & { token: string; counts: ModuleCount[] }) | null>(null)
   const [chosen, setChosen] = useState<ModuleKey[]>([])
-  const [state, setState] = useState<'idle' | 'checking' | 'working' | 'restarting' | 'staged' | 'lost' | 'done'>('idle')
+  const [state, setState] = useState<'idle' | 'checking' | 'working' | 'restarting' | 'staged' | 'lost' | 'failed' | 'done'>('idle')
   const [restored, setRestored] = useState<RestoredItem[]>([])
   const [error, setError] = useState('')
   const picker = useRef<HTMLInputElement>(null)
@@ -111,17 +111,19 @@ function RestoreDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
       if (!chosen.some(key => dataModules.includes(key))) { setState('done'); return }
       if (!restarting) { setState('staged'); return }
       setState('restarting')
-      if (await back()) { if (resources.length) setState('done'); else window.location.reload() }
-      else setState('lost')
+      if (!await back()) setState('lost')
+      else if (!await storageAPI.restored()) setState('failed')
+      else setState('done')
     } catch (failure) { setError(displayError(failure)); setState('idle') }
   }
-  const close = (next: boolean) => { if (state === 'working' || state === 'checking' || state === 'restarting') return; if (!next && state === 'done') { window.location.reload(); return } onOpenChange(next); if (!next) { setFile(null); setAsking(null); setState('idle'); setError(''); setRestored([]) } }
+  const close = (next: boolean) => { if (state === 'working' || state === 'checking' || state === 'restarting') return; if (!next && (state === 'done' || state === 'failed')) { window.location.reload(); return } onOpenChange(next); if (!next) { setFile(null); setAsking(null); setState('idle'); setError(''); setRestored([]) } }
   const report = restored.length ? <div className="activity-frame"><table className="client-activity" aria-label="Restored resources"><tbody>
     {restored.map((item, index) => <tr key={`${item.module}:${item.name}:${index}`}><td>{moduleText[item.module] ?? item.module}</td><td>{item.name}</td><td>{outcome(item)}</td></tr>)}</tbody></table></div> : null
   return <Modal open={open} onOpenChange={close} title="Restore" description="Before anything is replaced, the current data is kept aside." className="activity-dialog">
     {state === 'checking' || state === 'working' || state === 'restarting' ? <>{state === 'restarting' && report}<p className="form-note" role="status"><LoaderCircle size={13} className="spin" /> {state === 'checking' ? 'Checking…' : state === 'working' ? 'Restoring…' : 'Restarting…'}</p></>
       : state === 'staged' ? <>{report}<p className="form-note" role="status">Data is applied when Superme next starts.</p></>
       : state === 'lost' ? <>{report}<p className="field-error" role="alert">Superme did not come back. Open it again to finish.</p></>
+      : state === 'failed' ? <>{report}<p className="field-error" role="alert">Restore failed. Your current data was kept.</p></>
       : state === 'done' ? <>{report}<div className="dialog-actions"><span className="form-note" role="status">Restored.</span><button type="button" className="button compact" onClick={() => window.location.reload()}>Done</button></div></>
       : asking ? <>
         <h3 className="dialog-label">Restore from {asking.label}</h3>

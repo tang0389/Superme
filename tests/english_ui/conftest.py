@@ -1,4 +1,4 @@
-"""Fixtures: the default create_app(data_dir) (require_token=True) with its token read back from <data_dir>/config/token, as does; no
+"""Fixtures: the default create_app(data_dir) (require_token=True) with its token read back from <data_dir>/config/admin-token, as does; no
 subprocess, no network, every write stays in Superme."""
 from __future__ import annotations
 
@@ -49,12 +49,13 @@ def client(data_dir):
         yield active
 
 def bearer(data_dir):
-    """The token lives at <data_dir>/config/token; clients send it stripped as a bearer."""
-    return {'Authorization': f"Bearer {(data_dir / 'config/token').read_text(encoding='utf-8').strip()}"}
+    """The token lives at <data_dir>/config/admin-token; clients send it stripped as a bearer."""
+    return {'Authorization': f"Bearer {(data_dir / 'config/admin-token').read_text(encoding='utf-8').strip()}"}
 
 def download(client, filename, headers):
     """GET an export with the token: 200 application/zip; returns the zip held in memory."""
-    response = client.get(f'{ONBOARDING}/{filename}', headers=headers)
+    kind = {'claude-desktop.mcpb': 'claude-desktop', 'chatgpt-plugin.zip': 'chatgpt'}.get(filename)
+    response = client.post(f'{ONBOARDING}/exports/{kind}', headers=headers) if kind else client.get(f'{ONBOARDING}/{filename}', headers=headers)
     assert response.status_code == 200 and response.headers['content-type'].split(';')[0] == 'application/zip', response.text
     return zipfile.ZipFile(io.BytesIO(response.content))
 

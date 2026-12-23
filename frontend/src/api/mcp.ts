@@ -36,7 +36,7 @@ export interface MCPServer {
   oauth?: MCPOAuth | null  // null unless the server signs in with OAuth
 }
 export type NewMCPServer = { name: string; description?: string; config: MCPConfig }
-export type EditMCPServer = { expected_version: number; name?: string; description?: string; config?: MCPConfig }
+export type EditMCPServer = { expected_version: number; name?: string; description?: string; config?: MCPConfig; keep_secrets?: boolean }
 export class MCPError extends Error {
   constructor(message: string, public status = 0, public uncertain = false) { super(message) }
 }
@@ -61,9 +61,15 @@ function readItems(value: unknown): MCPServer[] {
   if (!object(value) || !Array.isArray(value.items) || !value.items.every(isServer)) throw new Error('invalid_response')
   return value.items
 }
+/** Scheme, host and port of an address; '' while it is not one. */
+export function originOf(url: string): string { try { return new URL(url.trim()).origin } catch { return '' } }
+export const confirmSecrets = 'The address has a new host. Confirm that the saved secrets may be sent there, or enter new ones.'
+export function importSummary(items: MCPServer[]): string {
+  return `Imported ${items.length} server${items.length === 1 ? '' : 's'}, off until you test them.`
+}
 export function safeTestError(code?: string): string {
   switch (code) {
-    case 'unsupported_launcher': return 'Use an installed MCP command or a script inside the project.'
+    case 'secret_confirm_required': return confirmSecrets
     case 'upstream_auth_required': return 'The server rejected the request as unauthorized. Check the key in its headers or environment variables.'
     case 'upstream_command_missing': return 'The launch command was not found. Install the MCP first, then enter the full path to its executable.'
     case 'upstream_redirect': return 'The server address redirects. Enter the final MCP address.'
@@ -78,7 +84,7 @@ export function safeTestError(code?: string): string {
   }
 }
 function errorMessage(status: number, testing: boolean, code: string): string {
-  if (['unsupported_launcher', 'upstream_auth_required', 'upstream_command_missing', 'upstream_redirect', 'upstream_no_tools'].includes(code) || code.startsWith('oauth_')) return safeTestError(code)
+  if (['secret_confirm_required', 'upstream_auth_required', 'upstream_command_missing', 'upstream_redirect', 'upstream_no_tools'].includes(code) || code.startsWith('oauth_')) return safeTestError(code)
   if (status === 409) return 'Configuration has changed. Refresh and retry.'
   if (status === 404) return 'This server no longer exists. Refresh the server list.'
   if (status === 422) return 'Configuration failed validation. Check the name, connection details and supported fields.'
@@ -109,7 +115,7 @@ async function request<T>(path: string, parse: (value: unknown) => T, method = '
   }
   try {
     return await Promise.race([work(), new Promise<never>((_, reject) => {
-      timer = setTimeout(() => { controller.abort(); reject(new MCPError(writing ? 'Request timed out; the outcome is unknown. Refresh the server list to check before retrying.' : 'Reading MCP servers timed out. Retry.', 0, writing)) }, testing ? 17000 : 10000)
+      timer = setTimeout(() => { controller.abort(); reject(new MCPError(writing ? 'Request timed out; the outcome is unknown. Refresh the server list to check before retrying.' : 'Reading MCP servers timed out. Retry.', 0, writing)) }, testing ? 130000 : 10000)
     })])
   } finally { if (timer !== undefined) clearTimeout(timer) }
 }

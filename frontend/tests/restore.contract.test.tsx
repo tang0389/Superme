@@ -27,7 +27,7 @@ afterEach(() => localStorage.clear())
 
 type Call = { method: string; path: string; authorization: string | null; type: string | null; filename: string | null; body: unknown }
 function mockBackend(copies: typeof COPIES) {
-  const state = { down: false, calls: [] as Call[] }
+  const state = { down: false, instance: 'p18d-independent-ui', outcome: 'restored' as string | null, calls: [] as Call[] }
   vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
     const request = typeof input === 'object' && 'url' in input ? input : undefined
     const url = new URL(request?.url ?? String(input), window.location.href)
@@ -37,11 +37,12 @@ function mockBackend(copies: typeof COPIES) {
     state.calls.push({ method, path: url.pathname, authorization: headers.get('authorization'), type: headers.get('content-type'),
       filename: headers.get('x-filename'), body: typeof raw === 'string' ? JSON.parse(raw) : raw })
     if (state.down) throw new TypeError('Superme is restarting')
-    if (url.pathname === '/backend/health') return reply({ status: 'ok', instance_id: 'p18d-independent-ui' })
+    if (url.pathname === '/backend/health') return reply({ status: 'ok', instance_id: state.instance })
     if (url.pathname === '/backend/api/v1/onboarding') return reply(onboarding())
     if (url.pathname === RESTORE && method === 'GET') return reply({ copies })
     if (url.pathname === `${RESTORE}/check`) return reply({ file: typeof raw === 'string' ? JSON.parse(raw).copy : 'f'.repeat(32), modules: MODULES })  
     if (url.pathname === RESTORE && method === 'POST') { state.down = true; return reply({ resources: [], restarting: true }, 202) }
+    if (url.pathname === `${RESTORE}/result`) return reply({ result: state.outcome })
     if (method !== 'GET') throw new Error(`Unexpected write ${method} ${url.pathname}`)
     return reply({ items: [] })
   }))
@@ -107,6 +108,19 @@ describe('Data card and Restore dialog', () => {
     expect(await screen.findByText(/Restarting(…|\.\.\.)/)).toBeVisible()
     expect(posts(state)).toEqual([{ method: 'POST', path: RESTORE, authorization: `Bearer ${TOKEN}`, type: expect.stringMatching(/^application\/json/),
       filename: null, body: { file: COPIES[1].name, modules: ALL } }])
+  })
+
+  it.each([['restored', 'Restored.'], ['failed', 'Restore failed. Your current data was kept.'], [null, 'Restore failed. Your current data was kept.']])('after the restart says how the restore ended (%s)', async (outcome, text) => {
+    const state = mockBackend(COPIES)
+    state.outcome = outcome
+    const user = userEvent.setup()
+    const dialog = await openRestore(user, state)
+    await user.click((await dialog.findAllByRole('button', { name: ROW }))[0])
+    await user.click(question(await dialog.findByText(/^Restore from .+$/)).getByRole('button', { name: 'Restore' }))
+    expect(await screen.findByText(/Restarting(…|\.\.\.)/)).toBeVisible()
+    Object.assign(state, { down: false, instance: 'the-next-process' })  // the backend comes back either way
+    expect(await screen.findByText(text, {}, { timeout: 4000 })).toBeVisible()
+    if (outcome !== 'restored') expect(screen.queryByText('Restored.')).not.toBeInTheDocument()
   })
 
   it('says when there are no automatic backups; Restore from file is disabled until a file is chosen, then asks in place and uploads it', async () => {

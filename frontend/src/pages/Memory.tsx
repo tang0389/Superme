@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Brain, Check, History, LoaderCircle, PenLine, Pin, PinOff, Plus, RefreshCw, Save, Search, SlidersHorizontal, Trash2, X } from 'lucide-react'
 import { EmptyState, IconButton, Modal, SearchField } from '../components'
-import { editorLabel, editorName, memoryAPI, memoryKeys, parseTags, placeEntry, sourceLabel, useMemories, useMemoryFull, useMemoryHistory, useMemoryMutation, type Detail, type MemoryEntry, type MemoryFilter, type MemoryInput, type MemoryPatch, type TopicEntry } from '../api/memory'
+import { editorLabel, editorName, MemoryError, memoryAPI, memoryKeys, parseTags, placeEntry, sourceLabel, useMemories, useMemoryFull, useMemoryHistory, useMemoryMutation, type Detail, type MemoryEntry, type MemoryFilter, type MemoryInput, type MemoryPatch, type TopicEntry } from '../api/memory'
 import { displayError } from '../api/mcp'
 import { RetrievalDialog } from './MemoryRetrieval'
 import { TopicsPane } from './MemoryTopics'
@@ -13,6 +13,9 @@ type View = 'memories' | 'topics'
 /** One line per detail; the condition follows in small text. */
 const detailText = (detail: Detail) => detail.kind === 'version' ? `${detail.subject} ${detail.version}` : detail.kind === 'number' ? `${detail.name} = ${detail.value}${detail.unit ? ` ${detail.unit}` : ''}` : detail.value
 type Form = { title: string; scope: string; approach: string; outcome: string; tags: string; verified: boolean }
+/** Unsaved edits with the entry they started from: what changed is told against that entry and saved on its version, so an
+ * agent's later change to the same memory is a conflict and never overwritten. */
+type Draft = { form: Form; base?: MemoryEntry }
 const NEW = 'new'
 const empty: Form = { title: '', scope: '', approach: '', outcome: '', tags: '', verified: false }
 // "Disabled" is the suppressed flag (Enabled off = Agents never get the entry).
@@ -50,7 +53,7 @@ export default function MemoryPage() {
   const [chip, setChip] = useState<Chip>(() => place.chip ?? 'all')
   const [typed, setTyped] = useState<MemoryFilter>({})
   const setSelectedId = (entry?: string, replace = false) => go(previous => ({ ...previous, entry, chip }), replace)
-  const [drafts, setDrafts] = useState<Record<string, Form>>({})
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({})
   const [validation, setValidation] = useState('')
   const [deleting, setDeleting] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
@@ -69,7 +72,9 @@ export default function MemoryPage() {
   const scopes = [...new Set(entries.map(entry => entry.scope))]
   const selected = selectedId === NEW ? undefined : entries.find(entry => entry.id === selectedId)
   const key = selectedId === NEW ? NEW : selected?.id
-  const form = key ? drafts[key] ?? (selected ? toForm(selected) : empty) : undefined
+  const draft = key ? drafts[key] : undefined
+  const base = selected && (draft?.base ?? selected)
+  const form = key ? draft?.form ?? (selected ? toForm(selected) : empty) : undefined
   const id = selected?.id ?? ''
   const full = useMemoryFull(id)
   const topics = full.data?.id === id ? full.data.topics : []
@@ -79,36 +84,46 @@ export default function MemoryPage() {
   const removal = useMemoryMutation(id, (version: number) => memoryAPI.remove(id, version), 'delete')
   const busy = create.isPending || update.isPending || removal.isPending
   const error = validation || (create.isError ? displayError(create.error) : update.isError ? displayError(update.error) : '')
-  const dirty = !!form && (selected ? Object.keys(changes(selected, form)).length > 0 : JSON.stringify(form) !== JSON.stringify(empty))
+  const conflict = !!draft && update.error instanceof MemoryError && update.error.code === 'version_conflict'
+  const dirty = !!form && (base ? Object.keys(changes(base, form)).length > 0 : JSON.stringify(form) !== JSON.stringify(empty))
   const filtering = !!(search.trim() || scope.trim())
   useEffect(() => { if (moves) { setSearch(''); setScope(''); setTyped({}); setChip(place.chip ?? 'all'); setValidation(''); setNotice(''); create.reset(); update.reset(); removal.reset() } }, [moves])  // eslint-disable-line react-hooks/exhaustive-deps
   function select(next?: string, replace = false) { setSelectedId(next, replace); setValidation(''); setNotice(''); create.reset(); update.reset(); removal.reset() }
   function clearDraft(target: string) { setDrafts(previous => { const rest = { ...previous }; delete rest[target]; return rest }) }
   function edit(patch: Partial<Form>) {
     if (!key) return
-    setDrafts(previous => ({ ...previous, [key]: { ...(previous[key] ?? form ?? empty), ...patch } }))
+    setDrafts(previous => ({ ...previous, [key]: { base: previous[key]?.base ?? selected, form: { ...(previous[key]?.form ?? form ?? empty), ...patch } } }))
     setValidation('')
   }
   async function save() {
-    if (!form || busy) return
+    if (!form || busy || conflict) return
     const input = toInput(form)
     if (!input.title || !input.approach || !input.scope) return setValidation('Title, approach and scope cannot be empty.')
     setValidation('')
-    if (!selected) return create.mutate(input)
-    const patch = changes(selected, form)
+    if (!selected || !base) return create.mutate(input)
+    const patch = changes(base, form)
     if (!Object.keys(patch).length) return
-    try { await update.mutateAsync({ expected_version: selected.version, ...patch }); clearDraft(selected.id); setNotice('Memory saved.') } catch { /* the fixed text is rendered below and the draft stays */ }
+    try { await update.mutateAsync({ expected_version: base.version, ...patch }); clearDraft(selected.id); setNotice('Memory saved.') } catch { /* the fixed text is rendered below and the draft stays */ }
+  }
+  /** The user's own pin, switch or detail change moves the version on under an open draft; that is not a conflict. */
+  function rebase(from: MemoryEntry, next?: MemoryEntry) {
+    if (next) setDrafts(previous => previous[from.id]?.base?.version === from.version ? { ...previous, [from.id]: { ...previous[from.id], base: next } } : previous)
+  }
+  async function loadLatest() {
+    if (!selected) return
+    if ((await query.refetch()).isSuccess) { clearDraft(selected.id); update.reset() }
   }
   async function toggle(patch: { pinned: boolean } | { suppressed: boolean }) {
     if (!selected) return
     try {
       const entry = await update.mutateAsync({ expected_version: selected.version, ...patch })
+      rebase(selected, entry)
       setNotice('suppressed' in patch ? patch.suppressed ? 'Disabled; see the "Disabled" filter.' : 'Enabled.' : entry?.pinned ? 'Pinned.' : 'Unpinned.')
     } catch { /* fixed text rendered below */ }
   }
   async function dropDetail(index: number) {
     if (!selected || busy) return
-    try { await update.mutateAsync({ expected_version: selected.version, details: selected.details.filter((_, at) => at !== index) }); setNotice('Detail removed.') } catch { /* fixed text rendered below */ }
+    try { rebase(selected, await update.mutateAsync({ expected_version: selected.version, details: selected.details.filter((_, at) => at !== index) })); setNotice('Detail removed.') } catch { /* fixed text rendered below */ }
   }
   function openEntry(entry: TopicEntry) {
     setSearch(''); setScope(''); setChip(entry.suppressed ? 'disabled' : 'all'); go(previous => ({ ...previous, view: 'memories', entry: entry.id, chip: entry.suppressed ? 'disabled' : 'all' })); setValidation(''); setNotice(''); create.reset(); update.reset(); removal.reset()
@@ -151,7 +166,8 @@ export default function MemoryPage() {
           <label htmlFor="memory-entry-tags">Tags <span className="optional">comma-separated</span></label><input id="memory-entry-tags" value={form.tags} placeholder="process, reading" autoComplete="off" onChange={event => edit({ tags: event.target.value })} />
           <label className="retry-confirm"><input type="checkbox" checked={form.verified} onChange={event => edit({ verified: event.target.checked })} />Verified</label>
           {error && <p id="memory-form-error" className="field-error" role="alert">{error}</p>}
-          <div className="editor-save-row"><span className={`save-state ${dirty ? 'unsaved' : ''}`}>{dirty ? <><span className="small-dot" />Unsaved changes</> : selected ? <><Check size={14} />Saved</> : 'Fill in and save'}</span><button type="submit" className="button primary" disabled={busy || (!!selected && !dirty)}>{create.isPending || update.isPending ? <LoaderCircle size={15} className="spin" /> : <Save size={15} />}Save</button></div>
+          {conflict && <div className="reconcile-box"><button type="button" className="button compact" disabled={query.isFetching} onClick={() => { void loadLatest() }}>Load latest (replaces draft)</button></div>}
+          <div className="editor-save-row"><span className={`save-state ${dirty ? 'unsaved' : ''}`}>{dirty ? <><span className="small-dot" />Unsaved changes</> : selected ? <><Check size={14} />Saved</> : 'Fill in and save'}</span><button type="submit" className="button primary" disabled={busy || conflict || (!!selected && !dirty)}>{create.isPending || update.isPending ? <LoaderCircle size={15} className="spin" /> : <Save size={15} />}Save</button></div>
         </form>
         {selected && <div className="detail-facts">
           <div><span>Source client</span><strong>{sourceLabel(selected)}</strong></div><div><span>Updated</span><strong>{new Date(selected.updated_at).toLocaleString()} by {editorLabel(selected)}</strong></div><div><span>Uses</span><strong>{selected.use_count}</strong></div>

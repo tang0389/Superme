@@ -72,3 +72,20 @@ def test_secret_typed_into_the_form_is_kept_only_in_the_keyring(start, sandbox, 
     stored = b''.join(path.read_bytes() for path in data_dir.rglob('*') if path.is_file())
     assert SECRET not in visible and SECRET.encode() not in stored
     assert SECRET not in keyring._values.values()  # deleting the servers removed their secrets
+
+
+def test_saved_secrets_go_to_another_host_only_when_confirmed(start):
+    config = {'transport': 'streamable-http', 'url': 'https://one.invalid/mcp', 'headers': {'X-Key': {'secret': SECRET}}}
+    kept = {**config, 'headers': {'X-Key': {'stored': True}}}
+    with start(keyring=MemoryKeyring()) as active:
+        server = active.post(SERVERS, json={'name': 'p9-remote', 'config': config}).json()
+
+        def patch(version, config, **more):
+            return active.patch(f"{SERVERS}/{server['id']}", json={'expected_version': version, 'config': config, **more})
+
+        assert patch(1, {**kept, 'url': 'https://one.invalid/other'}).status_code == 200
+        for url in ('https://two.invalid/mcp', 'https://one.invalid:8443/mcp'):
+            response = patch(2, {**kept, 'url': url})
+            assert (response.status_code, response.json()['error']['code']) == (422, 'secret_confirm_required')
+        assert patch(2, {**config, 'url': 'https://two.invalid/mcp'}).status_code == 200  # entered again
+        assert patch(3, {**kept, 'url': 'https://three.invalid/mcp'}, keep_secrets=True).status_code == 200

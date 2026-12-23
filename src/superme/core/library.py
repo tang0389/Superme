@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import stat as modes
 import time
 import unicodedata
 from datetime import datetime, timezone
@@ -23,9 +24,11 @@ MAX_NAME, MAX_DESCRIPTION, MAX_PATH, MAX_RULES = 64, 500, 4096, 200
 CHUNK = 32 * 1024
 TEXT_MAX = 16 * 1024 * 1024
 IMAGE_MAX = 10 * 1024 * 1024
+PDF_MAX = 64 * 1024 * 1024
 SEARCH_FILE_MAX = 2 * 1024 * 1024
 BROWSE_MAX, GUIDE_MAX, PDF_PAGES = 500, 16 * 1024, 20
 QUERY_MAX, SEARCH_LIMIT, SEARCH_MAX, SNIPPET, SEARCH_SECONDS = 200, 20, 100, 200, 10.0
+FIND_SECONDS = 10.0  # for all the moved files one read looks for
 IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
 GUIDES = ("agents.md", "readme.md", "index.md")
 FIELDS = ("id", "name", "path", "description", "excluded", "included", "version", "created_at", "updated_at")
@@ -82,7 +85,7 @@ def _hidden(relative: str, folder: dict, agents: bool) -> bool:
 
 def _fold(text: str) -> str:
     """macOS volumes ignore case and Unicode normalisation, so 'Résumé' (NFC or NFD) and 'RÉSUMÉ' are one name."""
-    return unicodedata.normalize("NFC", text).casefold()
+    return unicodedata.normalize("NFD", unicodedata.normalize("NFD", text).casefold())
 
 
 def _inside(folder: dict, path: str, agents: bool = True) -> bool:
@@ -105,7 +108,32 @@ def resolve(folder: dict, relative, agents: bool = True) -> str:
         raise path_missing()
     if _hidden(lexical, folder, agents) or _hidden(os.path.relpath(target, root), folder, agents):
         raise path_missing()
+    if agents and folder.get("excluded") and not relative.isascii() and _hidden_file(target, folder):
+        raise path_missing()
     return target
+
+
+def _hidden_file(target: str, folder: dict) -> bool:
+    """The hiding rules by file identity: whatever other spelling the volume takes for a hidden name leads to the same file."""
+    def identity(path):
+        try:
+            found = os.stat(path)
+            return found.st_dev, found.st_ino
+        except OSError:
+            return None
+
+    root, marks = folder["path"], {}
+    for items, value in ((folder.get("excluded") or (), True), (folder.get("included") or (), False)):
+        marks |= {identity(os.path.join(root, item)): value for item in items}
+    marks.pop(None, None)
+    if os.path.isdir(target) and any(os.path.commonpath([target, os.path.realpath(os.path.join(root, item))]) == target
+                                     for item in folder.get("included") or ()):
+        return False  # a visible path below it keeps it visible
+    while target != root:
+        if (mark := identity(target)) in marks:
+            return marks[mark]
+        target = os.path.dirname(target)
+    return False
 
 
 def hidden_from_agents(folder: dict, relative) -> bool:
@@ -128,26 +156,40 @@ def fingerprint(path: str) -> dict:
 
 class Finder:
     """Files of one content in any registered folder, hidden ones too (shared by the graph and the wiki); one stat-only walk
-    per read, then only files of the same size are hashed."""
+    per read, then only files of the same size are hashed. After FIND_SECONDS it finds no more: what it did not reach counts as
+    missing until the next read."""
 
     def __init__(self, folders: list[dict]):
-        self.folders, self.sizes, self.hashes = folders, None, {}
+        self.folders, self.sizes, self.hashes, self.left = folders, None, {}, FIND_SECONDS
 
     def copies(self, size: int, sha256: str) -> list[tuple[dict, str, int]]:
+        started = time.monotonic()
+        try:
+            return self._copies(size, sha256, started + self.left)
+        finally:
+            self.left -= time.monotonic() - started
+
+    def _copies(self, size: int, sha256: str, deadline: float) -> list[tuple[dict, str, int]]:
         if self.sizes is None:
             self.sizes = {}
             for folder in self.folders:
                 for directory, _, names in os.walk(folder["path"]):
+                    if time.monotonic() > deadline:
+                        break
                     for name in names:
                         path = os.path.join(directory, name)
                         try:
                             stat = os.stat(path)
                         except OSError:
                             continue
+                        if not modes.S_ISREG(stat.st_mode):
+                            continue
                         self.sizes.setdefault(stat.st_size, []).append((folder, path, stat.st_mtime_ns))
         found = []
         for folder, path, mtime in self.sizes.get(size, []):
             if path not in self.hashes:
+                if time.monotonic() > deadline:
+                    break
                 try:
                     self.hashes[path] = fingerprint(path)["sha256"]
                 except OSError:
@@ -190,6 +232,11 @@ def rules(excluded, included) -> dict:
 
 
 def kind_of(path: str) -> str:
+    try:
+        if not modes.S_ISREG(os.stat(path).st_mode):
+            return "binary"  # opening a named pipe would wait for a writer
+    except OSError:
+        return "binary"
     extension = os.path.splitext(path)[1].lower()
     if extension == ".pdf":
         return "pdf"
@@ -253,6 +300,11 @@ def _cut(text: str, limit: int) -> str:
     return text.encode("utf-8")[:limit].decode("utf-8", "ignore")
 
 
+def _cut_marked(text: str, unit: str) -> str:
+    mark = f" [cut here: this {unit} is longer than {CHUNK // 1024} KiB, the rest is not shown]"
+    return _cut(text, CHUNK - len(mark) - 1) + mark
+
+
 def _heading(line: str) -> tuple[int, str] | None:
     """A Markdown heading's level and title, closing #s and surrounding spaces removed."""
     match = _HEADING.match(line)
@@ -298,18 +350,19 @@ def _section(lines: list[str], anchor: str) -> tuple[int, int]:
     return index, len(lines)
 
 
-def _lines(lines: list[str], start: int, stop: int) -> tuple[str, int]:
-    """Whole lines from start (0-based) up to CHUNK bytes; returns the text and the exclusive end."""
+def _lines(lines: list[str], start: int, stop: int) -> tuple[str, int, bool]:
+    """Whole lines from start (0-based) up to CHUNK bytes; returns the text, the exclusive end, and whether a longer line was cut."""
     taken: list[str] = []
-    used, end = 0, start
+    used, end, cut = 0, start, False
     while end < stop:
         size = len(lines[end].encode("utf-8")) + 1
         if taken and used + size > CHUNK:
             break
-        taken.append(lines[end] if size <= CHUNK else _cut(lines[end], CHUNK))
+        cut = cut or size > CHUNK
+        taken.append(lines[end] if size <= CHUNK else _cut_marked(lines[end], "line"))
         used += min(size, CHUNK)
         end += 1
-    return "\n".join(taken), end
+    return "\n".join(taken), end, cut
 
 
 def _pages(value, count: int) -> tuple[int, int]:
@@ -486,6 +539,8 @@ class Library:
         files = {entry["name"].lower(): entry["name"] for entry in entries if entry["type"] == "file"}
         for candidate in GUIDES:
             if candidate in files:
+                if not os.path.isfile(os.path.join(target, files[candidate])):
+                    break
                 try:
                     with open(os.path.join(target, files[candidate]), "rb") as handle:
                         guide = {"name": files[candidate], "text": handle.read(GUIDE_MAX).decode("utf-8", "ignore")}
@@ -543,14 +598,16 @@ class Library:
             if start_line is not None and (type(start_line) is not int or not 1 <= start_line <= len(lines)):
                 raise validation_error()
             start, stop = (start_line or 1) - 1, len(lines)
-        body, end = _lines(lines, min(start, len(lines)), stop)
+        body, end, cut = _lines(lines, min(start, len(lines)), stop)
         return {"folder": folder["name"], "path": relative, "kind": kind, "total_lines": len(lines), "start_line": start + 1,
-                "end_line": end, "text": body, "next_start_line": end + 1 if end < stop else None}, None
+                "end_line": end, "text": body, "next_start_line": end + 1 if end < stop else None, **({"truncated": True} if cut else {})}, None
 
     @staticmethod
     def _pdf(meta: dict, target: str, pages) -> dict:
         from pypdf import PdfReader
 
+        if meta["size"] > PDF_MAX:
+            raise HubError("pdf_too_large", "This PDF is over 64 MiB; its text is not read.", 422)
         try:
             reader = PdfReader(target)
             if reader.is_encrypted:
@@ -559,7 +616,7 @@ class Library:
         except Exception:
             raise HubError("pdf_unreadable", "PDF text could not be extracted.", 422) from None
         first, last = _pages(pages, count)
-        parts, used, end = [], 0, first - 1
+        parts, used, end, cut = [], 0, first - 1, False
         for number in range(first, last + 1):
             try:
                 text = f"--- page {number} ---\n" + (reader.pages[number - 1].extract_text() or "")
@@ -568,11 +625,12 @@ class Library:
             size = len(text.encode("utf-8")) + 1
             if parts and used + size > CHUNK:
                 break
-            parts.append(text if size <= CHUNK else _cut(text, CHUNK))
+            cut = cut or size > CHUNK
+            parts.append(text if size <= CHUNK else _cut_marked(text, "page"))
             used += size
             end = number
         return dict(meta, page_count=count, start_page=first, end_page=end, text="\n".join(parts),
-                    next_page=end + 1 if end < count else None)
+                    next_page=end + 1 if end < count else None, **({"truncated": True} if cut else {}))
 
     def search(self, folders: list[dict], query, path=None, limit=SEARCH_LIMIT, *, agents: bool = True) -> dict:
         terms = _text(query, QUERY_MAX).casefold().split()

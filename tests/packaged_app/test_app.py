@@ -120,7 +120,7 @@ def test_bundled_backend_runs_a_tool_restores_and_stops_without_writing_into_the
     process = subprocess.Popen(command, cwd=data, env=bundled_env(tmp_path, SUPERME_WORKSPACE_ROOT=str(PROJECT)), stdin=subprocess.DEVNULL,
                                stdout=log.open('wb'), stderr=subprocess.STDOUT, start_new_session=True)
     try:
-        first, token = ready(data, process, log), (data / 'config/token').read_text().strip()
+        first, token = ready(data, process, log), (data / 'config/admin-token').read_text().strip()
         assert (first['url'], first['pid']) == (url, process.pid) and call(url, '/') == (200, (RESOURCES / 'ui/index.html').read_bytes())
         config = {'file': str(tool), 'function': 'where', 'interpreter': ''}  # '' = Superme's own Python
         status, body = call(url, '/api/v1/tools', token, {'name': 'p23 where', 'description': '', 'config': config})

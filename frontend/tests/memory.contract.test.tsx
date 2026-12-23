@@ -82,7 +82,7 @@ describe('memory user flow with strict HTTP/DTO fixtures', () => {
     expect(fixture.state.entries.map((entry) => entry.suppressed)).toEqual([false, true, true])
   })
 
-  it('shows the fixed 409 texts for a duplicate and a stale version while keeping the typed input, then saves with the reread version', async () => {
+  it('shows the fixed 409 texts for a duplicate and a stale version while keeping the typed input; a stale edit is never saved over the newer version', async () => {
     const fixture = mockMemory({ entries: [dto()] })
     const user = userEvent.setup()
     render(<App />)
@@ -104,10 +104,37 @@ describe('memory user flow with strict HTTP/DTO fixtures', () => {
     expect(field(/^Title$/)).toHaveValue('Write acceptance first (second)')
     expectNoServerText()
     await waitFor(() => expect(fixture.lists().length).toBeGreaterThan(1))
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()  // the reread version must not carry the old draft over it
+    await user.click(screen.getByRole('button', { name: 'Load latest (replaces draft)' }))
+    await waitFor(() => expect(field(/^Title$/)).toHaveValue('Write acceptance first'))
+    await user.type(field(/^Title$/), ' (second)')
     await user.click(screen.getByRole('button', { name: 'Save' }))
     await list().findByRole('button', { name: /Write acceptance first \(second\)/ })
     expect(fixture.mutations().map((call) => `${call.method} ${call.body!.expected_version ?? '-'}`)).toEqual(['POST -', 'PATCH 1', 'PATCH 2'])
     expect(fixture.state.entries[0]).toMatchObject({ version: 3, title: 'Write acceptance first (second)' })
+  })
+
+  it('refuses to save an open draft over an agent\'s change to the same memory, whatever refreshes in between', async () => {
+    const fixture = mockMemory({ entries: [dto()] })
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(await list().findByRole('button', { name: /Write acceptance first/ }))
+    await user.type(field(/^Title$/), ' (mine)')
+    await user.click(screen.getByRole('button', { name: /^Pin / }))  // the user's own change moves the version; the draft follows it
+    await screen.findByText('Pinned.')
+    const changed = { ...fixture.state.entries[0], approach: 'What the agent learned meanwhile.' }
+    fixture.state.entries = [{ ...changed, version: changed.version + 1 }]
+    await user.type(screen.getByRole('searchbox', { name: 'Search memories' }), 'acceptance')  // rereads the list with the agent's version
+    await waitFor(() => expect(fixture.lists().at(-1)!.query).toEqual({ q: 'acceptance' }))
+    await list().findByRole('button', { name: /Write acceptance first/ })
+    expect(field(/^Title$/)).toHaveValue('Write acceptance first (mine)')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('This memory was updated elsewhere. Refresh and retry.', { exact: true })).toBeVisible()
+    expect(fixture.mutations().map((call) => call.body!.expected_version)).toEqual([1, 2])
+    expect(fixture.state.entries[0]).toMatchObject({ version: 3, title: 'Write acceptance first', approach: 'What the agent learned meanwhile.' })
+    expect(field(/^Title$/)).toHaveValue('Write acceptance first (mine)')
+    await user.click(screen.getByRole('button', { name: 'Load latest (replaces draft)' }))
+    await waitFor(() => expect(field(/^Approach$/)).toHaveValue('What the agent learned meanwhile.'))
   })
 
   it('deletes an entry only after confirmation and sends nothing on cancel', async () => {

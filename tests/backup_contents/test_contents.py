@@ -33,8 +33,8 @@ def test_back_up_and_the_daily_zip_hold_one_file_per_module(start, sandbox, data
     todays_zip(data_dir).unlink()  # the first start's daily ZIP predates the writes; the next start makes one after them
     with start(keyring=keyring):
         nightly = todays_zip(data_dir).read_bytes()
-    token = (data_dir / 'config/token').read_text().strip() if (data_dir / 'config/token').exists() else SECRET
-    never = {'p18d-client-now', 'p18d-credential-SENTINEL', SECRET, token}
+    tokens = {(data_dir / 'config/admin-token').read_text().strip()}
+    never = {'p18d-client-now', 'p18d-credential-SENTINEL', SECRET, *tokens}
     names = {name for group in NAMES.values() for name in group}
     for archive in (manual, nightly):
         files, manifest, dbs, contents = opened(archive, tmp_path)

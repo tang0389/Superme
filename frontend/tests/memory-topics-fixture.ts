@@ -23,7 +23,7 @@ export function topic(n: number, title: string, overrides: Partial<Topic> = {}):
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi
 export type Call = { method: string; path: string; query: Record<string, string>; body: Record<string, unknown> | null }
 export function mockMemory(initial: { entries: Entry[]; topics?: Topic[] }) {
-  const state = { entries: structuredClone(initial.entries), topics: structuredClone(initial.topics ?? []), calls: [] as Call[], violations: [] as string[],
+  const state = { entries: structuredClone(initial.entries), topics: structuredClone(initial.topics ?? []), calls: [] as Call[], violations: [] as string[], conflicts: false,
     ranking: { ...ranking }, retrievalVersion: 1 }
   const live = (topicItem: Topic) => topicItem.refs.filter((ref) => state.entries.some((item) => item.id === ref))
   const head = (topicItem: Topic) => ({ id: topicItem.id, title: topicItem.title, description: topicItem.description, version: topicItem.version,
@@ -80,13 +80,14 @@ export function mockMemory(initial: { entries: Entry[]; topics?: Topic[] }) {
     const match = path.match(/^\/backend\/api\/v1\/memory\/topics\/([^/]+)$/)
     const current = state.topics.find((candidate) => candidate.id === match?.[1])
     if (!current) return match && method === 'GET' ? failure(404, 'not_found', 'Topic was not found.') : refuse(call)  // a deleted topic read again
-    if (method === 'GET') {
+    const page = () => {
       const rows = live(current).map((ref) => state.entries.find((candidate) => candidate.id === ref)!)
         .map(({ id: key, title, scope, verified, pinned, superseded, suppressed, updated_at }) => ({ id: key, title, scope, verified, pinned, superseded, suppressed, updated_at }))
       return reply({ ...head(current), summary: current.summary, entries: rows })
     }
+    if (method === 'GET') return page()
     const version = method === 'DELETE' ? Number(query.expected_version) : body?.expected_version
-    if (version !== current.version) return refuse(call)
+    if (version !== current.version) return state.conflicts ? failure(409, 'version_conflict', 'Resource was modified') : refuse(call)
     if (method === 'DELETE') {
       state.topics = state.topics.filter((candidate) => candidate !== current)
       return reply(null, 204)
@@ -98,7 +99,7 @@ export function mockMemory(initial: { entries: Entry[]; topics?: Topic[] }) {
     if (missing.length) return failure(422, 'topic_citation', `The summary cites entries this topic does not reference: ${missing.join(', ')}.`)
     Object.assign(current, { title: body.title ?? current.title, description: body.description ?? current.description, summary, refs, version: current.version + 1,
       updated_by: 'user' })
-    return reply(head(current))
+    return page()  // as the backend answers: the whole topic
   }))
   return { state, writes: () => state.calls.filter((call) => call.method !== 'GET'), lists: () => state.calls.filter((call) => call.method === 'GET' && call.path === `${root}/entries`) }
 }

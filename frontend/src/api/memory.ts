@@ -40,7 +40,9 @@ export type MemoryInput = { title: string; approach: string; outcome: string; sc
 export type MemoryPatch = { expected_version: number } & Partial<MemoryInput & { pinned: boolean; suppressed: boolean; details: Detail[] }>
 export type MemoryFilter = { q?: string; scope?: string; tag?: string; suppressed?: boolean; unfiled?: boolean; limit?: number }
 /** Same shape as MCPError so displayError treats every backend client alike. */
-export class MemoryError extends MCPError {}
+export class MemoryError extends MCPError {
+  constructor(message: string, status = 0, uncertain = false, public code = '') { super(message, status, uncertain) }
+}
 
 export type Layer = 'semantic'
 export interface ModelRef { resource_id: string; endpoint: string; label: string }
@@ -154,7 +156,7 @@ async function request<T>(path: string, parse: (value: unknown) => T, method = '
       try { const payload: unknown = await response.json(); if (isObject(payload) && isObject(payload.error)) { if (typeof payload.error.code === 'string') code = payload.error.code; if (typeof payload.error.message === 'string') message = payload.error.message.trim().slice(0, 300) } } catch { /* no usable error body */ }
       const failedTest = testing && ([502, 504].includes(response.status) || code === 'memory_endpoint_format')
       const uncertain = writing && response.status >= 500 && !failedTest
-      throw new MemoryError(uncertain ? 'The backend did not confirm the outcome. Refresh the list to check before retrying.' : failedTest && message ? message : topics && topicMessages.has(code) && message ? message : errorMessage(response.status, code, retrieving, topics), response.status, uncertain)
+      throw new MemoryError(uncertain ? 'The backend did not confirm the outcome. Refresh the list to check before retrying.' : failedTest && message ? message : topics && topicMessages.has(code) && message ? message : errorMessage(response.status, code, retrieving, topics), response.status, uncertain, code)
     }
     try { return parse(response.status === 204 ? null : await response.json()) }
     catch { throw new MemoryError(writing ? 'The backend response could not be verified; the outcome is unknown. Refresh the list to check before retrying.' : 'Backend response has an unexpected shape. Retry.', response.status, writing) }

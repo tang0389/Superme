@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query'
 import { LoaderCircle, Plus, Save } from 'lucide-react'
 import { APIError, capabilities, connectionKeys, connectionsAPI, credentialKeys, credentialsAPI, isObject, methods, useCredentials, type APIConnection, type Auth, type Capability, type Credential, type Endpoint, type EndpointInput, type Method } from '../api/api'
-import { displayError } from '../api/mcp'
+import { displayError, originOf } from '../api/mcp'
 
 interface EndpointDraft { name: string; method: Method; path: string; capability: '' | Capability; description: string; sample: string; schema: string; enabled: boolean }
 interface Fields { name: string; description: string; base_url: string; authType: Auth['type']; headerName: string; credentialId: string; credentialName: string; secret: string; headers: string; endpoints: EndpointDraft[] }
@@ -51,6 +51,9 @@ export function APIForm({ initial, focus, onSaved, onCancel }: { initial?: APICo
   const [validation, setValidation] = useState<Validation | null>(null)
   const [created, setCreated] = useState<Credential | null>(null)
   const [refreshError, setRefreshError] = useState('')
+  const [confirmedFor, setConfirmedFor] = useState('')  // the new host the saved credential may go to
+  const origin = originOf(fields.base_url)
+  const moved = !!original && original.auth.type !== 'none' && fields.authType !== 'none' && fields.credentialId === original.auth.credential_id && !!origin && origin !== originOf(original.base_url)
   const savePending = useIsMutating({ mutationKey: initial ? ['api-edit', initial.id] : ['api-add'] }) > 0
   const save = useMutation({ mutationKey: initial ? ['api-edit', initial.id] : ['api-add'], mutationFn: async (input: { headers: Record<string, string>; endpoints: EndpointInput[] }) => {
     let credentialId = fields.credentialId
@@ -66,7 +69,7 @@ export function APIForm({ initial, focus, onSaved, onCancel }: { initial?: APICo
     const body = { name: fields.name.trim(), description: fields.description, base_url: fields.base_url.trim(), ...input }
     if (!original) return connectionsAPI.add({ ...body, auth })
     const base = fieldsFor(original)
-    return connectionsAPI.edit(original.id, { expected_version: original.version, name: body.name, description: body.description, ...(body.base_url !== original.base_url ? { base_url: body.base_url } : {}), ...(same(auth, authFor(base, base.credentialId)) ? {} : { auth }), ...(same(body.headers, parseHeaders(base.headers)) ? {} : { headers: body.headers }), ...(same(body.endpoints, parseEndpoints(base.endpoints)) ? {} : { endpoints: body.endpoints }) })
+    return connectionsAPI.edit(original.id, { expected_version: original.version, name: body.name, description: body.description, ...(body.base_url !== original.base_url ? { base_url: body.base_url } : {}), ...(same(auth, authFor(base, base.credentialId)) ? {} : { auth }), ...(same(body.headers, parseHeaders(base.headers)) ? {} : { headers: body.headers }), ...(same(body.endpoints, parseEndpoints(base.endpoints)) ? {} : { endpoints: body.endpoints }), ...(moved ? { keep_secrets: true } : {}) })
   }, networkMode: 'always', retry: false, onSuccess: async item => {
     client.setQueryData(connectionKeys.detail(item.id), item)
     await Promise.all([client.invalidateQueries({ queryKey: connectionKeys.all }), client.invalidateQueries({ queryKey: credentialKeys.all })])
@@ -89,6 +92,7 @@ export function APIForm({ initial, focus, onSaved, onCancel }: { initial?: APICo
     if (fields.authType === 'header' && !fields.headerName.trim()) return fail('headerName', 'Enter the authentication header name.')
     if (fields.authType !== 'none' && !fields.credentialId) return fail('credential', 'Select or create a credential.')
     if (fields.authType !== 'none' && fields.credentialId === 'new' && (!fields.credentialName.trim() || !fields.secret)) return fail('secret', 'Enter a credential name and secret.')
+    if (moved && confirmedFor !== origin) return fail('credential', 'Confirm that the saved credential may be sent to the new address, or select another.')
     const headers = parseHeaders(fields.headers)
     if (!headers) return fail('headers', 'Static headers use the form "Name: value", one per line.')
     const endpoints = parseEndpoints(fields.endpoints)
@@ -110,6 +114,7 @@ export function APIForm({ initial, focus, onSaved, onCancel }: { initial?: APICo
       {credentials.isError && <p className="field-help">Could not load credentials: {displayError(credentials.error)} You can still create a new one.</p>}
       {fields.credentialId === 'new' && <><label htmlFor="api-credential-name">Credential name</label><input id="api-credential-name" {...invalid('secret')} value={fields.credentialName} onChange={event => change('credentialName', event.target.value)} maxLength={80} autoComplete="off" /><label htmlFor="api-secret">Secret</label><input id="api-secret" type="password" {...invalid('secret')} value={fields.secret} onChange={event => change('secret', event.target.value)} autoComplete="new-password" spellCheck={false} /><p className="field-help">The secret goes only to the system keychain; this field is cleared on submit and never shown again.</p></>}
       {created && <p className="field-help" role="status">Credential "{created.name}" was created and is selected; the connection is not saved yet, so you can retry.</p>}</>}
+    {moved && <label className="retry-confirm"><input type="checkbox" checked={confirmedFor === origin} onChange={event => { setConfirmedFor(event.target.checked ? origin : ''); setValidation(null) }} />Send the saved credential to {origin}</label>}
     <div className="tools-heading endpoints-heading"><h3>Endpoints</h3><button type="button" className="button compact" onClick={() => change('endpoints', [...fields.endpoints, draftFor()])}><Plus size={13} />Add endpoint</button></div>
     <p className="field-help">Each endpoint becomes one gateway tool; the sample request is used only for testing, and the hub forwards it as is without parsing the protocol.</p>
     {fields.endpoints.map((draft, index) => <fieldset className={`endpoint-fieldset ${index === focused ? 'focused' : ''}`} key={index}><legend>Endpoint {index + 1}</legend>

@@ -58,3 +58,12 @@ def test_frontmatter_over_16kib_is_reduced_and_description_truncated_to_500(clie
     item = imported(client, data_dir, wide, description='w' * 500)
     assert item['frontmatter'] == {**FRONTMATTER, 'name':'wide-skill', 'description':'w' * 1024}
     assert [entry['name'] for entry in listed(client, '/api/v1/resources')] == ['fat-skill', 'wide-skill']
+
+def test_a_header_that_grows_or_cannot_be_read_is_refused_at_once(client, skills):
+    import time
+    bomb = 'a: &a [x, x, x, x, x, x, x, x, x]\n' + ''.join(f'{chr(98 + n)}: &{chr(98 + n)} [{", ".join([f"*{chr(97 + n)}"] * 9)}]\n' for n in range(9))
+    started = time.monotonic()
+    for number, extra in enumerate((bomb, 'deep: ' + '[' * 20000, 'when: 2026-13-45', 'pad: ' + 'x' * 70000, f'n: {"9" * 5000}')):
+        source = skills.make(f'bad-{number}', f'---\nname: bad-{number}\ndescription: d\n{extra}\n---\n')
+        error(client.post(BASE, json={'path': str(source)}), 422, 'skill_invalid')
+    assert time.monotonic() - started < 10

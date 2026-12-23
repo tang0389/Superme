@@ -116,3 +116,12 @@ def test_unknown_states_and_provider_errors_sign_nobody_in(start, fake, keyring)
         assert page(guarded.get('/oauth/callback', params={'state': 'p22-unknown-state', 'code': 'x'}), 400) == EXPIRED
         assert guarded.get(SERVERS).status_code == 401
         error(guarded.get('/oauth/callback', params={'state': 'p22-unknown-state'}, headers={'Host': 'evil.p22.invalid'}), 400)  # loopback Host only
+
+
+def test_the_browser_comes_back_to_the_address_superme_listens_on(start):
+    with start() as active:
+        item = create(active, 'Acme', remote())
+        app = active.app
+        app.state.listen_port_override = 9123
+        app.state.runtime.settings = app.state.runtime.settings.model_copy(update={'host': '::1'})
+        assert begin(active, item)[1]['redirect_uri'] == 'http://[::1]:9123/oauth/callback'

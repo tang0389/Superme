@@ -14,7 +14,7 @@ import zipfile
 from .conftest import (FOLDERS, MEMORY, RESTORE, RETRIEVAL, SERVERS, V13, app, applied, copy_database, folder, found, kept, memory, ok, pending,
                        rebuild, recalled, resources, restore, sha, staged, take_backup, todays_zip, topic, tree, upload, user_version)
 
-OUTSIDE = ('logs/', 'state/', 'memory/', 'backups/', 'restore-pending', 'clients/')  # everything else must stay byte for byte
+OUTSIDE = ('restore-result.json', 'logs/', 'state/', 'memory/', 'backups/', 'restore-pending', 'clients/')  # everything else must stay byte for byte
 A = 'a1300000-0000-4000-8000-00000000000a'  # V13's one listed entry; it has one past version
 
 def entries(active):

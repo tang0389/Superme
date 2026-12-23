@@ -12,10 +12,11 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from starlette.concurrency import run_in_threadpool
 
 from superme.core import backup as backup_module, icons as icons_module, library as library_module, onboarding, tools as tools_module
+from superme.core.client_tokens import KINDS
 from superme.core.errors import HubError
 
 from .models import (APICreate, APIPatch, APITest, CredentialCreate, CredentialPatch, MCPCreate, MCPEnabled,
-                     ClientEnabled, LibraryFolderCreate, LibraryFolderPatch, LibraryHidden, MCPImport, MCPPatch, MCPTools, MCPVersion, MemoryCreate, MemoryPatch, ExplainRequest, RankingConfig, SemanticConfig, TopicCreate, TopicPatch,
+                     ClientEnabled, LibraryFolderCreate, LibraryFolderPatch, LibraryHidden, MCPImport, MCPPatch, MCPServerPatch, MCPTools, MCPVersion, MemoryCreate, MemoryPatch, ExplainRequest, RankingConfig, SemanticConfig, TopicCreate, TopicPatch,
                      QueryVersion, ResourceCreate, DisplayOrder, ResourcePatch, SkillCreate, ToolCreate, ToolFile)
 
 
@@ -127,8 +128,7 @@ async def create_mcp_server(request: Request, payload: MCPCreate):
 
 @router.post("/api/v1/mcp/import", status_code=201)
 async def import_mcp_servers(request: Request, payload: MCPImport):
-    items = await run_in_threadpool(ready_manager(request).import_servers, payload.document)
-    return {"items": items}
+    return await run_in_threadpool(ready_manager(request).import_servers, payload.document)
 
 
 @router.get("/api/v1/mcp/servers/{id}")
@@ -138,10 +138,10 @@ async def get_mcp_server(request: Request, id: str):
 
 
 @router.patch("/api/v1/mcp/servers/{id}")
-async def patch_mcp_server(request: Request, id: str, payload: MCPPatch):
-    changes = payload.model_dump(exclude_unset=True, exclude={"expected_version"})
+async def patch_mcp_server(request: Request, id: str, payload: MCPServerPatch):
+    changes = payload.model_dump(exclude_unset=True, exclude={"expected_version", "keep_secrets"})
     manager = ready_manager(request)
-    return await run_in_threadpool(lambda: manager.with_oauth(manager.patch(id, payload.expected_version, changes)))
+    return await run_in_threadpool(lambda: manager.with_oauth(manager.patch(id, payload.expected_version, changes, payload.keep_secrets)))
 
 
 @router.post("/api/v1/mcp/servers/{id}/test")
@@ -165,8 +165,7 @@ async def enable_mcp_server(request: Request, id: str, payload: MCPEnabled):
 @router.post("/api/v1/mcp/servers/{id}/oauth/start")
 async def start_mcp_oauth(request: Request, id: str, payload: MCPVersion):
     """The authorization URL to open in the system browser; the browser comes back to /oauth/callback."""
-    port = request.url.port or request.app.state.runtime.settings.port
-    return await ready_manager(request).oauth_start(id, payload.expected_version, f"http://127.0.0.1:{port}/oauth/callback")
+    return await ready_manager(request).oauth_start(id, payload.expected_version, _mcp_url(request).removesuffix("/mcp") + "/oauth/callback")
 
 
 @router.delete("/api/v1/mcp/servers/{id}/oauth/pending", status_code=204)
@@ -292,8 +291,8 @@ async def get_api_connection(request: Request, id: str):
 
 @router.patch("/api/v1/api/connections/{id}")
 async def patch_api_connection(request: Request, id: str, payload: APIPatch):
-    changes = payload.model_dump(exclude_unset=True, exclude={"expected_version"})
-    return await run_in_threadpool(ready_gateway(request).patch, id, payload.expected_version, changes)
+    changes = payload.model_dump(exclude_unset=True, exclude={"expected_version", "keep_secrets"})
+    return await run_in_threadpool(ready_gateway(request).patch, id, payload.expected_version, changes, payload.keep_secrets)
 
 
 @router.post("/api/v1/api/connections/{id}/test")
@@ -710,6 +709,13 @@ async def restore_choices(request: Request):
     return {"copies": await run_in_threadpool(backup_module.copies, runtime.paths)}
 
 
+@router.get("/api/v1/backup/restore/result")
+async def restore_result(request: Request):
+    """{"result": "restored" | "failed" | null}: how the restore applied at the last restart ended."""
+    runtime = ready_runtime(request)
+    return {"result": await run_in_threadpool(backup_module.last_result, runtime.paths)}
+
+
 async def _receive(request: Request, path, descriptor) -> None:
     """An uploaded backup, written to disk as it arrives, never held whole in memory."""
     with os.fdopen(descriptor, "wb") as handle:
@@ -843,20 +849,20 @@ async def list_clients(request: Request):
     return {"items": await run_in_threadpool(ready_clients(request).list)}
 
 
-@router.get("/api/v1/clients/{name:path}/activity")
-async def client_activity(request: Request, name: str):
+@router.get("/api/v1/clients/{id}/activity")
+async def client_activity(request: Request, id: str):
     """The client's newest calls through /mcp, newest first (tool names and outcomes only)."""
-    return {"items": await run_in_threadpool(ready_clients(request).activity, name)}
+    return {"items": await run_in_threadpool(ready_clients(request).activity, id)}
 
 
-@router.put("/api/v1/clients/{name:path}/enabled")
-async def enable_client(request: Request, name: str, payload: ClientEnabled):
-    return await run_in_threadpool(ready_clients(request).set_enabled, name, payload.enabled)
+@router.put("/api/v1/clients/{id}/enabled")
+async def enable_client(request: Request, id: str, payload: ClientEnabled):
+    return await run_in_threadpool(ready_clients(request).set_enabled, id, payload.enabled)
 
 
-@router.delete("/api/v1/clients/{name:path}", status_code=204)
-async def forget_client(request: Request, name: str):
-    await run_in_threadpool(ready_clients(request).forget, name)
+@router.delete("/api/v1/clients/{id}", status_code=204)
+async def forget_client(request: Request, id: str):
+    await run_in_threadpool(ready_clients(request).forget, id)
     return Response(status_code=204)
 
 
@@ -874,10 +880,6 @@ def _clients_folder(request: Request) -> Path:
     return request.app.state.skills.clients_folder()
 
 
-def _token(request: Request) -> str:
-    return request.app.state.runtime.token
-
-
 def _attachment(data: bytes, filename: str) -> Response:
     return Response(content=data, media_type="application/zip",
                     headers={"Content-Disposition": f'attachment; filename="{filename}"'})
@@ -886,20 +888,24 @@ def _attachment(data: bytes, filename: str) -> Response:
 @router.get("/api/v1/onboarding")
 async def onboarding_info(request: Request):
     ready_runtime(request)
-    return await run_in_threadpool(lambda: onboarding.info(_mcp_url(request), _enabled_skills(request), _token(request), _clients_folder(request)))
+    return await run_in_threadpool(lambda: onboarding.info(_mcp_url(request), _enabled_skills(request), _clients_folder(request)))
 
 
-@router.get("/api/v1/onboarding/claude-desktop.mcpb")
-async def onboarding_mcpb(request: Request):
-    ready_runtime(request)
-    return _attachment(await run_in_threadpool(onboarding.mcpb_bundle, _mcp_url(request), _token(request)), "superme.mcpb")
+@router.post("/api/v1/onboarding/exports/{kind}")
+async def onboarding_export(request: Request, kind: str):
+    """One installation of one client: every export carries a new token of its own, shown only here."""
+    runtime = ready_runtime(request)
+    if kind not in KINDS:
+        raise HubError("not_found", "Export was not found.", 404)
 
-
-@router.get("/api/v1/onboarding/chatgpt-plugin.zip")
-async def onboarding_chatgpt(request: Request):
-    ready_runtime(request)
-    data = await run_in_threadpool(lambda: onboarding.chatgpt_bundle(_mcp_url(request), _clients_folder(request), _token(request)))
-    return _attachment(data, "superme-chatgpt-plugin.zip")
+    def build():
+        token, url, folder = runtime.client_tokens.create(kind), _mcp_url(request), _clients_folder(request)
+        if kind == "claude-desktop":
+            return _attachment(onboarding.mcpb_bundle(url, token), "superme.mcpb")
+        if kind == "chatgpt":
+            return _attachment(onboarding.chatgpt_bundle(url, folder, token), "superme-chatgpt-plugin.zip")
+        return {"text": onboarding.snippets(url, token, folder)[onboarding.EXPORT_SNIPPETS[kind]]}
+    return await run_in_threadpool(build)
 
 
 @router.get("/api/v1/onboarding/skills.zip")

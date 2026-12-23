@@ -18,7 +18,8 @@ pub const DEFAULT_DATA_DIR: &str = ".local/backend/state/desktop";
 pub const PACKAGED_DATA_DIR: &str = "Library/Application Support/Superme";
 pub const MACOS_KEYRING: &str = "keyring.backends.macOS.Keyring";
 pub const LOG_FILE: &str = "logs/desktop-backend.log";
-pub const TOKEN_FILE: &str = "config/token";
+/// Opens /api only. Client exports carry tokens of their own, which open /mcp only.
+pub const TOKEN_FILE: &str = "config/admin-token";
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -49,7 +50,7 @@ pub fn server_file(data_dir: &Path) -> PathBuf {
     data_dir.join("server.json")
 }
 
-/// The local access token the backend created: 64 hex characters, surrounding whitespace ignored.
+/// The management token the backend created: 64 hex characters, surrounding whitespace ignored.
 pub fn read_token(data_dir: &Path) -> Result<String, String> {
     let path = data_dir.join(TOKEN_FILE);
     let text = std::fs::read_to_string(&path).map_err(|error| format!("cannot read {}: {error}", path.display()))?;
@@ -68,11 +69,22 @@ pub fn with_token(url: &str, token: &str) -> String {
 
 pub fn parse_server_file(text: &str) -> Option<ServerInfo> {
     let info: ServerInfo = serde_json::from_str(text).ok()?;
-    (info.url.starts_with("http://") && !info.instance_id.is_empty()).then_some(info)
+    (is_loopback(&info.url) && !info.instance_id.is_empty()).then_some(info)
+}
+
+/// The backend only listens on this Mac; any other address in server.json is refused, since the token would go there.
+pub fn is_loopback(url: &str) -> bool {
+    let Some((host, port)) = authority(url).and_then(|authority| authority.rsplit_once(':')) else { return false };
+    matches!(host, "127.0.0.1" | "localhost" | "[::1]") && port.parse::<u16>().is_ok()
 }
 
 pub fn read_server_file(data_dir: &Path) -> Option<ServerInfo> {
     std::fs::read_to_string(server_file(data_dir)).ok().and_then(|text| parse_server_file(&text))
+}
+
+/// The backend server.json names, only when it answers as that very instance. Asked before a token is sent.
+pub fn find(data_dir: &Path) -> Option<ServerInfo> {
+    read_server_file(data_dir).filter(|info| healthy(&info.url, &info.instance_id))
 }
 
 /// Where the backend comes from: this checkout (development) or the app bundle itself.
@@ -235,13 +247,28 @@ pub fn request_shutdown(url: &str, token: &str) -> bool {
     matches!(http_request("POST", url, "/api/v1/shutdown", PROBE_TIMEOUT, Some(token)), Ok((202, _)))
 }
 
+/// True while anything accepts connections at the backend's address: a busy backend does, one that has stopped does not.
+pub fn listening(url: &str) -> bool {
+    let Some(address) = authority(url).and_then(|host| host.to_socket_addrs().ok()).and_then(|mut found| found.next()) else { return false };
+    TcpStream::connect_timeout(&address, PROBE_TIMEOUT).is_ok()
+}
+
+/// Quit: stop the backend the window was showing; false when it may still be running. The token goes only to the instance
+/// server.json names, after it answered as that instance. One that listens there without answering in time is still
+/// running; nothing recorded for that address, or nothing listening, means it has stopped.
+pub fn stop(data_dir: &Path, url: &str, token: &str) -> bool {
+    let Some(info) = read_server_file(data_dir).filter(|info| info.url == url) else { return true };
+    if (0..2).any(|_| healthy(&info.url, &info.instance_id)) {
+        return request_shutdown(url, token);
+    }
+    !listening(url)
+}
+
 /// Poll server.json and /health until the backend is healthy or the deadline passes.
 pub fn wait_for_backend(data_dir: &Path, deadline: Instant) -> Result<String, String> {
     loop {
-        if let Some(info) = read_server_file(data_dir) {
-            if healthy(&info.url, &info.instance_id) {
-                return Ok(info.url);
-            }
+        if let Some(info) = find(data_dir) {
+            return Ok(info.url);
         }
         if Instant::now() >= deadline {
             return Err("the backend did not become healthy before the deadline".to_string());

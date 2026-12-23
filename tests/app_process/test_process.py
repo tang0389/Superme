@@ -41,7 +41,7 @@ class Backend:
         return self.err.read_text(encoding='utf-8', errors='replace')
 
     def token(self):
-        return (self.data_dir / 'config/token').read_text(encoding='utf-8').strip()
+        return (self.data_dir / 'config/admin-token').read_text(encoding='utf-8').strip()
 
     def wait_ready(self, timeout=30):
         """server.json appears and GET <url>/health answers 200 with the same instance_id; returns the parsed server.json."""

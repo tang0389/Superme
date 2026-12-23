@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from contextlib import contextmanager
 from typing import Iterator
+from uuid import uuid4
 
 from sqlalchemy import (
     JSON, Boolean, CheckConstraint, Column, Float, ForeignKey, Integer, MetaData, PrimaryKeyConstraint, String, Table,
@@ -18,7 +19,7 @@ from .errors import HubError
 from .paths import RuntimePaths
 
 
-SCHEMA_VERSION = 22
+SCHEMA_VERSION = 24
 metadata = MetaData()
 resources = Table(
     "resources", metadata,
@@ -57,6 +58,7 @@ mcp_servers = Table(
     Column("last_error", JSON, nullable=True),
     Column("tools", JSON, nullable=False),
     Column("icon", JSON, nullable=True),  # the server's own logo (https URL or data:image URI) from its last test
+    Column("restored", JSON, nullable=True),  # from a backup, until the first test: {"enabled", "tools": the selected names or null}
 )
 
 credentials = Table(
@@ -183,15 +185,30 @@ memory_topic_entries = Table(
     Column("added_at", String(32), nullable=False),
 )
 
+# One token per exported client configuration (core/client_tokens.py); the token itself is never stored.
+client_tokens = Table(
+    "client_tokens", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("kind", String(32), nullable=False),
+    Column("token_hash", String(64), nullable=False, unique=True),
+    Column("created_at", String(32), nullable=False),
+    Column("last_used", String(32), nullable=True),
+)
+
+# A client is the token it connects with plus the name it reports: a name alone proves nothing. token_id is null for the
+# clients of versions with one shared token (they need a new export) and where no token is required (tests).
 clients = Table(
     "clients", metadata,
-    Column("name", String(64), primary_key=True),
+    Column("id", String(36), primary_key=True),
+    Column("token_id", String(36), nullable=True),
+    Column("name", String(64), nullable=False),
     Column("version", String(32), nullable=True),
     Column("first_seen", String(32), nullable=False),
     Column("last_seen", String(32), nullable=False),
     Column("calls", Integer, nullable=False),
     Column("enabled", Boolean, nullable=False),
     Column("pending", Boolean, nullable=False, server_default="0"),  # waiting for the user's first Allow or Don't allow
+    UniqueConstraint("token_id", "name", name="uq_clients_token_name"),
 )
 
 # One user-written Python function per Tool; `tool` is what the last good test found (gateway name, schema,
@@ -543,10 +560,30 @@ def _migration_22(connection: Connection) -> None:
         connection.exec_driver_sql("ALTER TABLE clients ADD COLUMN pending BOOLEAN NOT NULL DEFAULT 0")
 
 
+def _migration_23(connection: Connection) -> None:
+    # Clients get an id and the token they connect with; the existing ones keep their record and switch without a token.
+    client_tokens.create(connection, checkfirst=True)
+    if "id" in {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(clients)")}:
+        return  # created by migration 6 from the current table definition
+    rows = connection.exec_driver_sql("SELECT name, version, first_seen, last_seen, calls, enabled, pending FROM clients").all()
+    connection.exec_driver_sql("DROP TABLE clients")
+    clients.create(connection)
+    for name, version, first_seen, last_seen, calls, enabled, pending in rows:
+        connection.execute(clients.insert().values(id=str(uuid4()), token_id=None, name=name, version=version, first_seen=first_seen,
+                                                   last_seen=last_seen, calls=calls, enabled=bool(enabled), pending=bool(pending)))
+
+
+def _migration_24(connection: Connection) -> None:
+    # What a restored MCP server had switched on, kept until its first test lists the tools again.
+    if "restored" not in {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(mcp_servers)")}:
+        connection.exec_driver_sql("ALTER TABLE mcp_servers ADD COLUMN restored JSON")
+
+
 MIGRATIONS = ((1, _migration_1), (2, _migration_2), (3, _migration_3), (4, _migration_4), (5, _migration_5),
               (6, _migration_6), (7, _migration_7), (8, _migration_8), (9, _migration_9), (10, _migration_10),
               (11, _migration_11), (12, _migration_12), (13, _migration_13), (14, _migration_14), (15, _migration_15), (16, _migration_16), (17, _migration_17), (18, _migration_18), (19, _migration_19),
-              (20, _migration_20), (21, _migration_21), (22, _migration_22))
+              (20, _migration_20), (21, _migration_21), (22, _migration_22),
+              (23, _migration_23), (24, _migration_24))
 
 
 class SQLiteStore:
@@ -593,7 +630,7 @@ class SQLiteStore:
                         current = version
                 # Detect a version marker without its expected table/columns.
                 connection.execute(resources.select().limit(0))
-                for table in (mcp_servers, credentials, api_connections, skills, memory_entries, clients, library_folders, tools, ui_order,
+                for table in (mcp_servers, credentials, api_connections, skills, memory_entries, clients, client_tokens, library_folders, tools, ui_order,
                               memory_history, memory_retrieval, memory_index_state, memory_details, memory_topics,
                               memory_topic_entries, *GRAPH_TABLES, wiki_pages, wiki_history):
                     connection.execute(table.select().limit(0))

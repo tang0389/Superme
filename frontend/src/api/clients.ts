@@ -3,8 +3,15 @@ import { isObject } from './api'
 import { MCPError } from './mcp'
 import { authHeaders, tokenRequired } from './token'
 
+/** What a client was installed from; each export carries an access token of its own. */
+export const exportKinds = { 'claude-desktop': 'Claude Desktop extension', 'claude-code': 'Claude Code command', 'claude-code-project': 'Claude Code project file', chatgpt: 'ChatGPT plugin', codex: 'Codex config snippet', generic: 'connection details' } as const
+export type ExportKind = keyof typeof exportKinds
 export interface Client {
+  id: string
+  /** Reported by the client itself: a label, not proof of who it is */
   name: string
+  /** null: installed before clients had tokens of their own, so it cannot connect until it is set up again */
+  export: ExportKind | null
   version: string | null
   first_seen: string
   last_seen: string
@@ -34,12 +41,12 @@ const activity = (value: unknown): ClientCall[] => {
 
 export const clientKeys = { all: ['clients'] as const, onboarding: ['onboarding'] as const }
 // The archives need the token like every API request, so the UI fetches them and saves the Blob under a fixed name.
-export const exportFiles = { mcpb: { path: '/backend/api/v1/onboarding/claude-desktop.mcpb', filename: 'superme.mcpb' }, chatgpt: { path: '/backend/api/v1/onboarding/chatgpt-plugin.zip', filename: 'superme-chatgpt-plugin.zip' }, skills: { path: '/backend/api/v1/onboarding/skills.zip', filename: 'superme-skills.zip' }, backup: { path: '/backend/api/v1/backup', filename: 'superme-backup.zip' } }
+export const exportFiles = { mcpb: { path: '/backend/api/v1/onboarding/exports/claude-desktop', filename: 'superme.mcpb' }, chatgpt: { path: '/backend/api/v1/onboarding/exports/chatgpt', filename: 'superme-chatgpt-plugin.zip' }, skills: { path: '/backend/api/v1/onboarding/skills.zip', filename: 'superme-skills.zip' }, backup: { path: '/backend/api/v1/backup', filename: 'superme-backup.zip' } }
 export type ExportFile = keyof typeof exportFiles
 const snippetKeys: Array<keyof Snippets> = ['codex_toml', 'codex_command', 'claude_code_command', 'claude_code_mcp_json', 'generic_http', 'claude_code_skills_commands', 'codex_skills_command']
 const stringArray = (value: unknown): value is string[] => Array.isArray(value) && value.every(item => typeof item === 'string')
 function isClient(value: unknown): value is Client {
-  return isObject(value) && typeof value.name === 'string' && (value.version === null || typeof value.version === 'string') && typeof value.first_seen === 'string' && typeof value.last_seen === 'string' && Number.isInteger(value.calls) && Number(value.calls) >= 0 && typeof value.enabled === 'boolean' && typeof value.online === 'boolean' && typeof value.pending === 'boolean'
+  return isObject(value) && typeof value.id === 'string' && (value.export === null || typeof value.export === 'string' && value.export in exportKinds) && typeof value.name === 'string' && (value.version === null || typeof value.version === 'string') && typeof value.first_seen === 'string' && typeof value.last_seen === 'string' && Number.isInteger(value.calls) && Number(value.calls) >= 0 && typeof value.enabled === 'boolean' && typeof value.online === 'boolean' && typeof value.pending === 'boolean'
 }
 function isOnboarding(value: unknown): value is Onboarding {
   return isObject(value) && typeof value.mcp_url === 'string' && typeof value.version === 'string' && typeof value.node_required === 'boolean' && typeof value.skills_folder === 'string' && stringArray(value.skills) && isObject(value.snippets) && snippetKeys.every(key => typeof (value.snippets as Record<string, unknown>)[key] === 'string')
@@ -89,18 +96,20 @@ async function backup(modules?: readonly string[]): Promise<{ blob: Blob; filena
 
 async function download(file: ExportFile): Promise<Blob> {
   let response: Response
-  try { response = await fetch(exportFiles[file].path, { headers: authHeaders(), credentials: 'omit', cache: 'no-store' }) } catch { throw new ClientError('Could not read backend data. Make sure the backend is running and retry.') }
+  const method = file === 'mcpb' || file === 'chatgpt' ? 'POST' : 'GET'  // a POST makes a new access token for this download
+  try { response = await fetch(exportFiles[file].path, { method, headers: authHeaders(), credentials: 'omit', cache: 'no-store' }) } catch { throw new ClientError('Could not read backend data. Make sure the backend is running and retry.') }
   if (!response.ok) throw new ClientError(errorMessage(response.status), response.status)
   try { return await response.blob() } catch { throw new ClientError('Backend response has an unexpected shape. Retry.', response.status) }
 }
 
-// The self-reported name is the key and travels URL-encoded in the path.
-const encode = encodeURIComponent
+const exported = (value: unknown): string => { if (!isObject(value) || typeof value.text !== 'string') throw new Error('invalid_response'); return value.text }
 export const clientsAPI = {
   list: () => request('/clients', many),
-  enabled: (name: string, enabled: boolean) => request(`/clients/${encode(name)}/enabled`, one, 'PUT', { enabled }),
-  remove: (name: string) => request(`/clients/${encode(name)}`, () => undefined, 'DELETE'),
-  activity: (name: string) => request(`/clients/${encode(name)}/activity`, activity),
+  enabled: (id: string, enabled: boolean) => request(`/clients/${id}/enabled`, one, 'PUT', { enabled }),
+  remove: (id: string) => request(`/clients/${id}`, () => undefined, 'DELETE'),
+  activity: (id: string) => request(`/clients/${id}/activity`, activity),
+  /** The text of a copied export, with an access token made for it. */
+  export: (kind: ExportKind) => request(`/onboarding/exports/${kind}`, exported, 'POST'),
   onboarding: () => request('/onboarding', guide),
   download,
   backup,
@@ -111,14 +120,14 @@ export function useClients() {
 export function useOnboarding() {
   return useQuery({ queryKey: clientKeys.onboarding, queryFn: clientsAPI.onboarding, networkMode: 'always', retry: false, refetchOnMount: 'always' })
 }
-export function useClientMutation<T>(name: string, action: (input: T) => Promise<Client | void>, operation = 'update') {
+export function useClientMutation<T>(id: string, action: (input: T) => Promise<Client | void>, operation = 'update') {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationKey: ['client-operation', name, operation],
+    mutationKey: ['client-operation', id, operation],
     mutationFn: action,
     networkMode: 'always',
     retry: false,
-    onSuccess: item => { queryClient.setQueryData<Client[]>(clientKeys.all, old => item ? old?.map(entry => entry.name === name ? item : entry) : old?.filter(entry => entry.name !== name)) },
+    onSuccess: item => { queryClient.setQueryData<Client[]>(clientKeys.all, old => item ? old?.map(entry => entry.id === id ? item : entry) : old?.filter(entry => entry.id !== id)) },
     onSettled: async () => { await queryClient.invalidateQueries({ queryKey: clientKeys.all }) },
   })
 }

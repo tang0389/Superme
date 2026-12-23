@@ -2,19 +2,22 @@
 
 The caller first uses the server's own MCP icon. Then: the GitHub organization that publishes the package
 or skill (personal accounts give no icon, so the UI shows a letter), and for a remote server the favicon of
-its site. Every lookup is best effort with a short timeout; any failure means no icon.
+its site. Every lookup is best effort with a short timeout; any failure means no icon. Addresses come from others (a server's
+own icon, a redirect), so each hop must be https on a public host.
 """
 
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import socket
 import threading
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 import httpx2
 
@@ -22,8 +25,43 @@ TIMEOUT = 5.0
 _GITHUB = re.compile(r"github\.com[/:]([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9_.-]+)")
 # Launchers run someone else's package; their own package (npm, uv) is not the server's publisher.
 _LAUNCHERS = {"npx", "node", "bunx", "bun", "pnpm", "deno", "uvx", "uv", "pipx", "python", "python3", "docker"}
+_PROXY_DNS = ipaddress.ip_network("198.18.0.0/15")  # a test range; local proxies answer every name with an address from it
 _owners: dict[str, str | None] = {}  # GitHub owner -> organization avatar URL, or None for a person
 _lock = threading.Lock()
+
+
+def _public(url: str) -> bool:
+    """https on a host whose every address is on the internet: not this Mac, its network or a cloud's metadata service."""
+    parts = urlsplit(url)
+    if parts.scheme != "https" or not parts.hostname:
+        return False
+    for *_, address in socket.getaddrinfo(parts.hostname, parts.port or 443, type=socket.SOCK_STREAM):
+        ip = ipaddress.ip_address(address[0].split("%")[0])
+        ip = getattr(ip, "ipv4_mapped", None) or ip
+        if (not ip.is_global or ip.is_multicast) and ip not in _PROXY_DNS:
+            return False
+    return True
+
+
+def _fetch(url: str) -> tuple[str, str, bytes]:
+    """The final address, content type and body (at most 1 MiB) of a public https address; no credentials, at most 3 redirects."""
+    with httpx2.Client(timeout=TIMEOUT, follow_redirects=False) as client:
+        for _ in range(4):
+            if not _public(url):
+                raise ValueError
+            with client.stream("GET", url) as response:
+                if response.is_redirect:
+                    url = urljoin(url, response.headers["location"])
+                    continue
+                if response.status_code != 200:
+                    raise ValueError
+                body = b""
+                for chunk in response.iter_bytes():
+                    body += chunk
+                    if len(body) > MAX_IMAGE:
+                        raise ValueError
+                return url, response.headers.get("content-type", ""), body
+    raise ValueError
 
 
 def _read(path: Path, limit: int = 262144) -> str:
@@ -98,14 +136,10 @@ def _site_icon(url: str) -> str | None:
     if len(labels) > 2 and labels[0] in {"mcp", "api"}:
         labels = labels[1:]
     try:
-        with httpx2.Client(timeout=TIMEOUT, follow_redirects=True, max_redirects=3) as client:
-            response = client.get(f"https://{'.'.join(labels)}/favicon.ico")
+        final, media, _ = _fetch(f"https://{'.'.join(labels)}/favicon.ico")
     except Exception:
         return None
-    final = str(response.url)
-    if response.status_code == 200 and response.headers.get("content-type", "").startswith("image/") and final.startswith("https://"):
-        return final
-    return None
+    return final if media.startswith("image/") else None
 
 
 def mcp_icon(config: dict, website: str | None) -> str | None:
@@ -168,7 +202,7 @@ def _media(body: bytes) -> str | None:
 
 
 def cached(data: Path, src: str) -> tuple[bytes, str] | None:
-    """The image at an https src: from the cache, else downloaded (no credentials, at most 1 MiB) and kept."""
+    """The image at an https src: from the cache, else downloaded and kept."""
     path = data / CACHE / hashlib.sha256(src.encode()).hexdigest()
     try:
         body = path.read_bytes()
@@ -180,14 +214,7 @@ def cached(data: Path, src: str) -> tuple[bytes, str] | None:
         if src in _failed:
             return None
     try:
-        body = b""
-        with httpx2.Client(timeout=TIMEOUT, follow_redirects=True, max_redirects=3) as client, client.stream("GET", src) as response:
-            if response.status_code != 200 or not str(response.url).startswith("https://"):
-                raise ValueError
-            for chunk in response.iter_bytes():
-                body += chunk
-                if len(body) > MAX_IMAGE:
-                    raise ValueError
+        body = _fetch(src)[2]
         media = _media(body)
         if media is None:
             raise ValueError

@@ -1,5 +1,5 @@
-"""Fixtures: in-process create_app(data_dir, ...) with its default require_token=True; the token is read back from
-<data_dir>/config/token exactly as the window and the exports do; every write stays in Superme."""
+"""Fixtures: in-process create_app(data_dir, ...) with its default require_token=True; the admin token is read back
+from <data_dir>/config/admin-token exactly as the window does, a client token comes from an export; every write stays in Superme."""
 from __future__ import annotations
 
 import asyncio
@@ -73,9 +73,16 @@ def client(start, ui_dir):
     with start(ui_dir=ui_dir) as active:
         yield active
 
-def token_of(data_dir):
-    """The token lives at <data_dir>/config/token; the window and the clients read it back stripped."""
-    return (data_dir / 'config/token').read_text(encoding='utf-8').strip()
+def issue(client, data_dir, kind='claude-code'):
+    """What the user copies on the Clients page: a new token, for /mcp only."""
+    response = client.post(f'{ONBOARDING}/exports/{kind}', headers=bearer(admin_of(data_dir)))
+    assert response.status_code == 200, response.text
+    token, = re.findall(r'[0-9a-f]{64}', response.json()['text'])
+    return token
+
+def admin_of(data_dir):
+    """The token of the window and the web UI, for /api only, lives at <data_dir>/config/admin-token."""
+    return (data_dir / 'config/admin-token').read_text(encoding='utf-8').strip()
 
 def bearer(token):
     return {'Authorization': f'Bearer {token}'}
@@ -94,8 +101,9 @@ def log_text(data_dir):
     return ''.join(file.read_text(encoding='utf-8') for file in sorted((data_dir / 'logs').glob('hub.jsonl*')))
 
 def download(client, filename, headers):
-    """GET an export with the token: 200 application/zip; returns the zip held in memory."""
-    response = client.get(f'{ONBOARDING}/{filename}', headers=headers)
+    """Fetch an export with the token: 200 application/zip; returns the zip held in memory."""
+    kind = {'claude-desktop.mcpb': 'claude-desktop', 'chatgpt-plugin.zip': 'chatgpt'}.get(filename)
+    response = client.post(f'{ONBOARDING}/exports/{kind}', headers=headers) if kind else client.get(f'{ONBOARDING}/{filename}', headers=headers)
     assert response.status_code == 200 and response.headers['content-type'].split(';')[0] == 'application/zip', response.text
     return zipfile.ZipFile(io.BytesIO(response.content))
 

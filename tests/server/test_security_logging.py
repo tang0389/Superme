@@ -216,3 +216,19 @@ def test_registration_cannot_trigger_network_shell_or_process_execution(client, 
         )
         assert response.status_code == 200
     assert attempts == []
+
+
+def test_a_deleted_or_unwritable_log_never_fails_an_operation(client, data_dir, monkeypatch):
+    log = data_dir / "logs/hub.jsonl"
+    log.unlink()
+    assert client.get("/api/v1/backup").status_code == 200
+    assert '"backup_created"' in log.read_text()  # and the file is there again
+    for path in log.parent.iterdir():
+        path.unlink()
+    log.parent.rmdir()
+    assert client.get("/api/v1/backup").status_code == 200 and log.is_file()
+    log.chmod(0o400)
+    stopped = []
+    client.app.state.stop_server = lambda: stopped.append(True)
+    assert client.get("/api/v1/backup").status_code == 200
+    assert client.post("/api/v1/shutdown").status_code == 202 and stopped

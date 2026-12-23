@@ -10,6 +10,7 @@ import re
 import shutil
 import sqlite3
 import zipfile
+import zlib
 from contextlib import suppress
 from datetime import date, datetime, timezone
 from pathlib import Path, PurePosixPath
@@ -17,7 +18,7 @@ from uuid import uuid4
 
 import yaml
 
-from . import icons
+from . import icons, safe_yaml
 from .errors import HubError
 from .locking import InstanceLock
 from .paths import RuntimePaths
@@ -41,7 +42,9 @@ COUNTS = {"memory": "memory_entries", "library": "library_folders", "graph": "gr
 LABELS = {"memory": (("memories", "memory_entries"), ("memory topics", "memory_topics")), "library": (("library folders", "library_folders"),),
           "graph": (("graph nodes", "graph_nodes"),), "wiki": (("wiki pages", "wiki_pages"),)}
 TABLES = {"mcp": "mcp_servers", "api": "api_connections", "tools": "tools", "skills": "skills"}
-PENDING, SQLITE, UPLOAD_LIMIT = "restore-pending", b"SQLite format 3\x00", 256 << 20  
+RESULT = "restore-result.json"  # how the last restore chosen in Settings ended
+PENDING, SQLITE, UPLOAD_LIMIT = "restore-pending", b"SQLite format 3\x00", 256 << 20
+UNPACKED_LIMIT, MANIFEST_LIMIT, YAML_LIMIT = 2 << 30, 32 << 20, 16 << 20  # what a backup may hold once unpacked
 UPLOAD = re.compile(r"[0-9a-f]{32}")  # an uploaded backup, kept between checking it and restoring it
 CACHES = ("skill_downloads", "tool_caches", "old_logs", "cached_images")  # what Clear cache may remove (images)
 DATABASE, SETTINGS, SKILLS, CHECKLIST = "state/superme.sqlite", "config/settings.yaml", "skills", "resources.html"  # the last: format 1 only
@@ -122,6 +125,8 @@ def _resources(connection: sqlite3.Connection, module: str, root: Path) -> list[
             if isinstance(config.get("auth"), dict) and "client_secret" in config["auth"]:
                 config["auth"] = dict(config["auth"], client_secret=_extras({"s": config["auth"]["client_secret"]}, names)["s"])
             item["config"] = _home(config, out=True)
+            if module == "mcp":  # the selected tools; null for a server that was never tested
+                item["tools"] = [tool["name"] for tool in _json(row["tools"]) if tool["selected"]] if _json(row["tools"]) else None
         elif module == "api":
             auth = {"type": row["auth_type"]}
             if row["auth_type"] == "header":
@@ -270,17 +275,30 @@ def _schema(data: bytes) -> int:
         connection.close()
 
 
+def _member(archive: zipfile.ZipFile, info: zipfile.ZipInfo) -> bytes:
+    """One file of the ZIP, read in steps: a ZIP that names a smaller size than it unpacks to never fills the memory."""
+    data = bytearray()
+    with archive.open(info) as handle:
+        while block := handle.read(1 << 20):
+            data += block
+            if len(data) > info.file_size:
+                raise ValueError
+    return bytes(data)
+
+
 def _read(archive_path) -> tuple[dict, dict[str, bytes]]:
     try:
         with zipfile.ZipFile(archive_path) as archive:
             entries = [info for info in archive.infolist() if not info.is_dir()]
             if any((info.external_attr >> 16) & 0o170000 == 0o120000 for info in entries):
                 raise RestoreError("The backup contains a symbolic link.")
-            manifest = json.loads(archive.read("manifest.json"))
-            files = {info.filename: archive.read(info) for info in entries if info.filename != "manifest.json"}
+            if sum(info.file_size for info in entries) > UNPACKED_LIMIT or archive.getinfo("manifest.json").file_size > MANIFEST_LIMIT:
+                raise RestoreError("The backup is too large once unpacked.")
+            manifest = json.loads(_member(archive, archive.getinfo("manifest.json")))
+            files = {info.filename: _member(archive, info) for info in entries if info.filename != "manifest.json"}
     except RestoreError:
         raise
-    except (OSError, KeyError, ValueError, zipfile.BadZipFile):
+    except (OSError, KeyError, ValueError, RecursionError, NotImplementedError, RuntimeError, zlib.error, zipfile.BadZipFile):
         raise RestoreError("The file is not a readable Superme backup.") from None
     if not isinstance(manifest, dict) or manifest.get("format") != FORMAT or manifest.get("format_version") not in READABLE:
         raise RestoreError("Unknown backup format.")
@@ -365,7 +383,7 @@ def contents(path: Path) -> list[dict]:
             out.append({"key": module, "count": _count(data, COUNTS[module])})
         else:
             try:
-                listed = yaml.safe_load(data.decode("utf-8"))
+                listed = safe_yaml.load(data.decode("utf-8"), YAML_LIMIT)
             except (yaml.YAMLError, UnicodeDecodeError):
                 raise HubError("invalid_backup", f"{module}.yaml in the backup cannot be read.", 422) from None
             out.append({"key": module, "count": len(listed) if isinstance(listed, list) else 0})
@@ -393,10 +411,11 @@ def located(paths: RuntimePaths, token) -> tuple[Path, bool]:
 
 
 def _plain(values, names: dict, needs: list, missing: list) -> dict:
-    """Env or headers for the add path: named credentials by this Superme's ids; keyring values left out and listed."""
+    """Env or headers for the add path: named credentials by this Superme's ids; keyring values left out and listed, and so
+    is a credential whose name several have here (id None): the user picks which one."""
     kept = {}
     for name, item in (values or {}).items():
-        if isinstance(item, dict) and item.get("stored"):
+        if isinstance(item, dict) and (item.get("stored") or "credential" in item and names.get(item["credential"], "") is None):
             needs.append(name)
         elif isinstance(item, dict) and "credential" in item:
             if item["credential"] not in names:
@@ -406,6 +425,18 @@ def _plain(values, names: dict, needs: list, missing: list) -> dict:
         else:
             kept[name] = item
     return kept
+
+
+def _switches(item: dict) -> dict | None:
+    """The switch and selected tools an MCP server had in the backup; None when it was never tested there. A backup made before
+    they were recorded leaves the server off, whatever its first test finds."""
+    if "tools" not in item:
+        return {"enabled": False, "tools": None}
+    if item["tools"] is None:
+        return None
+    if not isinstance(item["tools"], list) or not all(isinstance(name, str) for name in item["tools"]):
+        raise ValueError
+    return {"enabled": item.get("enabled") is True, "tools": item["tools"]}
 
 
 def _resource(state, module: str, item: dict, names: dict, files: dict, scratch: Path) -> dict:
@@ -432,6 +463,8 @@ def _resource(state, module: str, item: dict, names: dict, files: dict, scratch:
         if auth.get("type") in ("bearer", "header"):
             if auth.get("credential") not in names:
                 return {"result": "credential_missing", "needs": [str(auth.get("credential"))]}
+            if names[auth["credential"]] is None:
+                return {"result": "refused", "reason": f"Several credentials are named {auth['credential']}; rename all but one, then restore again."}
             auth["credential_id"] = names[auth.pop("credential")]
         payload = {key: item[key] for key in ("name", "description", "base_url", "headers", "endpoints") if key in item}
         state.api_gateway.create(payload | {"auth": auth})
@@ -453,8 +486,11 @@ def _resource(state, module: str, item: dict, names: dict, files: dict, scratch:
         return {"result": "refused", "reason": f"File not found: {config['file']}"}
     if isinstance(config.get("cwd"), str) and not Path(config["cwd"]).is_dir():
         return {"result": "refused", "reason": f"Working directory not found: {config['cwd']}"}
-    manager = state.tools if module == "tools" else state.mcp_manager
-    manager.create({"name": item["name"], "description": item.get("description", ""), "config": config})
+    payload = {"name": item["name"], "description": item.get("description", ""), "config": config}
+    if module == "tools":
+        state.tools.create(payload)
+    else:
+        state.mcp_manager.create(payload, _switches(item))
     return {"result": "added", **({"needs": needs} if needs else {})}
 
 
@@ -465,9 +501,9 @@ def restore_resources(state, paths: RuntimePaths, path: Path, chosen) -> list[di
     except (OSError, RestoreError):
         raise HubError("invalid_backup", "The file is not a readable Superme backup.", 422) from None
     sources = _sources(files)
-    names: dict[str, str] = {}
-    for credential in state.credentials.list():
-        names.setdefault(credential["name"], credential["id"])
+    names: dict[str, str | None] = {}
+    for credential in state.credentials.list():  # names are not unique: a shared one names no credential
+        names[credential["name"]] = None if credential["name"] in names else credential["id"]
     listing = {"mcp": state.mcp_manager.list, "api": state.api_gateway.list, "tools": state.tools.list, "skills": state.skills.list}
     out = []
     scratch = paths.data / f"restore-skills.{uuid4().hex}"
@@ -475,7 +511,7 @@ def restore_resources(state, paths: RuntimePaths, path: Path, chosen) -> list[di
     try:
         for module in (module for module in RESOURCES if module in chosen and module in sources):
             try:
-                listed = yaml.safe_load(sources[module].decode("utf-8")) or []
+                listed = safe_yaml.load(sources[module].decode("utf-8"), YAML_LIMIT) or []
             except (yaml.YAMLError, UnicodeDecodeError):
                 out.append({"module": module, "name": "", "result": "refused", "reason": f"{module}.yaml cannot be read."})
                 continue
@@ -535,6 +571,7 @@ def stage(paths: RuntimePaths, *, copy: str | None = None, upload: Path | None =
     except RestoreError as exc:
         raise HubError("invalid_backup", str(exc), 422) from None
     target, choice = paths.data / PENDING, paths.data / f"{PENDING}.modules"
+    (paths.data / RESULT).unlink(missing_ok=True)  # the outcome of an earlier one is not this one's
     if chosen is None:
         choice.unlink(missing_ok=True)
     else:
@@ -564,6 +601,7 @@ def apply_pending(data_dir: Path) -> str | None:
         return None
     applying, kept = pending.with_name(PENDING + ".applying"), False
     os.replace(pending, applying)  # applied at most once, whatever fails afterwards
+    outcome = "failed"
     try:
         try:
             chosen = json.loads(choice.read_text()) if choice.is_file() else None
@@ -571,7 +609,9 @@ def apply_pending(data_dir: Path) -> str | None:
             raise RestoreError("The modules chosen for this restore could not be read; nothing was changed.") from None
         if chosen is not None and not chosen:
             raise RestoreError("The modules chosen for this restore could not be read; nothing was changed.")
-        return restore(data_dir, applying, chosen)
+        message = restore(data_dir, applying, chosen)
+        outcome = "restored"
+        return message
     except RestoreError as exc:
         if exc.code == 2:  # another Superme holds the data directory: try again at the next start
             os.replace(applying, pending)
@@ -581,6 +621,26 @@ def apply_pending(data_dir: Path) -> str | None:
         applying.unlink(missing_ok=True)
         if not kept:
             choice.unlink(missing_ok=True)
+            with suppress(OSError):
+                _write_result(data_dir / RESULT, outcome)
+
+
+def _write_result(path: Path, outcome: str) -> None:
+    partial = path.with_name(path.name + ".partial")
+    partial.unlink(missing_ok=True)
+    with os.fdopen(os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "w") as handle:
+        json.dump({"result": outcome}, handle)
+    os.replace(partial, path)
+
+
+def last_result(paths: RuntimePaths) -> str | None:
+    """How the last restore chosen in Settings ended at the start that applied it: restored, failed, or None if there was none."""
+    try:
+        with os.fdopen(os.open(paths.data / RESULT, os.O_RDONLY | os.O_NOFOLLOW)) as handle:
+            value = json.load(handle)
+    except (OSError, ValueError):
+        return None
+    return value.get("result") if isinstance(value, dict) and value.get("result") in ("restored", "failed") else None
 
 
 def _cache_paths(paths: RuntimePaths, key: str) -> list[Path]:
@@ -683,9 +743,32 @@ def _transplant(paths: RuntimePaths, sources: dict[str, bytes]) -> None:
         shutil.rmtree(work, ignore_errors=True)
 
 
-def restore(data_dir: Path, archive_path: Path, chosen=None) -> str:
+def _move_database(paths: RuntimePaths, source: Path, target: Path) -> None:
+    """The database file with its journal files; the journals first, so a cut-off move never leaves the database without them."""
+    target.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for suffix in ("-wal", "-shm", "-journal", ""):
+        path = source / (paths.database.name + suffix)
+        if path.exists():
+            os.rename(path, target / path.name)
+
+
+def _is_newer(database: Path) -> bool:
+    if not database.exists():
+        return False
+    connection = sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True)
+    try:
+        return connection.execute("PRAGMA user_version").fetchone()[0] > SCHEMA_VERSION
+    except sqlite3.Error:
+        return False  # the restore itself reports a database it cannot open
+    finally:
+        connection.close()
+
+
+def restore(data_dir: Path, archive_path: Path, chosen=None, *, rebuild: bool = False) -> str:
     """Replace data with the backup while no backend runs; the whole current database is kept in backups/pre-restore-* first.
-    only the chosen data modules (all the backup holds when none are given); resources, clients, settings and skill files stay."""
+    only the chosen data modules (all the backup holds when none are given); resources, clients, settings and skill files stay.
+    rebuild (--restore on the command line): a database written by a newer Superme cannot be read, so it is moved aside as it is
+    and the backup goes into a new one."""
     paths = RuntimePaths.from_data_dir(data_dir)
     try:
         paths.prepare()  # a fresh data directory is a valid restore target
@@ -717,15 +800,20 @@ def restore(data_dir: Path, archive_path: Path, chosen=None) -> str:
                 break
             aside = aside.with_name(f"pre-restore-{stamp()}-{number}")
         qdrant, vectors = paths.data / "memory" / "qdrant", aside / "memory" / "qdrant"
+        newer = _is_newer(paths.database)
+        if newer and not rebuild:
+            raise RestoreError("The data here comes from a newer Superme; update Superme first.")
         try:
-            if paths.database.exists():
+            if newer:
+                _move_database(paths, paths.database.parent, aside / "state")
+            elif paths.database.exists():
                 (aside / "state").mkdir(mode=0o700, parents=True)
                 copy = sqlite3.connect(aside / "state" / "superme.sqlite")
                 try:
                     _copy(paths.database, copy)
                 finally:
                     copy.close()
-            if "memory" in sources and qdrant.exists():  # the vectors are not in backups; restored entries are indexed again
+            if (newer or "memory" in sources) and qdrant.exists():  # the vectors are not in backups; restored entries are indexed again
                 vectors.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
                 os.rename(qdrant, vectors)
             _transplant(paths, sources)
@@ -733,11 +821,18 @@ def restore(data_dir: Path, archive_path: Path, chosen=None) -> str:
             if vectors.exists() and not qdrant.exists():
                 with suppress(OSError):
                     os.rename(vectors, qdrant)
+            if newer and (aside / "state" / paths.database.name).exists():
+                for suffix in ("-wal", "-shm", "-journal", ""):  # what the failed restore began
+                    Path(f"{paths.database}{suffix}").unlink(missing_ok=True)
+                _move_database(paths, aside / "state", paths.database.parent)
             if not vectors.exists():  # nothing of the user's is only there: the current data was kept in place
                 shutil.rmtree(aside, ignore_errors=True)
             raise RestoreError("Restore failed; the current data was kept.") from None
     finally:
         lock.close()
+    if newer:
+        return (f"Restored {', '.join(_counts(sources, sources))} into a new database. The one here was made by a newer Superme and is kept in "
+                f"{aside}; everything else in it (MCP, API, Skills, Tools, clients) starts empty (restore those from Settings).")
     kept = f" The data it replaced is kept in {aside}." if aside.exists() else ""
     others = [module.capitalize() for module in DATA if module not in sources]
     unchanged = f" {', '.join(others)} were not changed." if others else ""

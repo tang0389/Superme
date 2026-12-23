@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import suppress
+from contextvars import ContextVar
 import json
 import time
 from typing import Any
 
 from fastmcp.exceptions import ToolError
-from fastmcp.server.dependencies import get_context, get_http_headers
+from fastmcp.server.dependencies import get_context, get_http_headers, get_http_request
 from fastmcp.server.middleware import Middleware
 from fastmcp.server.providers import Provider
 from fastmcp.tools import Tool, ToolResult
@@ -17,10 +18,11 @@ import base64
 
 from mcp.types import ImageContent, TextContent
 from pydantic import PrivateAttr
+from starlette.responses import JSONResponse
 
 from superme.core.api_config import schema_from_sample
 from superme.core.api_gateway import APIGateway
-from superme.core.clients import ENABLED, PENDING, ClientRegistry, client_name, client_version
+from superme.core.clients import ENABLED, IDLE_SECONDS, PENDING, ClientRegistry, Identity, client_name, client_version
 from superme.core.errors import HubError
 from superme.core.mcp_manager import MCPManager, tool_identity
 from superme.core.library import Library
@@ -51,7 +53,7 @@ UPDATE_SCHEMA = {"type": "object", "required": ["id"], "properties": {
 RECALL_SCHEMA = {"type": "object", "properties": {
     "id": {"type": "string", "description": "Return one full entry by id."},
     "topic": {"type": "string", "description": "Return one topic page by id."},
-    "query": {"type": "string", "description": "What you are looking for (Chinese or English)."},
+    "query": {"type": "string", "maxLength": 200, "description": "Words to look for, in any language."},
     "scope": _STRING, "tags": _TAGS,
     "detail": {"type": "object", "description": (
         "Filter by a detail: {kind:'version', subject, op, version}, {kind:'number', name, op, value} or {kind:'identifier', "
@@ -122,6 +124,11 @@ INSTRUCTIONS = (
     "Skill tools (skill_list, skill_read) return reusable instructions for kinds of tasks.")
 MEMORY_FIELDS_ERROR = ("Invalid memory fields: title 1-120, approach 1-4000, outcome up to 4000, scope 1-200 characters, "
                        "tags up to 10 of 32 characters; no raw conversations.")
+RECALL_ERROR = ("Invalid recall: id or topic is one id; query and scope up to 200 characters, tags up to 10 of 32 characters, "
+                "limit 1-20, unfiled true or false.")
+
+
+_calling: ContextVar[Identity | None] = ContextVar("calling", default=None)
 
 
 class GatewayTool(Tool):
@@ -140,7 +147,10 @@ class GatewayTool(Tool):
 
     async def run(self, arguments: dict[str, Any]) -> ToolResult:
         try:
-            result = await self._manager.call(self._resource_id, self._raw_name, self._identity, arguments)
+            headers = get_http_headers(include_all=True)
+            who = _calling.get()  # without a session id, each installed client counts as one agent
+            agent = headers.get("mcp-session-id") or (who.agent if headers and who else None)
+            result = await self._manager.call(self._resource_id, self._raw_name, self._identity, arguments, agent)
         except HubError as exc:
             raise ToolError(exc.message) from None
         return ToolResult.from_mcp_result(result)
@@ -226,7 +236,8 @@ class MemoryTool(Tool):
         except HubError as exc:
             fields["error_type"] = exc.code
             detail_text = exc.message in (DETAILS_ERROR, FILTER_ERROR)  # the details' own fixed text
-            raise ToolError(MEMORY_FIELDS_ERROR if exc.code == "validation_error" and not detail_text else exc.message) from None
+            invalid = RECALL_ERROR if self.name == "memory_recall" else MEMORY_FIELDS_ERROR
+            raise ToolError(invalid if exc.code == "validation_error" and not detail_text else exc.message) from None
         finally:
             fields["duration_ms"] = round((time.perf_counter() - started) * 1000, 3)
             try:
@@ -482,7 +493,8 @@ class GatewayProvider(Provider):
 
 
 class ClientMiddleware(Middleware):
-    """Registers self-reported clients when they list or call tools and enforces the per-client enable switch."""
+    """Registers clients when they list or call tools and enforces the per-client enable switch. A client is the token of
+    this very request (http/boundary.py) plus the name it reported at the handshake."""
 
     DISABLED = "Client is not enabled in Superme; turn it on under Clients."
     PENDING = "This client is waiting for approval. Ask the user to allow it in the Superme window, then try again."
@@ -493,7 +505,7 @@ class ClientMiddleware(Middleware):
         self.tool_map = tool_map
 
     @staticmethod
-    def _identity(context) -> tuple[str, str | None]:
+    def _identity(context) -> tuple[Identity, str | None]:
         info = None
         try:
             info = context.fastmcp_context.session.client_params.client_info
@@ -504,16 +516,20 @@ class ClientMiddleware(Middleware):
                 info = context.message.params.client_info
             except Exception:
                 info = None
-        return client_name(getattr(info, "name", None)), client_version(getattr(info, "version", None))
+        try:
+            token_id = get_http_request().scope["state"].get("token_id")
+        except (RuntimeError, KeyError):  # in process, without HTTP (tests)
+            token_id = None
+        return Identity(token_id, client_name(getattr(info, "name", None))), client_version(getattr(info, "version", None))
 
     async def _touch(self, context, *, call: bool) -> str | None:
         """The client's state. When the registry cannot be read, the one last read or set in this process
         None for a client never seen since start (refused, but not reported as disabled)."""
-        name, version = self._identity(context)
+        who, version = self._identity(context)
         try:
-            return await asyncio.to_thread(self.registry.touch, name, version, call=call)
+            return await asyncio.to_thread(self.registry.touch, who, version, call=call)
         except Exception:
-            return self.registry.known(name)
+            return self.registry.known(who)
 
     # A client is registered when it lists or calls tools, not at the handshake, so probes and
     # health checks that only shake hands (e.g. Claude Desktop's "<name>-era-probe") never appear on the Clients page.
@@ -524,13 +540,13 @@ class ClientMiddleware(Middleware):
             self.registry.presence.touch(self._identity(context)[0], session)
         return await call_next(context)
 
-    def _map_for(self, name: str) -> str:
+    def _map_for(self, who: Identity) -> str:
         """The tool map only for a client that may list tools; read without registering it, and when the registry
         cannot be read, the state last read in this process, so a client never seen gets none."""
         try:
-            state = self.registry.state(name)
+            state = self.registry.state(who)
         except Exception:
-            state = self.registry.known(name)
+            state = self.registry.known(who)
         return self.tool_map() if state in (ENABLED, PENDING) else ""
 
     async def _with_map(self, context, result):
@@ -576,26 +592,52 @@ class ClientMiddleware(Middleware):
             if state != ENABLED:
                 status = "refused"
                 raise ToolError(self.PENDING if state == PENDING else self.DISABLED)
+            _calling.set(self._identity(context)[0])
             result = await call_next(context)
             status = "error" if getattr(result, "is_error", False) or getattr(result, "isError", False) else "ok"
             return result
         finally:
-            name = self._identity(context)[0]
+            who = self._identity(context)[0]
             tool = getattr(getattr(context, "message", None), "name", None)
             with suppress(Exception, asyncio.CancelledError):  # a cancelled call keeps its own exception
-                await asyncio.to_thread(self.registry.runtime.log, "client_call", client=name, tool=tool, status=status,
+                await asyncio.to_thread(self.registry.runtime.log, "client_call", client=who.name,
+                                        client_id=self.registry.known_id(who), tool=tool, status=status,
                                         duration_ms=round((time.perf_counter() - started) * 1000, 3))
 
 
-class EndSessions:
-    """ASGI wrapper for /mcp: a client that ends its session (DELETE) is no longer present in it."""
+class ClientSessions:
+    """ASGI wrapper for /mcp. A session belongs to the token that opened it: another client that learned its id gets the
+    answer for a session that does not exist. A client that ends its session (DELETE) is no longer present in it, and the
+    sessions it kept with MCP servers close."""
 
-    def __init__(self, app, presence):
-        self.app, self.presence = app, presence
+    def __init__(self, app, presence, ended=lambda session: None):
+        self.app, self.presence, self.ended = app, presence, ended
+        self._owners: dict[str, tuple[str | None, float]] = {}  # session id -> (token id, last request); event loop only
 
     async def __call__(self, scope, receive, send):
-        if scope.get("method") == "DELETE":
-            session = dict(scope.get("headers") or []).get(b"mcp-session-id")
-            if session:
-                self.presence.end(session.decode("latin-1"))
-        await self.app(scope, receive, send)
+        token_id = scope.get("state", {}).get("token_id")
+        given = [value for name, value in scope.get("headers") or [] if name == b"mcp-session-id"]
+        session = given[0].decode("latin-1") if given else ""
+        now = time.monotonic()
+        # One id only: with two, the one checked here need not be the one the SDK routes by.
+        if len(given) > 1 or session and (session not in self._owners or self._owners[session][0] != token_id):
+            await JSONResponse({"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Session not found"}},
+                               status_code=404)(scope, receive, send)
+            return
+        if session:
+            self._owners[session] = token_id, now
+
+        async def owned(message):
+            if message["type"] == "http.response.start" and not session:
+                issued = dict(message.get("headers") or []).get(b"mcp-session-id")
+                if issued:
+                    self._owners[issued.decode("latin-1")] = token_id, now
+                    for key in [key for key, (_, seen) in self._owners.items() if now - seen > 2 * IDLE_SECONDS]:
+                        del self._owners[key]  # closed by the SDK after IDLE_SECONDS
+            await send(message)
+
+        if scope.get("method") == "DELETE" and session:
+            self._owners.pop(session, None)
+            self.presence.end(session)
+            self.ended(session)
+        await self.app(scope, receive, owned)

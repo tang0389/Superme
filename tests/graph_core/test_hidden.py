@@ -119,3 +119,28 @@ def test_moved_files_are_followed_by_content_and_unmatched_ones_hidden(client, f
     assert (ui[lost]['evidence']['location'].get('missing'), ui[lost]['hidden']) == (True, True) and 'hidden' not in ui[kept]
     logs = json.dumps([g.everything(), http_log(client)])
     assert not [key for key in ('"sha256"', '"mtime"', '"folder_id"') if key in logs], logs[:300]
+
+def test_an_agent_neither_deletes_nor_replaces_what_it_cannot_see(client, folders):
+    g = Graph(client)
+    shown, private = where('Wiki', 'rl/grpo.md'), where('Wiki', 'private/notes.md')
+    d = g.node('direction', 'Policy optimization', pages=[shown, private])
+    solves, material, free = (g.node('technique', name) for name in ('Clip-Cov', 'DAPO', 'Momentum SGD'))
+    problem = g.node('problem', 'Entropy collapse')
+    g.relate(solves, 'solves', problem, evidence=PRIVATE)
+    secret = g.made('paper', title='A private preprint', locations=[private])
+    g.made('attach', paper=secret, node=material, role='proposes')
+    mixed = g.made('paper', title='A mixed paper', locations=[shown, private])
+    hide(client, folders['Wiki'], 'private')
+    for node in (d, solves, material, problem):
+        assert 'only the user' in g.refused('delete', kind='node', id=node)
+    assert 'only the user' in g.refused('delete', kind='paper', id=mixed)
+    assert g.write('delete', kind='node', id=free)['status'] == 'deleted'
+    g.write('node', id=d, pages=[where('Wiki', 'rl/dapo.md')])
+    g.write('paper', id=mixed, locations=[])
+    page = ok(client.get(f'{GRAPH}/nodes/{d}'))['node']['pages']
+    assert [x['path'] for x in page] == ['rl/dapo.md', 'private/notes.md']
+    assert [x['path'] for x in g.read(node=d)['node']['pages']] == ['rl/dapo.md']
+    hide(client, folders['Wiki'], 'private', hidden=False)
+    assert [x['path'] for x in g.read(paper=mixed)['paper']['locations']] == ['private/notes.md']
+    g.write('node', id=d, pages=[])  # what it can see again, it may drop
+    assert g.read(node=d)['node']['pages'] == []

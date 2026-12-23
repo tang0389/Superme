@@ -21,6 +21,7 @@ from sqlalchemy import delete, select, update
 from .errors import HubError, validation_error
 from .mcp_config import _extras, metadata_fields, stored_names, text
 from .mcp_manager import SecretFields, _slug, check_schema, conflict, denied
+from .paths import search_path
 from .registry import _id, _now, _version
 from .store import gateway_names, resources, tools
 
@@ -29,7 +30,6 @@ CALL_TIMEOUT = 60.0
 MAX_DOC = 2000
 MAX_ERROR = 4096
 BASE_ENV = ("HOME", "LOGNAME", "PATH", "SHELL", "TERM", "USER")  # what the MCP SDK passes to stdio servers
-EXTRA_PATH = ("/opt/homebrew/bin", "/usr/local/bin")  # missing from the PATH of a backend the window starts
 MESSAGES = {
     "tool_file_missing": ("The Python file was not found.", 422),
     "tool_function_missing": ("The file has no function with this name.", 422),
@@ -371,8 +371,7 @@ class ToolManager(SecretFields):
         for path in paths.values():
             path.mkdir(parents=True, exist_ok=True, mode=0o700)
         env = {key: os.environ[key] for key in BASE_ENV if key in os.environ}
-        parts = env.get("PATH", os.defpath).split(os.pathsep)
-        env["PATH"] = os.pathsep.join(parts + [item for item in EXTRA_PATH if item not in parts])
+        env["PATH"] = search_path()
         # No .pyc is written anywhere (none beside the user's file); existing ones, such as a .venv's, are still read.
         env |= {key: str(path) for key, path in paths.items()} | {"PYTHONDONTWRITEBYTECODE": "1"}
         interpreter = config.get("interpreter") or getattr(sys, "_base_executable", None) or sys.executable

@@ -5,7 +5,7 @@ import os
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from .conftest import BODY, OUTSIDE, PNG, ROOT, error
+from .conftest import BODY, OUTSIDE, PNG, ROOT, error, make_pdf
 
 FIELDS = {'id', 'name', 'path', 'description', 'excluded', 'included', 'version', 'created_at', 'updated_at'}  # included
 ECHO = 'NO_ECHO_SENTINEL_P6'
@@ -127,3 +127,37 @@ def test_excluded_subdirectories_are_invisible_to_browse_read_and_search(client,
     assert client.get(f'{url}/read', params={'path': 'notes/alpha.md'}).json()['hidden'] is False
     restored = folder_dto(client.patch(url, json={'expected_version': 2, 'excluded': []}).json(), 3)
     assert restored['excluded'] == [] and client.get(f'{url}/read', params={'path': 'notes/deep/inner.txt'}).status_code == 200
+
+def test_a_line_or_page_longer_than_one_read_says_it_was_cut(client, folder, lib):
+    (lib / 'long.txt').write_text('first\n' + 'x' * 40000 + 'TAIL\nlast\n')
+    make_pdf(lib / 'long.pdf', ['y' * 40000, 'short'])
+    url = f"{ROOT}/folders/{folder['id']}/read"
+    first, second, third = (client.get(url, params={'path': 'long.txt', 'start_line': n}).json() for n in (1, 2, 3))
+    assert 'truncated' not in first and first['next_start_line'] == 2
+    assert second['truncated'] is True and 'cut here: this line is longer than 32 KiB' in second['text'] and 'TAIL' not in second['text']
+    assert len(second['text'].encode()) <= 32768 and second['next_start_line'] == 3 and (third['text'], 'truncated' in third) == ('last', False)
+    page = client.get(url, params={'path': 'long.pdf'}).json()
+    assert page['truncated'] is True and 'this page is longer' in page['text'] and page['next_page'] == 2
+    assert 'truncated' not in client.get(url, params={'path': 'long.pdf', 'pages': '2'}).json()
+
+def test_a_named_pipe_and_a_huge_pdf_are_refused_without_waiting(client, folder, lib):
+    for name in ('pipe', 'pipe.pdf', 'pipe.png', 'pipe.md'):
+        os.mkfifo(lib / 'zeta' / name)
+    os.mkfifo(lib / 'zeta/AGENTS.md')
+    with open(lib / 'zeta/huge.pdf', 'wb') as handle:
+        handle.truncate(65 << 20)
+    url = f"{ROOT}/folders/{folder['id']}"
+    entries = client.get(f'{url}/entries', params={'path': 'zeta'}).json()['entries']
+    assert {entry['kind'] for entry in entries if 'pipe' in entry['name']} == {'binary'}
+    assert client.get(f'{url}/read', params={'path': 'zeta/pipe'}).status_code == 404
+    assert client.get(f'{ROOT}/search', params={'q': 'nothing like this', 'path': 'zeta', 'folder': folder['name']}).status_code == 200
+    error(client.get(f'{url}/read', params={'path': 'zeta/huge.pdf'}), 422, 'pdf_too_large')
+
+
+def test_the_search_for_moved_files_ends_on_time(lib, monkeypatch):
+    from superme.core import library
+    finder = library.Finder([{'path': str(lib)}])
+    stat, sha = (lib / 'index.md').stat().st_size, library.fingerprint(str(lib / 'index.md'))['sha256']
+    assert [path for _, path, _ in finder.copies(stat, sha)] == ['index.md']
+    monkeypatch.setattr(library, 'FIND_SECONDS', -1)
+    assert library.Finder([{'path': str(lib)}]).copies(stat, sha) == []

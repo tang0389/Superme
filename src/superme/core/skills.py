@@ -17,7 +17,7 @@ import httpx2
 import yaml
 from sqlalchemy import delete, select, update
 
-from . import icons, onboarding
+from . import icons, onboarding, safe_yaml
 from .errors import HubError, validation_error
 from .library import _lines
 from .mcp_manager import conflict
@@ -28,6 +28,7 @@ MAX_SKILL_MD = 262144
 MAX_FILES = 2000
 MAX_BYTES = 64 * 1024 * 1024
 MAX_FRONTMATTER = 16384
+MAX_HEADER = 65536  # characters of the header as written
 READ_MAX = 2 * 1024 * 1024  # skill_read: one file
 MAX_BATCH = 200  # folder import
 _NOT_SKILLS = {"node_modules", "__pycache__"}
@@ -68,7 +69,7 @@ def parse_header(text: str) -> dict:
     if match is None:
         raise invalid()
     try:
-        header = yaml.safe_load(match.group(1))
+        header = safe_yaml.load(match.group(1), MAX_HEADER)
     except yaml.YAMLError:
         raise invalid() from None
     if not isinstance(header, dict):
@@ -80,7 +81,7 @@ def parse_header(text: str) -> dict:
         raise invalid()
     try:
         header = json.loads(json.dumps(header, default=str, ensure_ascii=False))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):
         raise invalid() from None
     if len(json.dumps(header, ensure_ascii=False).encode("utf-8")) > MAX_FRONTMATTER:
         header = {"name": name, "description": description}
@@ -239,11 +240,14 @@ class SkillManager:
             raise HubError("skill_copy_failed", "Skill files could not be copied.", 500) from None
         return name, header, len(files), total
 
+    def _repository(self, owner: str, repo: str) -> Path:
+        return self.runtime.paths.data / "skill-sources" / f"{owner}_{repo}".lower()  # an owner has no "_"
+
     def _download(self, owner: str, repo: str, ref: str | None, folder: str | None) -> tuple[Path, str | None]:
-        """Fetch a GitHub repository archive into <data>/skill-sources/<owner>-<repo>, replacing an earlier download."""
+        """Fetch a GitHub repository archive into <data>/skill-sources/<owner>_<repo>, replacing an earlier download."""
         if folder and any(part in {"", ".", ".."} for part in folder.split("/")):
             raise validation_error()
-        target = self.runtime.paths.data / "skill-sources" / f"{owner}-{repo}".lower()
+        target = self._repository(owner, repo)
         staging = target.with_name(f"{target.name}.new-{uuid4().hex}")
         staging.mkdir(parents=True)
         try:
@@ -284,11 +288,19 @@ class SkillManager:
         shutil.rmtree(previous, ignore_errors=True)
         return (target.joinpath(*folder.split("/")) if folder else target), commit
 
+    def _place(self, skill) -> Path:
+        """The folder a skill is read from. One from GitHub is in its repository's download; up to 0.34 that was
+        <owner>-<repo>, which two repositories could share."""
+        place, downloads = Path(skill["source_path"]), self.runtime.paths.data / "skill-sources"
+        match = _GITHUB_SOURCE.fullmatch(skill["origin"] or "")
+        if match is None or downloads not in place.parents:
+            return place
+        return self._repository(*match.group(1, 2)).joinpath(*place.relative_to(downloads).parts[1:])
+
     def _same_source(self, folder: Path) -> dict | None:
         with self.store.transaction() as connection:
-            row = connection.execute(select(resources.c.id, resources.c.version).join(skills)
-                                     .where(skills.c.source_path == str(folder))).mappings().first()
-        return dict(row) if row else None
+            rows = connection.execute(select(resources.c.id, resources.c.version, skills.c.source_path, skills.c.origin).join(skills)).mappings()
+            return next(({"id": row["id"], "version": row["version"]} for row in rows if self._place(row) == folder), None)
 
     @_refreshes
     def create(self, path) -> dict:
@@ -394,7 +406,7 @@ class SkillManager:
             resource, skill = self._current(connection, resource_id)
         if resource["version"] != expected_version:
             raise conflict()
-        source = source_directory(skill["source_path"])
+        source = source_directory(str(self._place(skill)))
         name, header, _ = read_header(source)
         if name != skill["skill_name"]:
             raise invalid()
@@ -402,7 +414,7 @@ class SkillManager:
         attempt = uuid4().hex
         staging, previous = self._directory(resource_id, ".new-" + attempt), self._directory(resource_id, ".old-" + attempt)
         name, header, count, total = self._stage(source, staging)
-        changes = {"frontmatter": header, "file_count": count, "byte_count": total, "imported_at": _now(), "icon": icons.skill_icon(source, name),
+        changes = {"source_path": str(source), "frontmatter": header, "file_count": count, "byte_count": total, "imported_at": _now(), "icon": icons.skill_icon(source, name),
                    **({"collection": collection} if collection else {}), **({"origin": origin} if origin else {}), **({"commit": commit} if commit else {})}
         try:
             with self._swap:
@@ -487,10 +499,10 @@ class SkillManager:
         if start_line is not None and (type(start_line) is not int or not 1 <= start_line <= len(lines)):
             raise validation_error()
         start = (start_line or 1) - 1
-        body, end = _lines(lines, start, len(lines))
+        body, end, cut = _lines(lines, start, len(lines))
         relative = target.relative_to(root).as_posix()
         result = {"name": name, "path": relative, "total_lines": len(lines), "start_line": start + 1, "end_line": end,
-                  "text": body, "next_start_line": end + 1 if end < len(lines) else None}
+                  "text": body, "next_start_line": end + 1 if end < len(lines) else None, **({"truncated": True} if cut else {})}
         if relative == "SKILL.md":
             # Where the skill's copy is on this computer, so an agent that can run
             # commands runs the skill's scripts from there; the path stays the same across re-imports.
