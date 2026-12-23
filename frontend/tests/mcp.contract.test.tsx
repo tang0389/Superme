@@ -197,11 +197,12 @@ describe('real MCP user flow with strict HTTP/DTO fixtures', () => {
     expect(api.state.items).toHaveLength(0)
     await user.clear(field)
     await user.click(field)
-    await user.paste(JSON.stringify({ mcpServers: { first: { command: 'python', args: ['fixture.py'] }, second: { type: 'http', url: 'http://127.0.0.1:9876/mcp' } } }))
+    await user.paste(JSON.stringify({ mcpServers: { first: { command: 'python', args: ['fixture.py'] }, second: { type: 'http', url: 'http://127.0.0.1:9876/mcp' }, downloads: { command: 'npx', args: ['some-server'] } } }))
     await user.click(screen.getByRole('button', { name: 'Import servers' }))
     await waitFor(() => expect(api.state.items).toHaveLength(2))
     expect(api.state.items.every((item) => !item.enabled && !item.tested)).toBe(true)
     expect(api.mutations().every((call) => call.path === '/backend/api/v1/mcp/import')).toBe(true)
+    expect(await screen.findByText(/Not imported: downloads\. Superme does not download MCP servers/)).toBeInTheDocument()
   })
 
   it('edits config to require retest and deletes only on confirmation', async () => {
@@ -226,6 +227,29 @@ describe('real MCP user flow with strict HTTP/DTO fixtures', () => {
     await user.click(formScope().getByRole('button', { name: 'Confirm delete' }))
     await waitFor(() => expect(mcp().queryByRole('switch', { name: 'Enable Standalone HTTP server' })).not.toBeInTheDocument())
     expect(api.mutations().map((call) => call.method)).toEqual(['PATCH', 'DELETE'])
+  })
+
+  it('asks before saved secrets go to another host, and not when they are entered again', async () => {
+    const server = dto({ config: { transport: 'streamable-http', url: 'https://mcp.example.test/mcp', headers: { Authorization: { stored: true } } } })
+    const api = mockMcp([server])
+    const user = userEvent.setup()
+    render(<App />)
+    await mcp().findByRole('switch', { name: 'Enable Standalone HTTP server' })
+    await openServer(user, 'Standalone HTTP server')
+    await user.click(screen.getByRole('button', { name: 'Edit configuration' }))
+    const address = screen.getByRole('textbox', { name: 'Server address' })
+    await user.clear(address)
+    await user.type(address, 'https://other.example.test/mcp')
+    await user.click(screen.getByRole('button', { name: 'Save server' }))
+    expect(screen.getByRole('alert')).toHaveTextContent(/saved secrets may be sent to the new address/)
+    expect(api.mutations()).toHaveLength(0)
+    const box = screen.getByRole('checkbox', { name: 'Send the saved secrets to https://other.example.test' })
+    await user.type(screen.getByLabelText('Header 1 value'), 'fresh')
+    expect(box).not.toBeInTheDocument()
+    await user.clear(screen.getByLabelText('Header 1 value'))
+    await user.click(screen.getByRole('checkbox', { name: 'Send the saved secrets to https://other.example.test' }))
+    await user.click(screen.getByRole('button', { name: 'Save server' }))
+    await waitFor(() => expect(api.mutations()[0]?.body).toMatchObject({ keep_secrets: true }))
   })
 
   it('returns focus to the add control when Escape closes the scrollable dialog', async () => {

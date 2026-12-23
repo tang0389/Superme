@@ -23,7 +23,7 @@ from sqlalchemy.dialects.sqlite import insert as upsert
 
 from .errors import HubError, validation_error
 from .mcp_manager import conflict
-from .memory import RECALL_KEYS, SIMILAR, MemoryStore, capped, header, recall_arguments, same_scope, typed
+from .memory import RECALL_KEYS, SIMILAR, MemoryStore, capped, header, recall_arguments, typed
 from .memory_topics import TopicStore
 from .registry import _version
 from .store import memory_entries, memory_index_state, memory_retrieval
@@ -40,6 +40,9 @@ RANGES = {"keyword_weight": (0, 1), "semantic_weight": (0, 1), "min_similarity":
 INTEGERS = {"half_life_days", "top_k"}
 BATCH, CANDIDATES, RERANK, RRF_K = 32, 50, 20, 60
 TEST_TIMEOUT, QUERY_TIMEOUT, INDEX_TIMEOUT, PAUSE, ATTEMPTS = 30.0, 10.0, 60.0, 60.0, 3
+RETRY_SECONDS = 3600.0  # entries that failed get another try this often, and at every start
+
+
 def no_endpoint() -> HubError:
     return HubError("memory_no_endpoint", "Choose an enabled, tested API endpoint.", 422)
 
@@ -57,6 +60,7 @@ class Upstream(HubError):
         message = "The API did not answer in time." if status is None else f"The API returned HTTP {status}."
         super().__init__("memory_endpoint_failed", message, 502)
         self.pause = status is None or status == 429 or status >= 500
+        self.content = status in (400, 413, 422)  # the endpoint works but refused these texts
 
 
 def _pauses(exc: BaseException) -> bool:
@@ -96,7 +100,7 @@ def read_vectors(body, count: int) -> list[list[float]]:
     data = _vectors(body)
     if (not isinstance(data, list) or len(data) != count
             or not all(isinstance(vector, list) and vector and all(isinstance(x, (int, float)) and not isinstance(x, bool)
-                                                                for x in vector) for vector in data)
+                                                                and math.isfinite(x) for x in vector) for vector in data)
             or len({len(vector) for vector in data}) != 1):
         raise bad_format()
     return [[float(x) for x in vector] for vector in data]
@@ -234,6 +238,7 @@ class MemoryRetrieval:
         with self.store.transaction(write=True) as connection:
             if connection.execute(select(memory_retrieval.c.id)).first() is None:
                 connection.execute(insert(memory_retrieval).values(id=1, config=_default(), version=1))
+            self._retry_failed(connection)
             if not (self.runtime.paths.data / "memory" / "qdrant").exists():
                 # A restore or a deleted folder: every vector has to be made again.
                 connection.execute(delete(memory_index_state).where(memory_index_state.c.layer == "semantic"))
@@ -249,6 +254,15 @@ class MemoryRetrieval:
                         client.delete_collection(collection.name)
             except Exception:
                 LOG.warning("old memory entity vectors were not removed")
+
+    @staticmethod
+    def _retry_failed(connection) -> None:
+        connection.execute(update(memory_index_state).where(memory_index_state.c.status == "failed")
+                           .values(status="retry", attempts=ATTEMPTS - 1))
+
+    def _retry(self) -> None:
+        with self.store.transaction(write=True) as connection:
+            self._retry_failed(connection)
 
     # ----- configuration -----
 
@@ -315,7 +329,8 @@ class MemoryRetrieval:
         indexed, failed, total = connection.exec_driver_sql(
             "SELECT COALESCE(SUM(s.status = 'indexed' AND s.content_hash = e.content_hash), 0), "
             "COALESCE(SUM(s.status = 'failed' AND s.content_hash = e.content_hash), 0), COUNT(*) "
-            "FROM memory_entries e LEFT JOIN memory_index_state s ON s.entry_id = e.id AND s.layer = ?", (layer,)).one()
+            "FROM memory_entries e LEFT JOIN memory_index_state s ON s.entry_id = e.id AND s.layer = ? "
+            "WHERE e.suppressed = 0", (layer,)).one()
         return {"indexed": indexed, "pending": total - indexed - failed, "failed": failed}
 
     def _save(self, expected: int, change, clear: str | None = None) -> None:
@@ -438,12 +453,18 @@ class MemoryRetrieval:
         name = self._collection(kind, key, len(vectors[0]))
         self._client().upsert(name, points=[models.PointStruct(id=item, vector=vector) for item, vector in zip(ids, vectors)])
 
-    def _search(self, kind: str, key: str, vector: list[float], limit: int, threshold: float | None = None) -> list[tuple[str, float]]:
-        name = self._collection(kind, key)
-        if name is None:
+    def _search(self, key: str, vector: list[float], limit: int, threshold: float, wanted: set[str]) -> list[tuple[str, float]]:
+        """The closest entries among `wanted`; entries outside it never use up the limit."""
+        name = self._collection("entries", key)
+        if name is None or not wanted:
             return []
-        points = self._client().query_points(name, query=vector, limit=limit, score_threshold=threshold).points
-        return [(str(point.id), point.score) for point in points]
+        count = limit
+        while True:
+            points = self._client().query_points(name, query=vector, limit=count, score_threshold=threshold).points
+            found = [(str(point.id), point.score) for point in points if str(point.id) in wanted]
+            if len(found) >= limit or len(points) < count:
+                return found[:limit]
+            count *= 4
 
     def forget(self, entry_id: str) -> None:
         """After the user deleted an entry: drop its vector."""
@@ -459,8 +480,16 @@ class MemoryRetrieval:
     # ----- the indexing task -----
 
     async def _run(self) -> None:
+        retry = time.monotonic() + RETRY_SECONDS
         while not self._stop.is_set():
-            await self._wake.wait()
+            try:
+                await asyncio.wait_for(self._wake.wait(), max(0.0, retry - time.monotonic()))
+            except TimeoutError:
+                retry = time.monotonic() + RETRY_SECONDS
+                try:
+                    await asyncio.to_thread(self._retry)
+                except Exception:
+                    LOG.exception("memory indexing retry failed")
             self._wake.clear()
             while not self._stop.is_set():
                 try:
@@ -477,7 +506,7 @@ class MemoryRetrieval:
         with self.store.transaction() as connection:
             rows = connection.exec_driver_sql(
                 "SELECT e.* FROM memory_entries e LEFT JOIN memory_index_state s ON s.entry_id = e.id AND s.layer = ? "
-                "WHERE s.entry_id IS NULL OR s.content_hash != e.content_hash OR s.status = 'retry' "
+                "WHERE e.suppressed = 0 AND (s.entry_id IS NULL OR s.content_hash != e.content_hash OR s.status = 'retry') "
                 "ORDER BY e.updated_at DESC LIMIT ?", (layer, limit)).mappings().all()
         return [typed(row) for row in rows]
 
@@ -544,6 +573,11 @@ class MemoryRetrieval:
         try:
             vectors = await self._embed(semantic, [entry_text(row) for row in rows], INDEX_TIMEOUT)
         except Exception as exc:
+            if len(rows) > 1 and (getattr(exc, "content", False) or getattr(exc, "code", None) == "memory_endpoint_format"):
+                half = len(rows) // 2  # one text it does not take must not keep the others out of the index
+                await self._embed_entries(semantic, rows[:half])
+                await self._embed_entries(semantic, rows[half:])
+                return
             await self._failed("semantic", rows, exc, started)
             return
         try:
@@ -569,9 +603,17 @@ class MemoryRetrieval:
         except Exception:
             return None
 
+    def _closest(self, key: str, vector: list[float], limit: int, threshold: float, wanted: set[str]) -> list[tuple[str, float]] | None:
+        """None when the index cannot be read: recall goes on with keywords."""
+        try:
+            with self._lock:
+                return self._search(key, vector, limit, threshold, wanted)
+        except Exception as exc:
+            LOG.warning("memory semantic search failed: %s", type(exc).__name__)
+            return None
+
     def _near(self, key: str, vector: list[float], threshold: float) -> list[tuple[str, float]]:
-        with self._lock:
-            return self._search("entries", key, vector, SIMILAR, threshold)
+        return self._closest(key, vector, SIMILAR, threshold, self.memory.matching_ids()) or []
 
     async def remember(self, arguments, client: str | None) -> dict:
         fields, allow_similar, early = await asyncio.to_thread(self.memory.remember_check, arguments)
@@ -588,7 +630,10 @@ class MemoryRetrieval:
         if result["status"] == "created":
             if vector is not None:
                 row = await asyncio.to_thread(self.memory.get, result["entry"]["id"])
-                await asyncio.to_thread(self._store_vectors, semantic["key"], [row], [vector])
+                try:
+                    await asyncio.to_thread(self._store_vectors, semantic["key"], [row], [vector])
+                except Exception as exc:  # the entry is saved; the indexing task makes its vector
+                    LOG.warning("memory vector was not stored: %s", type(exc).__name__)
             self.changed()
         return result
 
@@ -618,7 +663,8 @@ class MemoryRetrieval:
             if args["detail"] is not None:  # the evidence of the match: only the details that satisfy the filter
                 head["details"] = found["details"].get(item, [])
             headers.append(head)
-        return {"entries": capped(headers), "semantic": found["semantic"]}
+        entries, more = capped(headers)
+        return {"entries": entries, "semantic": found["semantic"], **({"more": more} if more else {})}
 
     async def explain(self, payload) -> dict:
         """Debugging only (scripts/memory-explain.sh): how recall ranks entries for a question."""
@@ -652,7 +698,7 @@ class MemoryRetrieval:
         vector = await self._query_vector(semantic, query) if query and semantic["enabled"] else None
         allowed, details = await asyncio.to_thread(self._allowed, args)
         found = await asyncio.to_thread(self._candidates, args, config, vector, args["limit"] or ranking["top_k"], allowed)
-        found.update(limit=args["limit"] or ranking["top_k"], semantic=vector is not None, rerank={}, details=details)
+        found.update(limit=args["limit"] or ranking["top_k"], rerank={}, details=details)
         if query and semantic["enabled"] and semantic["rerank"] and len(found["ordered"]) > 1:
             head, scores = await self._rerank(semantic["rerank"], query, found["ordered"][:RERANK], found["rows"])
             found["ordered"] = head + found["ordered"][RERANK:]
@@ -676,19 +722,17 @@ class MemoryRetrieval:
         keyword = self.memory.recall(query=query, scope=args["scope"], tags=args["tags"],
                                      limit=CANDIDATES if query else limit, allowed=allowed)
         rows = {row["id"]: row for row in keyword}
-        found = {"rows": rows, "lanes": {}, "fused": {}, "recency": {}, "final": {}}
+        found = {"rows": rows, "lanes": {}, "fused": {}, "recency": {}, "final": {}, "semantic": False}
         if not query:  # filters only: newest first
             found["ordered"] = [row["id"] for row in keyword]
             return found
         lanes: dict[str, list[tuple[str, float | None]]] = {"keyword": [(row["id"], None) for row in keyword]}
         if vector is not None:
-            with self._lock:
-                lanes["semantic"] = self._search("entries", config["semantic"]["key"], vector, CANDIDATES, ranking["min_similarity"])
-        missing = [item for item, _ in lanes.get("semantic", []) if item not in rows]
-        for item, row in self.memory.rows(list(dict.fromkeys(missing))).items():
-            if (not row["suppressed"] and (args["scope"] is None or same_scope(row["scope"], args["scope"]))
-                    and set(args["tags"]) <= set(row["tags"]) and (allowed is None or item in allowed)):
-                rows[item] = row
+            wanted = self.memory.matching_ids(args["scope"], args["tags"], allowed)
+            close = self._closest(config["semantic"]["key"], vector, CANDIDATES, ranking["min_similarity"], wanted)
+            if close is not None:
+                found["semantic"], lanes["semantic"] = True, close
+        rows.update(self.memory.rows([item for item, _ in lanes.get("semantic", []) if item not in rows]))
         if not rows:  # no entry has every word and none is close in meaning: entries with some of the words
             partial = self.memory.recall(query=query, scope=args["scope"], tags=args["tags"], limit=CANDIDATES, allowed=allowed,
                                          operator="OR")

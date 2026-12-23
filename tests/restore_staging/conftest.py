@@ -11,7 +11,7 @@ from backup_restore.conftest import FOLDERS, MEMORY, data_dir, inside, listings,
 from daily_backup.conftest import NAME, copies, today, todays  # noqa: F401
 
 RESTORE, STORAGE = '/api/v1/backup/restore', '/api/v1/storage'
-SKIP = ('logs/', 'clients/', 'restore-pending')  # the log records requests; clients/ is rebuilt off the loop after a skill import
+SKIP = ('logs/', 'clients/', 'restore-pending', 'restore-result.json')  # the log records requests; clients/ is rebuilt off the loop after a skill import
 STAGED = {'restarting': False}  # embedded, so it only stages
 
 def pending(data_dir):

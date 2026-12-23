@@ -38,17 +38,15 @@ _ROUTES = {
     "/api/v1/memory/retrieval", "/api/v1/memory/retrieval/semantic",
     "/api/v1/memory/retrieval/ranking", "/api/v1/memory/retrieval/explain", "/api/v1/memory/retrieval/{layer}",
     "/api/v1/memory/retrieval/{layer}/reindex",
-    "/api/v1/clients", "/api/v1/clients/{name:path}", "/api/v1/clients/{name:path}/enabled",
-    "/api/v1/clients/{name:path}/activity",
-    "/api/v1/onboarding", "/api/v1/onboarding/claude-desktop.mcpb",
-    "/api/v1/onboarding/chatgpt-plugin.zip", "/api/v1/onboarding/skills.zip",
+    "/api/v1/clients", "/api/v1/clients/{id}", "/api/v1/clients/{id}/enabled", "/api/v1/clients/{id}/activity",
+    "/api/v1/onboarding", "/api/v1/onboarding/exports/{kind}", "/api/v1/onboarding/skills.zip",
     "/api/v1/library/folders", "/api/v1/library/folders/{id}", "/api/v1/library/folders/{id}/entries",
     "/api/v1/library/folders/{id}/read", "/api/v1/library/folders/{id}/file", "/api/v1/library/search",
     "/api/v1/tools", "/api/v1/tools/functions", "/api/v1/tools/{id}", "/api/v1/tools/{id}/test", "/api/v1/tools/{id}/enabled",
     "/api/v1/library/graph", "/api/v1/library/graph/map", "/api/v1/library/graph/nodes", "/api/v1/library/graph/search", "/api/v1/library/graph/nodes/{id}", "/api/v1/library/graph/papers",
     "/api/v1/library/graph/attachments/{id}", "/api/v1/library/graph/records/{id}", "/api/v1/library/graph/results/{id}",
     "/api/v1/library/graph/log", "/api/v1/library/graph/relations/{id}",
-    "/api/v1/backup", "/api/v1/backup/restore", "/api/v1/storage", "/api/v1/storage/clear", "/api/v1/icons", "/api/v1/shutdown", "/{path:path}",
+    "/api/v1/backup", "/api/v1/backup/restore", "/api/v1/backup/restore/result", "/api/v1/storage", "/api/v1/storage/clear", "/api/v1/icons", "/api/v1/shutdown", "/{path:path}",
 }
 _LEVELS = {"DEBUG": 10, "INFO": 20, "WARNING": 30, "ERROR": 40, "CRITICAL": 50}
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,79}\Z")
@@ -85,6 +83,12 @@ def _safe_fields(fields: dict) -> dict:
     if isinstance(resource_id, str):
         try:
             result["resource_id"] = str(UUID(resource_id))
+        except ValueError:
+            pass
+    client_id = fields.get("client_id")  # client_call: Activity reads one client's calls by it
+    if isinstance(client_id, str):
+        try:
+            result["client_id"] = str(UUID(client_id))
         except ValueError:
             pass
     endpoint = fields.get("endpoint")
@@ -159,7 +163,12 @@ class StructuredLogger:
                 return
             self.paths.validate()
             try:
-                if self.paths.log.stat().st_size + len(content) > MAX_BYTES:
+                try:
+                    size = self.paths.log.stat().st_size
+                except FileNotFoundError:  # deleted while running: start a new file
+                    self.paths.log.parent.mkdir(mode=0o700, exist_ok=True)
+                    size = 0
+                if size + len(content) > MAX_BYTES:
                     self._rotate()
                 fd = self.paths.open_file(self.paths.log, os.O_WRONLY | os.O_CREAT | os.O_APPEND)
                 try:

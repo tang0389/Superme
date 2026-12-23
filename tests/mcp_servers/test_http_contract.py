@@ -210,9 +210,9 @@ def test_restart_preserves_config_selection_switch_without_any_execution(app_fac
         assert get(active,item)==item
         assert len(upstream.read('start'))==starts
         assert active.get('/api/v1/settings').json()['schema_version']==1
-        assert active.get('/ready').json()['schema_version'] == 22
+        assert active.get('/ready').json()['schema_version'] == 24
     with sqlite3.connect(data_dir/'state/superme.sqlite') as db:
-        assert db.execute('PRAGMA user_version').fetchone() == (22,)
+        assert db.execute('PRAGMA user_version').fetchone() == (24,)
         assert db.execute('PRAGMA foreign_key_check').fetchall()==[]
 
 
@@ -229,7 +229,7 @@ def test_actual_frozen_v1_database_migrates_without_replacing_old_resources(app_
             assert sorted(actual,key=lambda x:x['id'])==sorted(expected,key=lambda x:x['id'])
             assert active.get(BASE).json()=={'items':[]}
         with sqlite3.connect(database) as db:
-            assert db.execute('PRAGMA user_version').fetchone() == (22,)
+            assert db.execute('PRAGMA user_version').fetchone() == (24,)
             assert db.execute('PRAGMA integrity_check').fetchone()==('ok',)
 
 
@@ -243,16 +243,44 @@ def test_nonexistent_server_routes_are_safe_uniform_errors(client):
         error(response,404,'not_found')
 
 
-def test_npx_is_saveable_but_explicit_test_rejects_installer_without_spawning(client,monkeypatch):
+INSTALLED = 'installer_not_supported'
+
+
+@pytest.mark.parametrize('command',['npx','uvx','/opt/homebrew/bin/npx'])
+def test_a_command_that_downloads_the_server_is_refused_when_saved(client,command):
+    config={'transport':'stdio','command':command,'args':['NEVER_INSTALL_SENTINEL']}
+    error(client.post(BASE,json={'name':'x','config':config}),422,INSTALLED,forbidden=('NEVER_INSTALL_SENTINEL',))
+    item=create(client,{'transport':'stdio','command':'python'})
+    error(client.patch(f"{BASE}/{item['id']}",json={'expected_version':1,'config':config}),422,INSTALLED)
+    assert client.get(BASE).json()=={'items':[item]}
+    imported=client.post('/api/v1/mcp/import',json={'document':{'mcpServers':{
+        'downloads':{'command':command,'args':['NEVER_INSTALL_SENTINEL']},'kept':{'command':'python'}}}})
+    assert imported.status_code==201 and [value['name'] for value in imported.json()['items']]==['kept']
+    skipped,=imported.json()['skipped']
+    assert (skipped['name'],skipped['code'])==('downloads',INSTALLED) and 'install' in skipped['message']
+
+
+def test_an_npx_server_saved_by_an_earlier_version_fails_its_test_without_spawning(client,monkeypatch):
     attempts=[]
     def forbidden(*args,**kwargs):
         attempts.append(True)
         raise AssertionError('Unsupported installer was launched')
-    item=create(client,{'transport':'stdio','command':'npx','args':['NEVER_INSTALL_SENTINEL']})
+    item=create(client,{'transport':'stdio','command':'python','args':['NEVER_INSTALL_SENTINEL']})
+    with client.app.state.runtime._store.transaction(write=True) as connection:
+        connection.exec_driver_sql("UPDATE mcp_servers SET config=json_set(config,'$.command','npx')")
+    renamed=client.patch(f"{BASE}/{item['id']}",json={'expected_version':1,'name':'renamed'})  # still editable
+    assert renamed.status_code==200
     monkeypatch.setattr(subprocess,'Popen',forbidden)
-    response=client.post(f"{BASE}/{item['id']}/test",json={'expected_version':1})
+    response=client.post(f"{BASE}/{item['id']}/test",json={'expected_version':2})
     error(response,502,'unsupported_launcher',forbidden=('NEVER_INSTALL_SENTINEL',))
     saved=get(client,item)
-    assert saved['version']==2 and not saved['tested'] and saved['status']=='failed'
-    assert saved['last_error']['code']=='unsupported_launcher'
+    assert not saved['tested'] and saved['last_error']['code']=='unsupported_launcher'
     assert not attempts
+
+
+def test_a_tool_name_made_unique_keeps_to_fifty_characters():
+    from superme.core.mcp_manager import name_tools
+    found = [{'name': 'a_very_long_tool_name_that_goes_on_and_on_' + end} for end in ('one', 'two', 'six')]
+    name_tools({'id': str(uuid4()), 'name': 'A server with a long name', 'tools': []}, found, set())
+    names = [tool['gateway_name'] for tool in found]
+    assert len(set(names)) == 3 and max(map(len, names)) == 50

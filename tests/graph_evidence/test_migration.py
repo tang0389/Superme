@@ -51,7 +51,7 @@ def test_a_schema_17_database_turns_superseded_into_disabled_and_keeps_its_unsou
                 assert agent.do('memory_update', id=A, version=1, outcome='No lock errors after close().')['entry']['version'] == 2
                 assert g.write('delete', kind='paper', id=PAPER)['status'] == 'deleted' and 'not found' in g.missing(node=LENGTH)
     with closing(sqlite3.connect(database)) as db:
-        assert db.execute('PRAGMA user_version').fetchone() == (22,) and db.execute('PRAGMA integrity_check').fetchone() == ('ok',)
+        assert db.execute('PRAGMA user_version').fetchone() == (24,) and db.execute('PRAGMA integrity_check').fetchone() == ('ok',)
         assert not {'superseded', 'superseded_reason', 'superseded_by'} & {row[1] for row in db.execute('PRAGMA table_info(memory_entries)')}
         assert db.execute('SELECT COUNT(*) FROM memory_entries').fetchone() == (4,)
 

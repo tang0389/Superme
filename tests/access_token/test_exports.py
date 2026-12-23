@@ -1,39 +1,32 @@
-"""Both bridge packages carry the token in env.SUPERME_TOKEN (never in args) and the four snippets carry this data_dir's token exactly
-as written; the token appears nowhere else in the exports or the logs, and another data_dir exports its own token."""
+"""Both bridge packages carry a token of their own in env.SUPERME_TOKEN (never in args) and each copied text its own;
+the shown snippets carry none, and no token appears anywhere else in the exports, the database or the logs."""
 from __future__ import annotations
 
 import json
+import re
 
-from .conftest import MCP_URL, ONBOARDING, bearer, download, log_text, token_of
+from .conftest import HEX64, MCP_URL, ONBOARDING, admin_of, bearer, download, issue, log_text
 
 FIELDS = {'mcp_url', 'version', 'node_required', 'skills', 'snippets', 'skills_folder'}  # adds skills_folder
-CARRIERS = {'manifest.json', '.codex/plugins/superme/.mcp.json'}  # Codex plugin format
+CARRIERS = {'claude-desktop.mcpb': 'manifest.json', 'chatgpt-plugin.zip': '.codex/plugins/superme/.mcp.json'}  # Codex plugin format
+CLIENTS = '/api/v1/clients'
 
-def exports(active, data_dir):
-    """GET onboarding and the three downloads with this data_dir's token; returns (token, snippets, {filename: ZipFile})."""
-    token = token_of(data_dir)
-    response = active.get(ONBOARDING, headers=bearer(token))
-    assert response.status_code == 200, response.text
-    body = response.json()
+def test_exports_carry_a_token_each_and_the_page_none(client, data_dir, sandbox, start):
+    admin = bearer(admin_of(data_dir))
+    body = client.get(ONBOARDING, headers=admin).json()
     assert set(body) == FIELDS and body['mcp_url'] == MCP_URL, body  # the onboarding fields are unchanged
-    archives = {name: download(active, name, bearer(token)) for name in ('claude-desktop.mcpb', 'chatgpt-plugin.zip', 'skills.zip')}
-    member = lambda archive, name: json.loads(archives[archive].read(name))
-    manifest, plugin = member('claude-desktop.mcpb', 'manifest.json')['server']['mcp_config'], member('chatgpt-plugin.zip', '.codex/plugins/superme/.mcp.json')['mcpServers']['superme']
-    assert manifest['args'] == ['${__dirname}/server/bridge.mjs', MCP_URL] and manifest['env'] == {'SUPERME_TOKEN': token}
-    assert plugin['args'] == ['server/bridge.mjs', MCP_URL] and plugin['env'] == {'SUPERME_TOKEN': token}
-    return token, body['snippets'], archives
-
-def test_exports_and_snippets_embed_this_data_dir_token(client, data_dir, sandbox, start):
-    token, snippets, archives = exports(client, data_dir)
-    assert snippets['codex_toml'] == f'[mcp_servers.superme]\nurl = "{MCP_URL}"\nhttp_headers = {{ Authorization = "Bearer {token}" }}'
-    assert snippets['codex_command'] == f'codex mcp add superme --url {MCP_URL}  # then add the http_headers line from the snippet to ~/.codex/config.toml'  # English literal
-    assert snippets['claude_code_command'] == f'claude mcp add --transport http --scope user superme {MCP_URL} --header "Authorization: Bearer {token}"'
-    assert json.loads(snippets['claude_code_mcp_json']) == {'mcpServers': {'superme': {'type': 'http', 'url': MCP_URL, 'headers': {'Authorization': f'Bearer {token}'}}}}
-    assert snippets['generic_http'] == f'URL: {MCP_URL}\nTransport: Streamable HTTP\nHeader: Authorization: Bearer {token}'  
-    for archive in archives.values():  # the bridge takes the token from env: no member other than the two configs carries it
-        for name in archive.namelist():
-            assert (token.encode() in archive.read(name)) is (name in CARRIERS), name
-    assert token not in log_text(data_dir)
-    other = sandbox / 'other'  # a second data_dir has its own token and its exports carry that one, never a token from elsewhere
-    with start(other) as alternate:
-        assert exports(alternate, other)[0] != token
+    assert not re.search(r'[0-9a-f]{64}', json.dumps(body)) and body['snippets']['generic_http'].endswith('Bearer <token>')
+    assert client.get(CLIENTS, headers=admin).json() == {'items': []}
+    archives = {name: download(client, name, admin) for name in ('claude-desktop.mcpb', 'chatgpt-plugin.zip', 'skills.zip')}
+    member = lambda archive: json.loads(archives[archive].read(CARRIERS[archive]))
+    manifest, plugin = member('claude-desktop.mcpb')['server']['mcp_config'], member('chatgpt-plugin.zip')['mcpServers']['superme']
+    assert manifest['args'] == ['${__dirname}/server/bridge.mjs', MCP_URL] and plugin['args'] == ['server/bridge.mjs', MCP_URL]
+    tokens = [manifest['env']['SUPERME_TOKEN'], plugin['env']['SUPERME_TOKEN'], issue(client, data_dir, 'codex'), issue(client, data_dir, 'codex')]
+    assert len({*tokens, admin_of(data_dir)}) == 5 and all(HEX64.fullmatch(token) for token in tokens)
+    for name, archive in archives.items():  # the bridge takes the token from env: no other member carries it
+        for path in archive.namelist():
+            assert any(token.encode() in archive.read(path) for token in tokens) is (path == CARRIERS.get(name)), path
+    stored = b''.join(path.read_bytes() for path in (data_dir / 'state').glob('superme.sqlite*'))
+    assert not [token for token in tokens if token in log_text(data_dir) or token.encode() in stored]  # only hashes are kept
+    with start(sandbox / 'other') as alternate:  # a second data_dir accepts none of them
+        assert [token for token in tokens if alternate.app.state.runtime.client_tokens.find(token)] == []

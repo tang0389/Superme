@@ -164,7 +164,7 @@ export function mockApi(initial: { connections?: Connection[]; credentials?: Cre
       return save({ ...item, version: item.version + 1, enabled: body!.enabled as boolean, status: body!.enabled ? 'ready' : 'stopped' })
     }
     if (method === 'PATCH' && !match[2]) {
-      expect(Object.keys(body!).every((key) => ['expected_version', 'name', 'description', 'base_url', 'auth', 'headers', 'endpoints'].includes(key))).toBe(true)
+      expect(Object.keys(body!).every((key) => ['expected_version', 'name', 'description', 'base_url', 'auth', 'headers', 'endpoints', 'keep_secrets'].includes(key))).toBe(true)
       expect(Object.keys(body!).length).toBeGreaterThan(1)
       if ('auth' in body!) validAuth(body!.auth, state.credentials)
       if ('headers' in body!) validHeaders(body!.headers)

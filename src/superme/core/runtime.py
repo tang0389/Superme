@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
 import threading
 from pathlib import Path
 from uuid import uuid4
 
+from .client_tokens import ClientTokens
 from .errors import HubError
 from .locking import InstanceLock
 from .logging import StructuredLogger
@@ -21,7 +23,8 @@ class HubRuntime:
         self.started = False
         self.schema_version: int | None = None
         self.settings = StartupSettings()
-        self.token: str | None = None
+        self.client_tokens: ClientTokens | None = None  # open /mcp; one per client export
+        self.admin_token: str | None = None  # opens /api; only the web UI and the window have it
         self.paths = RuntimePaths.from_data_dir(data_dir)
         self._lock = InstanceLock(self.paths)
         self._store: SQLiteStore | None = None
@@ -43,9 +46,12 @@ class HubRuntime:
                 self.paths.prepare()
                 self._lock.acquire()
                 self.settings = load_settings(self.paths)
-                self.token = load_token(self.paths)
+                self.admin_token = load_token(self.paths)
                 self._store = SQLiteStore(self.paths)
                 self.schema_version = self._store.migrate()
+                self.client_tokens = ClientTokens(self._store)
+                with suppress(OSError):  # no longer accepted anywhere, so a leftover file is harmless
+                    self.paths.shared_token.unlink(missing_ok=True)
                 self._logger = StructuredLogger(self.paths, self.instance_id, self.settings.log_level)
                 self._registry = ResourceRegistry(self._store)
                 self._logger.emit("runtime_started")
@@ -60,14 +66,16 @@ class HubRuntime:
         return logger.records(marker) if logger is not None else []
 
     def log(self, event: str, **safe_fields) -> None:
+        """Diagnostics never decide an operation's outcome: a log that cannot be written loses the record, nothing else."""
         logger = self._logger
         if logger is not None:
-            logger.emit(event, **safe_fields)
+            with suppress(HubError):
+                logger.emit(event, **safe_fields)
 
     def _cleanup(self) -> None:
         self.started = False
         self.schema_version = None
-        self.token = None
+        self.client_tokens = self.admin_token = None
         self._registry = None
         logger, self._logger = self._logger, None
         store, self._store = self._store, None

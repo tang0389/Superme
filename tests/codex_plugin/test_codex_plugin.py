@@ -9,13 +9,13 @@ import superme
 from client_exports.helpers import FILES, MARKETPLACE, MCP_URL, copy_tree, download, skill, skill_source
 
 ROOT = '.codex/plugins/superme/'  # marketplace source.path
-FIXED = ['.agents/plugins/marketplace.json', 'README.txt'] + [ROOT + name for name in
-         ('.codex-plugin/plugin.json', '.mcp.json', 'assets/icon.png', 'plugin.json', 'server/bridge.mjs')]
+FIXED = ['.agents/plugins/marketplace.json'] + [ROOT + name for name in
+         ('README.txt', '.codex-plugin/plugin.json', '.mcp.json', 'assets/icon.png', 'plugin.json', 'server/bridge.mjs')]
 
 def test_layout_and_both_manifests_are_codex_format(client, data_dir, sandbox):
     alpha = skill(client, skill_source(sandbox / 'sources', 'alpha-skill', FILES), True)
     archive = download(client, 'chatgpt-plugin.zip')
-    assert archive.files == sorted(FIXED + ['.agents/skills/superme'])  # no mcp.json; skills through the link, no copies
+    assert archive.files == sorted(FIXED)  # no mcp.json, no copies of skills
     marketplace = archive.json('.agents/plugins/marketplace.json')
     assert marketplace == MARKETPLACE and marketplace['plugins'][0]['source']['path'] == './' + ROOT.rstrip('/')
     manifest = archive.json(ROOT + '.codex-plugin/plugin.json')
@@ -34,8 +34,9 @@ def test_layout_and_both_manifests_are_codex_format(client, data_dir, sandbox):
         assert any(name == target or name.startswith(target.rstrip('/') + '/') for name in archive.files), path
 
 def test_mcp_json_carries_the_token_only_in_env_and_runs_the_mcpb_bridge(client, data_dir):
-    token = (data_dir / 'config/token').read_text(encoding='utf-8').strip()  # where the exports read it
     archive = download(client, 'chatgpt-plugin.zip')
+    token = archive.json(ROOT + '.mcp.json')['mcpServers']['superme']['env']['SUPERME_TOKEN']
+    assert client.app.state.runtime.client_tokens.find(token)  # made for this download
     assert archive.json(ROOT + '.mcp.json') == {'mcpServers': {'superme': {
         'command': 'node', 'args': ['server/bridge.mjs', MCP_URL], 'cwd': '.', 'env': {'SUPERME_TOKEN': token}}}}
     for name in archive.names:  # the bridge reads SUPERME_TOKEN from env, so no other member carries the token
@@ -43,7 +44,7 @@ def test_mcp_json_carries_the_token_only_in_env_and_runs_the_mcpb_bridge(client,
     assert archive.read(ROOT + 'server/bridge.mjs') == download(client, 'claude-desktop.mcpb').read('server/bridge.mjs')
 
 def test_readme_names_dot_mcp_json_and_the_update_steps(client):
-    readme = download(client, 'chatgpt-plugin.zip').text('README.txt')
+    readme = download(client, 'chatgpt-plugin.zip').text(ROOT + 'README.txt')
     low = readme.lower()
     assert '.mcp.json' in readme and not re.search(r'(?<![\w.])mcp\.json', readme), readme  # items 3 and 5
     assert re.search(r'\bupdat', low) and re.search(r'\bre-?install', low) and 'chatgpt' in low, readme

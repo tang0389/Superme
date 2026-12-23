@@ -147,4 +147,15 @@ async def test_a_schema_12_folder_keeps_hiding_its_excluded_paths_after_migratio
             assert {e['name']: e['hidden'] for e in active.get(f'{base}/entries').json()['entries']}['outputs'] is True
             assert active.get(f'{base}/read', params={'path': FILES[0]}).json()['hidden'] is True
     with closing(sqlite3.connect(database)) as db:
-        assert db.execute('PRAGMA user_version').fetchone() == (22,) and db.execute('PRAGMA integrity_check').fetchone() == ('ok',)
+        assert db.execute('PRAGMA user_version').fetchone() == (24,) and db.execute('PRAGMA integrity_check').fetchone() == ('ok',)
+
+async def test_another_spelling_of_a_hidden_name_stays_hidden(client, folder, lib):
+    """The volume takes either case and either normal form; so does the rule."""
+    name = '\u1fb7'  # small alpha with perispomeni and ypogegrammeni
+    (lib / name).mkdir()
+    (lib / name / 'x.txt').write_text('SECRETLINE\n')
+    write(client, folder, 'PUT', '/hidden', path=name, hidden=True)
+    async with agent(client) as gateway:
+        for other in (name, '\u1fbc\u0342', '\u0391\u0342\u0345', '\u03b1\u0342\u0345'):
+            result = await gateway.call_tool('library_read', {'folder': 'Docs', 'path': f'{other}/x.txt'}, raise_on_error=False)
+            assert result.is_error and result.content[0].text == NOT_FOUND, ascii(other)

@@ -24,6 +24,8 @@ const hits = (value: unknown): SearchResult => { if (!isObject(value) || !Array.
 const codeText: Record<string, string> = {
   folder_invalid: 'Enter the absolute path of an existing, readable folder.',
   folder_exists: 'A folder with this name or path is already registered.',
+  pdf_too_large: 'This PDF is over 64 MiB, so its text is not shown.',
+  pdf_unreadable: 'The text of this PDF could not be read.',
   version_conflict: 'This folder was changed elsewhere. Refresh and retry.',
 }
 function errorMessage(status: number, code: string): string {

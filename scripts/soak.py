@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import csv
+import hashlib
 import json
 import re
 import statistics
@@ -58,6 +59,24 @@ def read_server(data_dir: Path, previous: dict | None = None) -> dict:
         if previous is None:
             raise
         return dict(previous, pid=0)
+
+
+def client_token(url: str, data_dir: Path) -> str:
+    """The access token this script connects to /mcp with. It is exported once per data directory and kept, so the client
+    superme-soak is allowed once (under Clients) and not again for every run."""
+    kept = ROOT / ".local/soak" / f"token-{hashlib.sha256(str(data_dir.resolve()).encode()).hexdigest()[:16]}"
+    admin = {"Authorization": f"Bearer {(data_dir / 'config/admin-token').read_text().strip()}"}
+    with httpx.Client(timeout=30, trust_env=False) as http:
+        if kept.is_file():
+            token = kept.read_text().strip()
+            if http.get(f"{url}/mcp", headers={"Authorization": f"Bearer {token}"}).status_code != 401:
+                return token
+        text = http.post(f"{url}/api/v1/onboarding/exports/generic", headers=admin).raise_for_status().json()["text"]
+    token = re.search(r"Bearer ([0-9a-f]{64})", text)[1]
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    kept.touch(mode=0o600)
+    kept.write_text(token + "\n")
+    return token
 
 
 def window_footprint() -> float:
@@ -183,7 +202,7 @@ async def main() -> int:
     parser.add_argument("--upstream-args", default="{}", help="JSON arguments for --upstream-tool")
     args = parser.parse_args()
     server = read_server(args.data_dir)
-    token = (args.data_dir / "config/token").read_text().strip()
+    token = client_token(server["url"], args.data_dir)
     upstream = (args.upstream_tool, json.loads(args.upstream_args)) if args.upstream_tool else None
     out = ROOT / ".local/soak" / datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     out.mkdir(parents=True)

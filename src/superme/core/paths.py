@@ -14,6 +14,15 @@ def _path_error() -> HubError:
     return HubError("unsafe_path", "Managed path is not safe.", 400)
 
 
+EXTRA_PATH = ("/opt/homebrew/bin", "/usr/local/bin", "~/.local/bin")  # missing from the PATH of a backend the window starts
+
+
+def search_path() -> str:
+    """Where commands of MCP servers and Tools are looked up, and the PATH they run with."""
+    parts = os.environ.get("PATH", os.defpath).split(os.pathsep)
+    return os.pathsep.join(dict.fromkeys(parts + [os.path.expanduser(item) for item in EXTRA_PATH]))
+
+
 @dataclass(frozen=True)
 class RuntimePaths:
     root: Path
@@ -62,8 +71,14 @@ class RuntimePaths:
         return self.data / "server.json"
 
     @property
-    def token(self) -> Path:
+    def shared_token(self) -> Path:
+        """The one token earlier versions put into every client's configuration; removed at start, valid nowhere."""
         return self.data / "config" / "token"
+
+    @property
+    def admin_token(self) -> Path:
+        """The token of the web UI and the window; it opens /api only and is never exported."""
+        return self.data / "config" / "admin-token"
 
     def check(self, path: Path, *, directory: bool = False) -> None:
         try:
@@ -98,7 +113,7 @@ class RuntimePaths:
     def validate(self) -> None:
         for path in (self.data, self.data / "config", self.data / "state", self.data / "logs"):
             self.check(path, directory=True)
-        files = [self.config, self.database, self.lock, self.log, self.server, self.token]
+        files = [self.config, self.database, self.lock, self.log, self.server, self.shared_token, self.admin_token]
         files.extend(Path(str(self.database) + suffix) for suffix in ("-wal", "-shm", "-journal"))
         files.extend(Path(str(self.log) + f".{index}") for index in range(1, 4))
         # Include unexpected old rotation names, without following directories.

@@ -43,7 +43,7 @@ python3 scripts/backend.py --scope dev run python -m superme        # http://127
 ```
 
 - **Opening the UI:** a development backend keeps its data in `.local/backend/state/<scope>`. Open
-  `http://127.0.0.1:8766/#token=<token>`, taking the token from that folder's `config/token`.
+  `http://127.0.0.1:8766/#token=<token>`, taking the token from that folder's `config/admin-token`.
 - **Credentials:** the runner uses a keyring that stores nothing, so saving a credential fails. Set
   `SUPERME_KEYRING_BACKEND=superme.core.credentials.MemoryKeyring` for an in-memory store, or
   `keyring.backends.macOS.Keyring` to use the Keychain.

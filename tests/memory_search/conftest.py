@@ -83,7 +83,7 @@ class FakeAI:
     """httpx2 MockTransport handler. `fail` maps a path suffix to an HTTP status; `extract` maps a marker found in a generation prompt to
     the extraction object (or a raw reply text); anything else gets an empty extraction. Records every request with its Authorization."""
     def __init__(self):
-        self.requests, self.fail, self.extract = [], {}, {}
+        self.requests, self.fail, self.extract, self.refuse = [], {}, {}, None  # refuse: a text the embedding models answer with 400
 
     def bodies(self, suffix, since=0):
         return [item['body'] for item in self.requests[since:] if item['path'].endswith(suffix)]
@@ -108,6 +108,8 @@ class FakeAI:
         for suffix, status in self.fail.items():
             if path.endswith(suffix):
                 return httpx2.Response(status, json={'error': UPSTREAM})
+        if self.refuse is not None and self.refuse in json.dumps(body, ensure_ascii=False):
+            return httpx2.Response(400, json={'error': UPSTREAM})
         body = body if isinstance(body, dict) else {}
         def texts(key):
             value = body.get(key, '')

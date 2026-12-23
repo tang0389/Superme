@@ -36,7 +36,7 @@ export interface MCPServer {
   oauth?: MCPOAuth | null  // null unless the server signs in with OAuth
 }
 export type NewMCPServer = { name: string; description?: string; config: MCPConfig }
-export type EditMCPServer = { expected_version: number; name?: string; description?: string; config?: MCPConfig }
+export type EditMCPServer = { expected_version: number; name?: string; description?: string; config?: MCPConfig; keep_secrets?: boolean }
 export class MCPError extends Error {
   constructor(message: string, public status = 0, public uncertain = false) { super(message) }
 }
@@ -61,9 +61,26 @@ function readItems(value: unknown): MCPServer[] {
   if (!object(value) || !Array.isArray(value.items) || !value.items.every(isServer)) throw new Error('invalid_response')
   return value.items
 }
+const installer = 'Superme does not download MCP servers when it starts them. Install this one first (npm install -g or uv tool install), then enter the installed command.'
+/** Scheme, host and port of an address; '' while it is not one. */
+export function originOf(url: string): string { try { return new URL(url.trim()).origin } catch { return '' } }
+export const confirmSecrets = 'The address has a new host. Confirm that the saved secrets may be sent there, or enter new ones.'
+export type MCPImport = { items: MCPServer[]; skipped: Array<{ name: string; code: string }> }
+function readImport(value: unknown): MCPImport {
+  const items = readItems(value)
+  const skipped = (value as { skipped?: unknown }).skipped
+  if (!Array.isArray(skipped) || !skipped.every(item => object(item) && typeof item.name === 'string' && typeof item.code === 'string')) throw new Error('invalid_response')
+  return { items, skipped }
+}
+export function importSummary({ items, skipped }: MCPImport): string {
+  const added = `Imported ${items.length} server${items.length === 1 ? '' : 's'}, off until you test them.`
+  return skipped.length ? `${added} Not imported: ${skipped.map(item => item.name).join(', ')}. ${installer}` : added
+}
 export function safeTestError(code?: string): string {
   switch (code) {
-    case 'unsupported_launcher': return 'Use an installed MCP command or a script inside the project.'
+    case 'secret_confirm_required': return confirmSecrets
+    case 'installer_not_supported':
+    case 'unsupported_launcher': return installer
     case 'upstream_auth_required': return 'The server rejected the request as unauthorized. Check the key in its headers or environment variables.'
     case 'upstream_command_missing': return 'The launch command was not found. Install the MCP first, then enter the full path to its executable.'
     case 'upstream_redirect': return 'The server address redirects. Enter the final MCP address.'
@@ -78,7 +95,7 @@ export function safeTestError(code?: string): string {
   }
 }
 function errorMessage(status: number, testing: boolean, code: string): string {
-  if (['unsupported_launcher', 'upstream_auth_required', 'upstream_command_missing', 'upstream_redirect', 'upstream_no_tools'].includes(code) || code.startsWith('oauth_')) return safeTestError(code)
+  if (['secret_confirm_required', 'installer_not_supported', 'unsupported_launcher', 'upstream_auth_required', 'upstream_command_missing', 'upstream_redirect', 'upstream_no_tools'].includes(code) || code.startsWith('oauth_')) return safeTestError(code)
   if (status === 409) return 'Configuration has changed. Refresh and retry.'
   if (status === 404) return 'This server no longer exists. Refresh the server list.'
   if (status === 422) return 'Configuration failed validation. Check the name, connection details and supported fields.'
@@ -118,7 +135,7 @@ export const mcpAPI = {
   list: () => request('/servers', readItems),
   get: (id: string) => request(`/servers/${encodeURIComponent(id)}`, readServer),
   add: (body: NewMCPServer) => request('/servers', readServer, 'POST', body),
-  import: (document: unknown) => request('/import', readItems, 'POST', { document }),
+  import: (document: unknown) => request('/import', readImport, 'POST', { document }),
   edit: (id: string, body: EditMCPServer) => request(`/servers/${encodeURIComponent(id)}`, readServer, 'PATCH', body),
   test: (id: string, version: number) => request(`/servers/${encodeURIComponent(id)}/test`, readServer, 'POST', { expected_version: version }, true),
   tools: (id: string, version: number, selected_tools: string[]) => request(`/servers/${encodeURIComponent(id)}/tools`, readServer, 'PUT', { expected_version: version, selected_tools }),

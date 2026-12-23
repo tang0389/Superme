@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .errors import validation_error
+from .errors import HubError, validation_error
 from .registry import ResourceCreate
 
 MAX_CONFIG_BYTES = 32768
@@ -172,6 +172,16 @@ def validate_url(value) -> str:
     except (ValueError, UnicodeError):
         raise validation_error() from None
     return url
+
+
+def origin(url: str) -> tuple[str, str, int]:
+    """Where a request to this address goes: scheme, host and port."""
+    parsed = urlsplit(url)
+    return parsed.scheme, (parsed.hostname or "").rstrip("."), parsed.port or (443 if parsed.scheme == "https" else 80)
+
+
+def secret_confirm_required() -> HubError:
+    return HubError("secret_confirm_required", "The address has a new host. Confirm that the saved secrets may be sent there.", 422)
 
 
 def import_document(document, root: Path) -> list[tuple[dict, dict]]:

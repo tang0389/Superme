@@ -54,6 +54,7 @@ const results = (value: unknown): { restarting: boolean; resources: RestoredItem
   if (!value.resources.every(item => isObject(item) && typeof item.name === 'string' && typeof item.result === 'string')) throw new Error('invalid_response')
   return { restarting: value.restarting, resources: value.resources as RestoredItem[] }
 }
+const outcome = (value: unknown): boolean => { if (!isObject(value)) throw new Error('invalid_response'); return value.result === 'restored' }
 const restarting = (value: unknown): boolean => { if (!isObject(value) || typeof value.restarting !== 'boolean') throw new Error('invalid_response'); return value.restarting }
 
 async function instance(): Promise<string | null> {
@@ -101,6 +102,8 @@ export const storageAPI = {
     const done = await call('/backup/restore', results, { method: 'POST', body: JSON.stringify({ file, modules }), headers: { 'Content-Type': 'application/json' } })
     return { ...done, back: () => restarted(before) }
   },
+  /** Whether the restart applied the restore; the backend also comes back after one that failed, with the data it had. */
+  restored: () => call('/backup/restore/result', outcome),
   caches: () => call('/storage', caches),
   clear: (keys: CacheKey[]) => call('/storage/clear', caches, { method: 'POST', body: JSON.stringify({ keys }), headers: { 'Content-Type': 'application/json' } }),
 }

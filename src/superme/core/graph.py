@@ -306,6 +306,13 @@ class View:
         return self.evidence_hidden(relation.get("evidence")) or any(
             self.node_hidden(self.nodes[relation[end]]) for end in ("source", "target", "problem") if relation.get(end))
 
+    def attachment_hidden(self, attachment: dict) -> bool:
+        return self.paper_hidden(self.papers[attachment["paper_id"]]) or self.node_hidden(self.nodes[attachment["node_id"]])
+
+    def kept_places(self, before: list[dict], after: list[dict]) -> list[dict]:
+        """The list an Agent wrote, with the places of the old one it could not see."""
+        return after + [place for place in before if place not in after and self.hidden_at(place)] if getattr(self, "by_agent", False) else after
+
     def paper_hidden(self, paper: dict) -> bool:
         return bool(paper["locations"]) and all([self.hidden_at(place) for place in paper["locations"]])
 
@@ -951,7 +958,8 @@ class Graph:
                "description": _optional(merged["description"], 1000, "description") or "",
                "kind": merged["kind"] if node_type == "technique" else None, "stage": merged["stage"] if node_type == "technique" else None,
                "condition": _optional(merged["condition"], 300, "condition") if node_type == "finding" else None,
-               "pages": ([self._placed(_location(page, pages=False), view) for page in fields["pages"]] if "pages" in fields
+               "pages": (view.kept_places((current or {}).get("pages", []), [self._placed(_location(page, pages=False), view)
+                                                                             for page in fields["pages"]]) if "pages" in fields
                          else (current or {}).get("pages", [])) if node_type == "direction" else [],
                "evidence": merged["evidence"] if node_type in ("problem", "finding") else None}
         if row["kind"] not in (None, *KINDS) or row["stage"] not in (None, *STAGES):
@@ -1043,7 +1051,8 @@ class Graph:
                                  for i in merged["identifiers"]))
         row = {"title": title, "title_key": _key(title), "authors": authors, "year": year,
                "venue": _optional(merged["venue"], 300, "venue"),
-               "locations": [self._placed(_location(place), view) for place in fields["locations"]] if "locations" in fields
+               "locations": view.kept_places((current or {}).get("locations", []), [self._placed(_location(place), view)
+                                                                                    for place in fields["locations"]]) if "locations" in fields
                else (current or {}).get("locations", [])}  # stored ones keep their folder, even one removed since
         taken = {(i["type"], i["value"]): key for key, paper in view.papers.items() for i in paper["identifiers"]}
         for scheme_value in ids:
@@ -1292,6 +1301,10 @@ class Graph:
         table, rows = (K, view.links) if kind == "attachment" and item_id in view.links else tables[kind]
         if item_id not in rows:
             raise missing(kind.capitalize())
+        def unseen(hidden, items) -> None:  # an Agent never removes what it cannot see
+            if getattr(view, "by_agent", False) and any(hidden(item) for item in items):
+                raise invalid("Only the user can delete this.")
+
         cascade, used, records = [], set(), set()  # papers and records the deleted rows used; any left unused afterwards go too
         if kind == "relation":
             used.add((rows[item_id]["evidence"] or {}).get("paper"))
@@ -1304,8 +1317,7 @@ class Graph:
             end = "node_id" if kind == "node" else "record_id"
             links = [link for link in view.links.values() if link[end] == item_id]
             results = [r for r in view.results.values() if r["technique" if kind == "node" else "evaluation"] == item_id]
-            if getattr(view, "by_agent", False) and any(view.evidence_hidden(item["evidence"]) for item in links + results):
-                raise invalid("Only the user can delete this.")  #never one hidden from the Agent
+            unseen(lambda item: view.evidence_hidden(item["evidence"]), links + results)
             used |= {item["evidence"].get("paper") for item in links + results}
             records |= {link["record_id"] for link in links} | {r["evaluation"] for r in results}
             cascade += [dict(link, kind="attachment") for link in links] + [dict(r, kind="result") for r in results]
@@ -1321,6 +1333,9 @@ class Graph:
                         other[name] = kept
                         cascade.append({"kind": "reference", "id": key, "list": name})
         if kind == "node":
+            unseen(view.relation_hidden, [r for r in view.relations.values() if item_id in (r["source"], r["target"], r["problem"])])
+            unseen(view.attachment_hidden, [a for a in view.attachments.values() if a["node_id"] == item_id])
+            unseen(view.hidden_at, rows[item_id].get("pages") or [])
             used |= {(r["evidence"] or {}).get("paper") for r in view.relations.values() if item_id in (r["source"], r["target"], r["problem"])}
             used |= {a["paper_id"] for a in view.attachments.values() if a["node_id"] == item_id} | {(rows[item_id]["evidence"] or {}).get("paper")}
             cascade += [dict(r, kind="relation") for r in view.relations.values() if item_id in (r["source"], r["target"], r["problem"])]
@@ -1328,6 +1343,8 @@ class Graph:
             connection.execute(delete(R).where((R.c.source == item_id) | (R.c.target == item_id) | (R.c.problem == item_id)))
             connection.execute(delete(A).where(A.c.node_id == item_id))
         if kind == "paper":
+            unseen(view.attachment_hidden, [a for a in view.attachments.values() if a["paper_id"] == item_id])
+            unseen(view.hidden_at, rows[item_id]["locations"])
             cascade += [dict(a, kind="attachment") for a in view.attachments.values() if a["paper_id"] == item_id]
             connection.execute(delete(A).where(A.c.paper_id == item_id))
             connection.execute(delete(I).where(I.c.paper_id == item_id))
@@ -1342,6 +1359,7 @@ class Graph:
                       for end in (r["source"], r["target"], r["problem"])} | {a["node_id"] for a in view.attachments.values() if a["paper_id"] != item_id}
             nodes = {key for key, node in view.nodes.items() if cites(node) and key not in linked and sole(node, view.node_hidden(node))}
             gone |= {key for key, r in view.relations.items() if nodes & {r["source"], r["target"], r["problem"]}}
+            unseen(view.relation_hidden, [view.relations[key] for key in gone])
             for table_, items, dropped in ((R, view.relations, gone), (N, view.nodes, nodes)):
                 for key, item in items.items():
                     if cites(item) and key not in dropped:

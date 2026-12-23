@@ -62,7 +62,7 @@ def _ids(value) -> list[str]:
 def _capped(result: dict, key: str) -> dict:
     """Keep the list under `key` within the 8 KiB recall cap (a page's summary stays whole); `more` counts what was cut."""
     more = 0
-    while result[key] and len(json.dumps(result[key], ensure_ascii=False).encode("utf-8")) > RECALL_BYTES:
+    while len(result[key]) > 1 and len(json.dumps(result[key], ensure_ascii=False).encode("utf-8")) > RECALL_BYTES:
         result[key].pop()
         more += 1
     if more:

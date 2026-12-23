@@ -92,6 +92,10 @@ class MCPPatch(MCPVersion):
     config: dict[str, Any] | None = None
 
 
+class MCPServerPatch(MCPPatch):
+    keep_secrets: bool = False  # the saved secrets may go to a new host
+
+
 class MCPTools(MCPVersion):
     selected_tools: Annotated[list[str], Field(max_length=256)]
 
@@ -145,6 +149,7 @@ class APIPatch(MCPVersion):
     auth: dict[str, Any] | None = None
     headers: dict[str, Any] | None = None
     endpoints: list[Any] | None = None
+    keep_secrets: bool = False  # the saved credential may go to a new host
 
 
 class APITest(MCPVersion):

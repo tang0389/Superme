@@ -67,31 +67,32 @@ async def test_forget_removes_record_and_reconnect_registers_fresh(client):
     async with agent(client) as gateway:
         await gateway.call_tool('memory_recall', {'scope': 'probe'})
     assert enabled(client, PROBE, False)['calls'] == 1
+    path = path_of(client, PROBE)
     forget(client, PROBE)
     assert clients(client) == {}
-    error(client.put(f'{CLIENTS}/{PROBE}/enabled', json={'enabled': True}), 404)
+    error(client.put(f'{path}/enabled', json={'enabled': True}), 404)
     async with agent(client, version='2.0') as gateway:
         assert {tool.name for tool in await gateway.list_tools()} == TOOLS
     item = clients(client)[PROBE]
     assert item['enabled'] is True and item['calls'] == 0 and item['version'] == '2.0'
 
-async def test_encoded_names_unknown_names_and_strict_payloads(client, subtests):
+async def test_any_name_works_and_unknown_ids_and_payloads_are_refused(client, subtests):
     name = 'Probe Client/v2'
-    assert path_of(name) == f'{CLIENTS}/Probe%20Client%2Fv2'
     async with agent(client, name) as gateway:
         await gateway.list_tools()
+    path = path_of(client, name)
     assert enabled(client, name, False)['name'] == name and clients(client)[name]['enabled'] is False
     error(client.put(f'{CLIENTS}/absent-client/enabled', json={'enabled': True}), 404)
-    error(client.put(f'{CLIENTS}/Probe%20Client/enabled', json={'enabled': True}), 404)
+    error(client.put(f'{CLIENTS}/Probe%20Client%2Fv2/enabled', json={'enabled': True}), 404)
     bad = [{}, {'enabled': 'true'}, {'enabled': 1}, {'enabled': None}, {'enabled': True, 'extra': 'NO_ECHO_SENTINEL'}, [True], 'true', None]
     for index, payload in enumerate(bad):
         with subtests.test(case=index):
-            error(client.put(f'{path_of(name)}/enabled', json=payload), 422, 'validation_error', forbidden=('NO_ECHO_SENTINEL',))
+            error(client.put(f'{path}/enabled', json=payload), 422, 'validation_error', forbidden=('NO_ECHO_SENTINEL',))
             assert clients(client)[name]['enabled'] is False
     assert enabled(client, name, True)['enabled'] is True
     forget(client, name)
     assert clients(client) == {}
-    error(client.put(f'{path_of(name)}/enabled', json={'enabled': True}), 404)
+    error(client.put(f'{path}/enabled', json={'enabled': True}), 404)
 
 async def test_restart_restores_clients_and_generic_resources_exclude_them(app_factory, data_dir):
     with TestClient(app_factory(data_dir), base_url='http://localhost') as active:
@@ -106,7 +107,7 @@ async def test_restart_restores_clients_and_generic_resources_exclude_them(app_f
     with TestClient(app_factory(data_dir), base_url='http://localhost') as active:
         # Presence lives in memory, so after a restart every client is offline until it makes a request
         assert clients(active) == {name: {**item, 'online': False} for name, item in before.items()}
-        assert active.get('/ready').json()['schema_version'] == 22
+        assert active.get('/ready').json()['schema_version'] == 24
         async with agent(active, 'RESTART_SENTINEL_B') as gateway:
             assert await gateway.list_tools() == []
         async with agent(active, 'RESTART_SENTINEL_A') as gateway:
@@ -116,4 +117,4 @@ async def test_restart_restores_clients_and_generic_resources_exclude_them(app_f
         assert after['RESTART_SENTINEL_B']['enabled'] is False and after['RESTART_SENTINEL_B']['first_seen'] == before['RESTART_SENTINEL_B']['first_seen']
         assert 'RESTART_SENTINEL' not in active.get('/api/v1/resources').text
     with sqlite3.connect(data_dir / 'state/superme.sqlite') as db:
-        assert db.execute('PRAGMA user_version').fetchone() == (22,) and db.execute('PRAGMA integrity_check').fetchone() == ('ok',)
+        assert db.execute('PRAGMA user_version').fetchone() == (24,) and db.execute('PRAGMA integrity_check').fetchone() == ('ok',)

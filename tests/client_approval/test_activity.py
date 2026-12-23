@@ -26,7 +26,7 @@ def test_activity_lists_one_clients_latest_50_calls_newest_first_with_refusals_a
         assert latest == [('skill_list', 'ok'), ('memory_update', 'error')] + [('memory_recall', 'ok')] * 48  # the 50 newest only
         assert activity(active, 'p13-other') == [('memory_recall', 'refused'), ('skill_list', 'refused')]
         assert activity(active, 'p13-idle') == []  # listed tools, never called one
-        bodies = [active.get(f'{path_of(name)}/activity').text for name in ('p13-agent', 'p13-other')]
+        bodies = [active.get(f'{path_of(active, name)}/activity').text for name in ('p13-agent', 'p13-other')]
     with start() as again:  # read from the rolling log, so a restart keeps it
         assert activity(again, 'p13-agent') == latest
     assert len(client_calls(data_dir)) == 56 + 2  # one record per tool call: p13-agent 56, p13-other 2, p13-idle none

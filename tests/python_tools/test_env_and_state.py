@@ -35,6 +35,7 @@ sha = lambda text: hashlib.sha256(text.encode()).hexdigest()
 def test_env_secret_reaches_only_its_tool_process_and_never_the_database_responses_or_log(start, sandbox, data_dir, keyring, monkeypatch):
     monkeypatch.setenv('P10_PARENT_SECRET', PARENT)  # the backend's own environment must not reach a Tool
     monkeypatch.setenv('PATH', '/usr/bin:/bin')
+    monkeypatch.delenv('PYTHONDONTWRITEBYTECODE', raising=False)  # Superme sets it for a Tool; the shell running this may too
     file = source(sandbox, 'probe.py', PROBE)
     with start() as active:
         credential = active.post('/api/v1/credentials', json={'name': 'p10-key', 'secret': KEYED}).json()
@@ -46,7 +47,7 @@ def test_env_secret_reaches_only_its_tool_process_and_never_the_database_respons
         answers = [succeed(active, item), succeed(active, other)]
         gateway = Gateway(active)
         first, again, plain = (json.loads(gateway.call(gateway.named(name))[1]) for name in ('P10 secret probe', 'P10 secret probe', 'P10 plain probe'))
-        token = (data_dir / 'config/token').read_text().strip()
+        token = (data_dir / 'config/admin-token').read_text().strip()
         visible = active.get(TOOLS).text + active.get(f"{TOOLS}/{item['id']}").text + json.dumps(answers) + ''.join(gateway.texts)
         assert active.delete(f"{TOOLS}/{item['id']}", params={'expected_version': answers[0]['version']}).status_code == 204
         assert not (data_dir / 'tools' / item['id']).exists() and (data_dir / 'tools' / other['id']).is_dir()  # its folders go too
@@ -57,7 +58,7 @@ def test_env_secret_reaches_only_its_tool_process_and_never_the_database_respons
     for probe, owner in ((first, item), (plain, other)):
         env = probe['env']
         path = env['PATH'].split(':')
-        assert path[:2] == ['/usr/bin', '/bin'] and path[-2:] == ['/opt/homebrew/bin', '/usr/local/bin'], env['PATH']
+        assert path[:2] == ['/usr/bin', '/bin'] and path[2:] == ['/opt/homebrew/bin', '/usr/local/bin', os.path.expanduser('~/.local/bin')], env['PATH']
         assert env['TMPDIR'].startswith(str(inside(data_dir) / 'tools' / owner['id'])), env['TMPDIR']
         inherited = {key for key, value in env.items() if key not in INHERITED and not re.match('__CF|LC_', key) and os.environ.get(key) == value}
         assert inherited == set() and 'P10_PARENT_SECRET' not in env and all(token not in value for value in env.values()), inherited

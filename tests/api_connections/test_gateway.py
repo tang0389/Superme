@@ -49,8 +49,9 @@ async def test_call_forwards_json_verbatim_and_returns_status_body(client, provi
     assert not result.is_error and sent['method'] == 'POST' and sent['path'] == '/echo' and sent['query'] == {}
     assert sent_json(sent) == pairs(arguments) and sent['headers']['content-type'].startswith('application/json')
     assert sent['headers']['authorization'] == f'Bearer {SECRET}' and sent['headers']['x-static'] == 'static-value'
-    assert result.structured_content == {'status':200,'body':json.loads(sent['response'])}
-    assert [block.type for block in result.content] == ['text'] and result.content[0].text == sent['response'].decode()
+    answer = sent['response'].decode().replace(SECRET, '[credential]')  # verbatim, but for the key this upstream echoes
+    assert result.structured_content == {'status':200,'body':json.loads(answer)}
+    assert [block.type for block in result.content] == ['text'] and result.content[0].text == answer
     assert result.structured_content['body']['body'] == sent['body'].decode() and get(client, item) == item
 
 @pytest.mark.parametrize('method', ['GET','DELETE'])
@@ -185,3 +186,11 @@ async def test_secret_never_reaches_data_dir_responses_or_tool_results(client, p
     logs = b''.join(path.read_bytes() for path in (data_dir/'logs').rglob('*') if path.is_file())
     for marker in (b'SAMPLE_BODY_SENTINEL', b'ARGUMENT_BODY_SENTINEL', b'UPSTREAM_BODY_SENTINEL', b'/v1/embeddings', b'/status/500'):
         assert marker not in logs
+
+async def test_an_echoed_secret_is_masked_for_agents(client, provider):
+    provider.auth = ('bearer', SECRET)
+    item = ready(client, provider, [endpoint('echo', sample={'x': 1})])
+    async with Client(client.app.state.mcp) as gateway:
+        result = await gateway.call_tool(gateway_name(item, 'echo'), {'x': 1})
+    body = result.structured_content['body']
+    assert body['headers']['authorization'] == 'Bearer [credential]' and SECRET not in result.content[0].text

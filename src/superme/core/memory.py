@@ -93,6 +93,8 @@ def validate_fields(payload, *, partial: bool) -> dict:
         raise validation_error()
     if not partial and not {"title", "approach", "scope"} <= payload.keys():
         raise validation_error()
+    if partial and None in payload.values():
+        raise validation_error()  # in an edit null is not "empty": it would silently clear the tags or the verified mark
     result = {}
     for key, maximum in (("title", MAX_TITLE), ("approach", MAX_BODY), ("scope", MAX_SCOPE)):
         if key in payload:
@@ -415,6 +417,14 @@ class MemoryStore:
             rows = [row for row in rows if row["id"] in allowed]
         return [entry_dto(row) for row in rows[:limit]]
 
+    def matching_ids(self, scope: str | None = None, tags=(), allowed: set[str] | None = None) -> set[str]:
+        """The entries that recall may return under these filters (without the ones switched off)."""
+        with self.store.transaction() as connection:
+            rows = connection.execute(select(memory_entries.c.id, memory_entries.c.scope, memory_entries.c.tags).where(
+                memory_entries.c.suppressed.is_(False))).all()
+        return {item for item, own, marks in rows if (scope is None or same_scope(own, scope)) and set(tags or ()) <= set(marks)
+                and (allowed is None or item in allowed)}
+
     def rows(self, ids: list[str]) -> dict[str, dict]:
         """Entries by id (unknown ids are left out)."""
         if not ids:
@@ -622,7 +632,13 @@ def recall_arguments(arguments) -> dict:
             "searching": bool(query or scope or tags or detail or unfiled)}
 
 
-def capped(headers: list[dict]) -> list[dict]:
-    while headers and len(json.dumps({"entries": headers}, ensure_ascii=False).encode("utf-8")) > RECALL_BYTES:
+def capped(headers: list[dict]) -> tuple[list[dict], int]:
+    """The headers that fit in the recall cap, at least one, and how many were cut."""
+    size = lambda: len(json.dumps({"entries": headers}, ensure_ascii=False).encode("utf-8"))  # noqa: E731
+    more = 0
+    while len(headers) > 1 and size() > RECALL_BYTES:
         headers.pop()
-    return headers
+        more += 1
+    while headers and headers[0].get("details") and size() > RECALL_BYTES:  # its id still leads to all of them
+        headers[0]["details"].pop()
+    return headers, more

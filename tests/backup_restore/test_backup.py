@@ -24,7 +24,7 @@ def snapshot_db(data, tmp_path, name='snapshot.sqlite'):
 def test_backup_contents_manifest_exclusions_and_filename(populated, data_dir, tmp_path):
     active, _, _ = populated
     (data_dir / 'server.json').write_text('{"url": "http://127.0.0.1:1"}')  # as the runner writes it while listening
-    token = (data_dir / 'config/token').read_text().strip() if (data_dir / 'config/token').exists() else None
+    token = (data_dir / 'config/admin-token').read_text().strip() if (data_dir / 'config/admin-token').exists() else None
     before = {k for k in tree(data_dir) if not k.endswith(('-wal', '-shm'))}
     response = take_backup(active)
     stamp = DISPOSITION.fullmatch(response.headers['content-disposition'])
@@ -97,7 +97,7 @@ def test_snapshot_under_concurrent_writes_is_complete(populated, data_dir, tmp_p
 
 def test_backup_requires_token_and_keeps_host_and_origin_rules(start, data_dir):
     with start(require_token=True) as active:
-        token = (data_dir / 'config/token').read_text().strip()
+        token = (data_dir / 'config/admin-token').read_text().strip()
         bearer = {'Authorization': f'Bearer {token}'}
         refused = active.get(BACKUP)
         assert refused.status_code == 401 and refused.json()['error']['code'] == 'unauthorized', refused.text

@@ -12,7 +12,8 @@ from sqlalchemy import delete, select, update
 
 from .api_config import validate_document
 from .errors import HubError, validation_error
-from .mcp_manager import conflict, gateway_name
+from .mcp_config import origin, secret_confirm_required
+from .mcp_manager import MAX_NAME, conflict, gateway_name
 from .registry import _id, _now, _version
 from .store import api_connections, gateway_names, resources
 
@@ -65,7 +66,7 @@ def assign_names(connection_name: str, resource_id: str, old: list[dict], new: l
             counter = 1
             while exposed in taken:
                 suffix = "_" + resource_id[:6] + ("" if counter == 1 else str(counter))
-                exposed = fresh[:64 - len(suffix)] + suffix
+                exposed = fresh[:MAX_NAME - len(suffix)] + suffix
                 counter += 1
             taken.add(exposed)
             endpoint["gateway_name"] = exposed
@@ -87,6 +88,15 @@ def _upstream_error(exc: BaseException) -> HubError:
     if isinstance(exc, (TimeoutError, httpx2.TimeoutException)):
         return HubError("upstream_timeout", "API request timed out.", 504)
     return HubError("upstream_failed", "API request failed.", 502)
+
+
+def _masked(text: str, secret: str | None) -> str:
+    """An upstream that echoes the request must not hand the key to an Agent. A key of a few characters is left alone: it would
+    match ordinary words."""
+    if secret and len(secret) >= 8:
+        for form in {secret, json.dumps(secret)[1:-1], json.dumps(secret, ensure_ascii=False)[1:-1]}:
+            text = text.replace(form, "[credential]")
+    return text
 
 
 class APIGateway:
@@ -154,10 +164,12 @@ class APIGateway:
             connection.execute(api_connections.insert().values(**api))
             return connection_dto(resource, api)
 
-    def patch(self, resource_id: str, expected_version: int, changes: dict) -> dict:
+    def patch(self, resource_id: str, expected_version: int, changes: dict, keep_secrets: bool = False) -> dict:
         _version(expected_version)
         resource_id = _id(resource_id)
         document = validate_document(changes, required=False)
+        if type(keep_secrets) is not bool:
+            raise validation_error()
         with self.store.transaction(write=True) as connection:
             resource, api = self._current(connection, resource_id)
             if "auth" in document:
@@ -168,6 +180,9 @@ class APIGateway:
                 updated["base_url"] = document["base_url"]
             if "auth" in document:
                 updated.update(_auth_columns(document["auth"]))
+            if (not keep_secrets and updated["credential_id"] is not None and updated["credential_id"] == api["credential_id"]
+                    and origin(updated["base_url"]) != origin(api["base_url"])):
+                raise secret_confirm_required()
             if "headers" in document:
                 updated["headers"] = document["headers"]
             if "endpoints" in document:
@@ -274,7 +289,7 @@ class APIGateway:
             # e.g. a non-ASCII secret or header; never render the offending value.
             raise HubError("request_invalid", "Request could not be built from this configuration.", 502) from None
 
-    async def _send(self, request: httpx2.Request, timeout: float) -> tuple[int, str, object]:
+    async def _send(self, request: httpx2.Request, timeout: float, secret: str | None = None) -> tuple[int, str, object]:
         chunks: list[bytes] = []
         size = 0
         async with asyncio.timeout(timeout):
@@ -294,6 +309,7 @@ class APIGateway:
             text = raw.decode(response.charset_encoding or "utf-8", errors="replace")
         except LookupError:
             text = raw.decode("utf-8", errors="replace")
+        text = _masked(text, secret)
         body: object = text
         # A parsed body becomes the MCP structured result, which the SDK serializes on the
         # loop (about 170 ms/MiB for small-object graphs); larger JSON is delivered as text.
@@ -311,7 +327,7 @@ class APIGateway:
         try:
             secret = await self._secret(dto)
             request = self._build(dto, endpoint, arguments, secret)
-            status, text, body = await self._send(request, timeout)
+            status, text, body = await self._send(request, timeout, secret)
             return status, text, body
         except HubError as exc:
             error_type = exc.code

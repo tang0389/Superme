@@ -51,15 +51,15 @@ def _allowed_origin(origin: str, host: tuple[str, int], scheme: str) -> bool:
     )
 
 
-def _authorized(values: list[bytes], token: str) -> bool:
-    """Exactly one `Authorization: Bearer <token>` header, compared in constant time."""
+def _bearer(values: list[bytes]) -> str | None:
+    """The token of exactly one `Authorization: Bearer <token>` header."""
     if len(values) != 1:
-        return False
+        return None
     try:
         scheme, _, candidate = values[0].decode("ascii").strip().partition(" ")
     except UnicodeDecodeError:
-        return False
-    return scheme.lower() == "bearer" and hmac.compare_digest(candidate.strip().encode(), token.encode())
+        return None
+    return candidate.strip() if scheme.lower() == "bearer" else None
 
 
 def diagnostic_fields(exc: BaseException) -> dict[str, Any]:
@@ -188,14 +188,21 @@ class ManagementBoundaryMiddleware:
                 return
 
             path = scope.get("path", "")
-            if self.require_token and (path.startswith("/api/") or path in {"/mcp", "/mcp/"}):
-                token = getattr(self.runtime_getter(), "token", None)
-                if token is None:
+            management = path.startswith("/api/")
+            if self.require_token and (management or path in {"/mcp", "/mcp/"}):
+                # /api approves clients, uses stored secrets and runs code, so the tokens in the clients' configurations
+                # open /mcp only, and the UI's token opens /api only.
+                runtime = self.runtime_getter()
+                expected = getattr(runtime, "admin_token" if management else "client_tokens", None)
+                if expected is None:
                     await error_response("not_ready", "Backend is not ready.", request_id, 503)(
                         scope, receive, correlated_send
                     )
                     return
-                if not _authorized(headers.get(b"authorization", []), token):
+                token = _bearer(headers.get(b"authorization", []))
+                token_id = None if management or token is None else expected.find(token)
+                scope["state"]["token_id"] = token_id  # which client's configuration this is (interfaces/mcp.py)
+                if token is None or not (hmac.compare_digest(token.encode(), expected.encode()) if management else token_id):
                     response = error_response("unauthorized", "Access token is required.", request_id, 401)
                     response.headers["WWW-Authenticate"] = "Bearer"
                     await response(scope, receive, correlated_send)

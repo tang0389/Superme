@@ -47,7 +47,7 @@ def test_validation_table_rejects_without_echo_or_row(client, subtests):
     cases += [('post', BASE, []), ('post', BASE, 'text'), ('post', BASE, None)]
     cases += [('patch', url, {'expected_version': value, 'title': ECHO}) for value in (0, -1, '1', 1.5, True, None, [1])]
     cases += [('patch', url, {'title': ECHO}), ('patch', url, {'expected_version': 1}), ('patch', url, {'expected_version': 1, 'unknown': ECHO}),
-              ('patch', url, {'expected_version': 1, 'title': ''}), ('patch', url, {'expected_version': 1, 'title': 'x' * 121}),
+              ('patch', url, {'expected_version': 1, 'title': ''}), *(('patch', url, {'expected_version': 1, field: None}) for field in ('title', 'outcome', 'tags', 'verified', 'details', 'pinned', 'suppressed')), ('patch', url, {'expected_version': 1, 'title': 'x' * 121}),
               ('patch', url, {'expected_version': 1, 'approach': 'x' * 4001}), ('patch', url, {'expected_version': 1, 'approach': ''}),
               ('patch', url, {'expected_version': 1, 'outcome': 'x' * 4001}), ('patch', url, {'expected_version': 1, 'scope': 'a\x00b'}),
               ('patch', url, {'expected_version': 1, 'scope': 'x' * 201}), ('patch', url, {'expected_version': 1, 'tags': ['x' * 33]}),
@@ -114,12 +114,12 @@ def test_restart_restores_entries_and_search(app_factory, data_dir):
         assert get(active, first) == first and get(active, second) == second and get(active, hidden) == hidden
         assert set(ids(listed(active))) == {first['id'], second['id']} and listed(active, suppressed='true') == [hidden]
         assert ids(listed(active, q='持久化 restart')) == [first['id']] and ids(listed(active, q='Fixture', tag='t2')) == [second['id']]
-        assert active.get('/ready').json()['schema_version'] == 22
+        assert active.get('/ready').json()['schema_version'] == 24
         third = create(active, title='After restart', approach=f'indexed after reopen {BODY}', scope='superme')
         assert ids(listed(active, q='reopen')) == [third['id']]
         error(active.post(BASE, json={'title': first['title'].upper(), 'approach': first['approach'], 'scope': first['scope']}), 409, 'memory_exists')
     with sqlite3.connect(data_dir / 'state/superme.sqlite') as db:
-        assert db.execute('PRAGMA user_version').fetchone() == (22,) and db.execute('PRAGMA foreign_key_check').fetchall() == []
+        assert db.execute('PRAGMA user_version').fetchone() == (24,) and db.execute('PRAGMA foreign_key_check').fetchall() == []
         assert db.execute('PRAGMA integrity_check').fetchone() == ('ok',)
 
 def test_generic_resources_exclude_memory_and_origin_host_guard_persists_nothing(client):

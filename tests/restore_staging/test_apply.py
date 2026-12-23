@@ -31,10 +31,12 @@ def test_the_next_start_applies_a_staged_copy(populated, start, data_dir):
         assert ('Added after the copy',) in previous.execute('SELECT title FROM memory_entries').fetchall()
     assert kept.name in printed and not pending(data_dir).exists()
     assert {n: (folder / n).read_bytes() for n in copies(folder)} == dailies
+    with start() as again:  # Settings asks how it ended once the backend is back
+        assert again.get(f'{RESTORE}/result').json() == {'result': 'restored'}
     with start() as again:  # the memory and the folder added after the copy are gone; everything else is as it was
         assert listings(again) == backed_up
 
-def test_a_refused_restore_at_start_keeps_the_data(populated, data_dir):
+def test_a_refused_restore_at_start_keeps_the_data(populated, start, data_dir):
     active, _, stop = populated
     response = active.post(RESTORE, json={'copy': todays(data_dir / 'state').name})
     assert (response.status_code, response.json()) == (202, STAGED), response.text
@@ -46,3 +48,7 @@ def test_a_refused_restore_at_start_keeps_the_data(populated, data_dir):
     refusal = next_start(data_dir)
     assert isinstance(refusal, Exception) and str(refusal).strip(), refusal  # main writes it to standard error
     assert tree(data_dir, skip=SKIP) == before and not list((data_dir / 'backups').glob('pre-restore-*')) and not staged.exists()
+    with start() as again:  # the backend comes back with the old data, so Settings must be told that the restore failed
+        assert again.get(f'{RESTORE}/result').json() == {'result': 'failed'}
+        assert again.post(RESTORE, json={'copy': todays(data_dir / 'state').name}).status_code == 202
+        assert again.get(f'{RESTORE}/result').json() == {'result': None}  # a new choice has no outcome yet

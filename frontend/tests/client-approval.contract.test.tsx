@@ -3,9 +3,9 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../src/App'
 import { reply } from './mcp-fixture'
-import { clientsRoot, dto, expectNoContractViolations, mockClients } from './clients-fixture'
+import { clientsRoot, dto, idOf, expectNoContractViolations, mockClients } from './clients-fixture'
 
-// (Forget renamed Delete: Delete and Activity live in the row-end "More actions for <name>" menu; Activity reads GET /api/v1/clients/{name}/activity
+// (Forget renamed Delete: Delete and Activity live in the row-end "More actions for <name>" menu; Activity reads GET /api/v1/clients/{id}/activity
 // ({items: [{time, tool, status, duration_ms}]}, newest first). Every other request goes to the strict fixture.
 type Call = { time: string; tool: string; status: 'ok' | 'error' | 'refused'; duration_ms: number }
 const spaced = 'Claude Desktop/beta 2'
@@ -23,9 +23,10 @@ function serveActivity(fixture: ReturnType<typeof mockClients>, items: Record<st
     const url = new URL(typeof input === 'object' && 'url' in input ? input.url : String(input), window.location.href)
     const match = url.pathname.match(/^\/backend\/api\/v1\/clients\/([^/]+)\/activity$/)
     if (!match) return fixture.fetchMock(input, init)
-    expect([init?.method ?? 'GET', url.search, encodeURIComponent(decodeURIComponent(match[1]))]).toEqual(['GET', '', match[1]])  // encoded name
-    requested.push(decodeURIComponent(match[1]))
-    return reply({ items: items[decodeURIComponent(match[1])] ?? [] })
+    expect([init?.method ?? 'GET', url.search]).toEqual(['GET', ''])
+    const name = fixture.state.clients.find(client => client.id === match[1])!.name
+    requested.push(name)
+    return reply({ items: items[name] ?? [] })
   })
   return requested
 }
@@ -47,7 +48,7 @@ describe('Clients rows: the More actions menu with Delete and Activity', () => {
     await choose(user, spaced, 'Delete')
     await user.click(screen.getByRole('button', { name: `Confirm delete ${spaced}` }))
     expect(await clients().findByText('No client has connected yet.', { exact: true })).toBeVisible()
-    expect(fixture.mutations()).toEqual([{ method: 'DELETE', path: `${clientsRoot}/Claude%20Desktop%2Fbeta%202`, body: null }])
+    expect(fixture.mutations()).toEqual([{ method: 'DELETE', path: `${clientsRoot}/${idOf(spaced)}`, body: null }])
   })
 
   it('asks about each waiting client when the window reports one, and Allow or Don\'t allow answers it', async () => {
@@ -63,7 +64,26 @@ describe('Clients rows: the More actions menu with Delete and Activity', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Allow Codex' }))
     await user.click(await screen.findByRole('button', { name: "Don't allow Cursor" }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())  // Claude Code is off, not waiting
-    expect(fixture.mutations().map(({ path, body }) => [path, body])).toEqual([[`${clientsRoot}/Codex/enabled`, { enabled: true }], [`${clientsRoot}/Cursor/enabled`, { enabled: false }]])
+    expect(fixture.mutations().map(({ path, body }) => [path, body])).toEqual([[`${clientsRoot}/${idOf('Codex')}/enabled`, { enabled: true }], [`${clientsRoot}/${idOf('Cursor')}/enabled`, { enabled: false }]])
+  })
+
+  it('keeps asking about the same client while others keep calling, and then asks about the one that waited longest', async () => {
+    const pending = (name: string, first: string, last: string) => dto({ name, export: 'generic', enabled: false, pending: true, first_seen: `2026-10-28T0${first}:00:00+00:00`, last_seen: `2026-10-28T1${last}:00:00+00:00` })
+    const fixture = mockClients({ clients: [pending('Second', '2', '1'), pending('First', '1', '0'), pending('Third', '3', '2')] })
+    const user = userEvent.setup()
+    window.history.replaceState({}, '', '/settings')
+    render(<App />)
+    act(() => { window.dispatchEvent(new Event('superme-clients')) })
+    expect(await screen.findByText('“First” would like to access Superme.')).toBeVisible()
+    expect(screen.getByText(/Set up with: connection details/)).toBeVisible()
+    // A busy or an earlier-registered client moves in the list just before the user clicks.
+    fixture.state.clients = [pending('Third', '3', '9'), pending('Earlier', '0', '8'), ...fixture.state.clients.filter(client => client.name !== 'Third')]
+    act(() => { window.dispatchEvent(new Event('superme-clients')) })
+    await waitFor(() => expect(fixture.state.calls.filter(call => call.path === clientsRoot).length).toBeGreaterThan(1))
+    expect(screen.getByText('“First” would like to access Superme.')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Allow First' }))
+    expect(await screen.findByText('“Earlier” would like to access Superme.')).toBeVisible()
+    expect(fixture.mutations().map(call => call.path)).toEqual([`${clientsRoot}/${idOf('First')}/enabled`])
   })
 
   it('opens Activity from the menu as one row per call in the order served, and says when no call is recorded', async () => {

@@ -4,7 +4,7 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use superme_desktop::backend::{data_dir, healthy, launch_command, parse_server_file, wait_for_backend};
+use superme_desktop::backend::{data_dir, find, healthy, is_loopback, launch_command, parse_server_file, wait_for_backend};
 
 const VALID: &str = r#"{"url":"http://127.0.0.1:8766","pid":4242,"instance_id":"abc-123"}"#;
 const REPO: &str = "/repo";
@@ -23,6 +23,32 @@ fn parse_server_file_rejects_missing_field_and_non_json() {
     assert!(parse_server_file(r#"{"url":"http://127.0.0.1:8766","instance_id":"abc-123"}"#).is_none());
     assert!(parse_server_file("{not json").is_none());
     assert!(parse_server_file("").is_none());
+    assert!(parse_server_file(&VALID.replace("127.0.0.1", "example.com")).is_none(), "the token never leaves this Mac");
+}
+
+#[test]
+fn only_a_loopback_address_with_a_port_is_accepted() {
+    for url in ["http://127.0.0.1:8766", "http://localhost:1", "http://[::1]:8766/"] {
+        assert!(is_loopback(url), "{url}");
+    }
+    for url in ["https://127.0.0.1:8766", "http://127.0.0.1", "http://127.0.0.1:x", "http://127.0.0.1.example.com:80",
+                "http://127.0.0.1:8766@example.com:80", "http://user@127.0.0.1:80", "http://10.0.0.2:8766", ""] {
+        assert!(!is_loopback(url), "{url}");
+    }
+}
+
+#[test]
+#[ignore = "loopback: binds 127.0.0.1; run `python3 scripts/desktop.py test -- --ignored` in the user's terminal"]
+fn find_needs_the_instance_that_server_json_names() {
+    let dir = std::env::temp_dir().join("superme-find");
+    std::fs::create_dir_all(&dir).unwrap();
+    assert!(find(&dir).is_none(), "no server.json");
+    for (answers, found) in [("abc-123", true), ("another", false)] {
+        let url = canned_backend(answers);
+        std::fs::write(dir.join("server.json"), format!(r#"{{"url":"{url}","pid":1,"instance_id":"abc-123"}}"#)).unwrap();
+        assert_eq!(find(&dir).map(|info| info.url), found.then_some(url));
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

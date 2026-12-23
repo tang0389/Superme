@@ -6,7 +6,7 @@
 
 **Set it up once. Every agent has it.**
 
-[![Release](https://img.shields.io/badge/release-v0.34.3%20beta-8b5cf6)](https://github.com/tang0389/Superme/releases)
+[![Release](https://img.shields.io/badge/release-v0.35.0%20beta-8b5cf6)](https://github.com/tang0389/Superme/releases)
 [![macOS 12+](https://img.shields.io/badge/macOS-12%2B%20Apple%20silicon-18181b?logo=apple)](#install)
 [![License](https://img.shields.io/badge/license-Apache--2.0-3b82f6)](LICENSE)
 
@@ -64,9 +64,24 @@ To check the download, compare `shasum -a 256 <file>.dmg` with the value on the 
 ## Private by design
 
 - **Local:** the server listens on `127.0.0.1` only, and every request needs an access token.
+- **Each client has its own token,** made when you install it. It opens the shared tools, not Superme's settings.
 - **Your credentials** stay in your macOS Keychain. Superme only passes them to the services that need them.
 - **Your data** stays on your Mac. Only what your agents read, and the calls to the services you add, leave it.
 - **Your client settings** are never edited. You install the downloads and commands Superme gives you.
+
+## Good to know
+
+- **Approval is not a sandbox.** It stops a client from using Superme before you allow it, or in another client's
+  name. An agent that can run shell commands as you can also read your files, including Superme's own access tokens.
+- **MCP servers must be installed first.** Superme does not start `npx` or `uvx`, which can download new code at every
+  start. Install the server (`npm install -g` or `uv tool install`), then enter its command. A script or `sh -c` that
+  calls them is not detected.
+- **Icons come from the internet.** To show a logo, Superme asks GitHub or the website of the service you added. Nothing
+  else about you is sent.
+- **Hiding a memory does not rewrite its topic.** A topic's summary may still repeat what the entry said, and has no
+  history. Edit the summary too.
+- **Citations follow file contents.** After you edit a cited file, a citation may point to an unchanged copy of the old
+  version elsewhere in your library.
 
 ## Build from source
 
@@ -92,7 +107,7 @@ If Superme helps your research, please cite it. **Cite this repository** on GitH
   author  = {Tang, Ziyuan and Xu, Tianshi},
   title   = {Superme: a local hub for AI clients on macOS},
   year    = {2026},
-  version = {0.34.3},
+  version = {0.35.0},
   url     = {https://github.com/tang0389/Superme}
 }
 ```

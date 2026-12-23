@@ -179,6 +179,24 @@ describe('API gateway and credential user flow with strict HTTP/DTO fixtures', (
     expect(fixture.state.credentials).toHaveLength(1)
   })
 
+  it('asks before the saved credential goes to another host', async () => {
+    const fixture = mockApi({ connections: [dto()], credentials: [credential()] })
+    const user = userEvent.setup()
+    render(<App />)
+    await api().findByRole('switch', { name: 'Enable Embedding service' })
+    await openConnection(user, 'Embedding service')
+    await user.click(screen.getByRole('button', { name: 'Edit connection' }))
+    const address = screen.getByRole('textbox', { name: 'Service address' })
+    await user.clear(address)
+    await user.type(address, 'https://other.example.test/v1')
+    await user.click(screen.getByRole('button', { name: 'Save connection' }))
+    expect(screen.getByRole('alert')).toHaveTextContent(/saved credential may be sent to the new address/)
+    expect(fixture.mutations()).toHaveLength(0)
+    await user.click(screen.getByRole('checkbox', { name: 'Send the saved credential to https://other.example.test' }))
+    await user.click(screen.getByRole('button', { name: 'Save connection' }))
+    await waitFor(() => expect(fixture.mutations()[0]?.body).toMatchObject({ base_url: 'https://other.example.test/v1', keep_secrets: true }))
+  })
+
   it('distinguishes an API list failure from a real empty list and retries on request', async () => {
     const fixture = mockApi()
     fixture.state.listFailure = true

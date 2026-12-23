@@ -9,7 +9,6 @@ import os
 from pathlib import Path
 import shlex
 import shutil
-import stat
 from uuid import uuid4
 import zipfile
 
@@ -20,7 +19,7 @@ ICON = Path(__file__).with_name("assets") / "icon.png"  # 256 px copy of the app
 
 BRIDGE_MJS = r'''#!/usr/bin/env node
 // Superme stdio bridge: forwards newline-delimited JSON-RPC from stdin to the local
-// Streamable HTTP endpoint given as the first argument; the local access token comes from the
+// Streamable HTTP endpoint given as the first argument; this client's access token comes from the
 // SUPERME_TOKEN environment variable (never an argument: other accounts can list arguments).
 import { createInterface } from "node:readline";
 
@@ -67,41 +66,49 @@ async function readEvents(response) {
 }
 let opening = null;  // the client's own initialize, replayed when the hub has lost the session
 async function post(message) {
+  const used = sessionId;
   const headers = { "content-type": "application/json", accept: "application/json, text/event-stream", ...auth };
   if (protocolVersion) headers["mcp-protocol-version"] = protocolVersion;
   if (sessionId) headers["mcp-session-id"] = sessionId;
   const response = await fetch(url, { method: "POST", headers, body: JSON.stringify(message) });
   // Only a successful reply establishes a session: a refused opening request names a session the hub already discarded.
   const issued = response.headers.get("mcp-session-id");
-  if (issued && response.ok) sessionId = issued;
-  return response;
+  // Requests run side by side, so a late reply of an earlier session must not bring that session back.
+  if (issued && response.ok && !used) sessionId = issued;
+  return { response, used };
 }
 // A restarted hub, or one that closed a session idle for 30 minutes, answers 404: shake hands again with the client's own
 // initialize (its reply is not passed on), so the request can be sent once more and the client never sees the gap.
 async function reopen() {
   sessionId = null;
-  const response = await post(opening);
+  const { response } = await post(opening);
   await response.arrayBuffer().catch(() => {});
   if (!response.ok || !sessionId) return false;
-  await (await post({ jsonrpc: "2.0", method: "notifications/initialized" })).arrayBuffer().catch(() => {});
+  await (await post({ jsonrpc: "2.0", method: "notifications/initialized" })).response.arrayBuffer().catch(() => {});
   return true;
+}
+let reopening = null;  // one new session for all the requests that found the old one gone
+async function renewed(used) {
+  if (!reopening && sessionId && sessionId !== used) return true;
+  reopening = reopening || reopen().finally(() => { reopening = null; });
+  return reopening;
 }
 async function forward(message) {
   // An initialize always opens a new session (clients may probe with another request first).
   const initialize = !Array.isArray(message) && Boolean(message) && message.method === "initialize";
   if (initialize) { sessionId = null; protocolVersion = null; opening = message; }
-  let response;
+  let response, used;
   try {
-    response = await post(message);
-    if (response.status === 404 && sessionId && opening && !initialize) {
+    ({ response, used } = await post(message));
+    if (response.status === 404 && used && opening && !initialize) {
       await response.arrayBuffer().catch(() => {});
-      if (await reopen()) response = await post(message);
+      if (await renewed(used)) ({ response, used } = await post(message));
     }
   } catch {
     if (isRequest(message)) fail(message, "Superme is not reachable.");
     return;
   }
-  if (response.status === 404) sessionId = null;  // the session is gone; the client's next initialize opens a new one
+  if (response.status === 404 && sessionId === used) sessionId = null;  // the session is gone; the client's next initialize opens a new one
   if (response.status === 202 || response.status === 204) return;
   if (!response.ok) {
     if (isRequest(message)) fail(message, "Superme returned HTTP " + response.status + ".");
@@ -119,12 +126,20 @@ async function forward(message) {
   }
 }
 const reader = createInterface({ input: process.stdin, crlfDelay: Infinity });
-let chain = Promise.resolve();
+// Requests are forwarded side by side, so a slow call holds up neither the others nor its own cancellation; only the
+// handshake is kept in order.
+let handshake = Promise.resolve();
+const running = new Set();
 reader.on("line", (line) => {
   if (!line.trim()) return;
   let message;
   try { message = JSON.parse(line); } catch { return; }
-  chain = chain.then(() => forward(message));
+  const method = message && message.method;
+  const before = method === "initialize" ? Promise.allSettled([handshake, ...running]) : handshake;
+  const work = before.then(() => forward(message)).catch(() => {});
+  if (method === "initialize" || method === "notifications/initialized") handshake = work;
+  running.add(work);
+  work.then(() => running.delete(work));
 });
 async function close() {
   if (sessionId) {
@@ -133,7 +148,7 @@ async function close() {
   // Pipe writes are asynchronous; let the last response drain before exiting.
   process.stdout.write("", () => process.exit(0));
 }
-reader.on("close", () => { chain.then(close, close); });
+reader.on("close", () => { Promise.allSettled([...running]).then(close); });
 '''
 
 CHATGPT_README = """Superme - ChatGPT desktop local plugin (the Codex CLI and IDE extension share it)
@@ -142,8 +157,7 @@ Before you unzip:
 - If ~/.agents/plugins/marketplace.json already lists other plugins, use the second command in step 1 (it keeps
   your file) and merge the "plugins" entry from this archive's marketplace.json into it (source.path is relative
   to the home directory).
-- If ~/.agents/skills/superme is a real folder, move it away first: unzip cannot replace it with the link.
-- Updating from an earlier export: run rm -rf ~/.codex/plugins/superme/skills and
+- Updating from an earlier export: delete the README.txt it put into your home directory, run rm -rf ~/.codex/plugins/superme/skills and
   rm -rf ~/.codex/plugins/cache/superme-local/superme/*/skills (the copy Codex installed) first, and delete
   Superme skills you copied into ~/.codex/skills/ earlier (they would be listed next to superme:<name> and stay
   after you disable them in Superme).
@@ -152,19 +166,21 @@ Before you unzip:
      unzip -o superme-chatgpt-plugin.zip -d ~
    or, to keep your own marketplace.json:
      unzip -o superme-chatgpt-plugin.zip -x .agents/plugins/marketplace.json -d ~
-   This provides ~/.agents/plugins/marketplace.json, ~/.codex/plugins/superme/ and the link
-   ~/.agents/skills/superme -> {skills_path} (this machine's Superme skills folder).
+   This provides ~/.agents/plugins/marketplace.json and ~/.codex/plugins/superme/ (with this file).
+   Then link this machine's Superme skills folder (once; if ~/.agents/skills/superme is a real folder, move it
+   away first):
+     {skills_command}
 2. Restart the ChatGPT desktop app -> Plugins / Marketplace -> local marketplace "Superme" -> install superme.
 3. Node 18+ must be installed (the plugin forwards stdio to the local {mcp_url} through server/bridge.mjs).
 4. Keep the Superme backend running; when it is stopped the client sees a connection failure.
-5. The local access token is embedded in .mcp.json (env). After rotating the token in Superme (delete
-   config/token in the data directory and restart), export again.
+5. .mcp.json (env) holds an access token made for this download. Do not share the archive. Superme asks you to
+   allow the client when it first connects.
 6. Skills come from Superme directly, as superme:<name>. Edits apply at once and a disabled skill can no longer be
    read. The list of names updates when Codex starts again: quit and reopen the ChatGPT desktop app (a new chat
    is not enough) or start the Codex CLI again. Skill changes need no new export.
 7. To update the plugin, export again, unzip over the same location, reinstall superme in the ChatGPT desktop app,
    then start a new chat (and a new Codex CLI session).
-8. This archive names this machine's Superme data directory. On another machine, or after moving the data
+8. The link names this machine's Superme data directory. On another machine, or after moving the data
    directory, export again from that Superme and repeat these steps.
 Superme never writes to any client configuration.
 """
@@ -188,6 +204,15 @@ def mcp_url(host: str, port: int) -> str:
     return f"http://{'[' + host + ']' if ':' in host else host}:{port}/mcp"
 
 
+TOKEN = "<token>"  # stands for the token where a text is only shown; an export has its own (client_tokens.py)
+EXPORT_SNIPPETS = {"claude-code": "claude_code_command", "claude-code-project": "claude_code_mcp_json", "codex": "codex_toml",
+                   "generic": "generic_http"}
+
+
+def skills_command(folder: Path) -> str:
+    return f"mkdir -p ~/.agents/skills && ln -sfn {shlex.quote(str(skills_path(folder)))} ~/{SKILLS_LINK}"
+
+
 def snippets(url: str, token: str, folder: Path) -> dict:
     bearer = f"Bearer {token}"
     return {
@@ -201,13 +226,13 @@ def snippets(url: str, token: str, folder: Path) -> dict:
         # one-time setup; afterwards each client reads the skills folder that Superme keeps current.
         "claude_code_skills_commands": f"claude plugin marketplace add {shlex.quote(str(folder))}\n"
                                        f"claude plugin install superme@{CLAUDE_MARKETPLACE}",
-        "codex_skills_command": f"mkdir -p ~/.agents/skills && ln -sfn {shlex.quote(str(skills_path(folder)))} ~/{SKILLS_LINK}",
+        "codex_skills_command": skills_command(folder),
     }
 
 
-def info(url: str, skills: list[tuple[str, Path]], token: str, folder: Path) -> dict:
+def info(url: str, skills: list[tuple[str, Path]], folder: Path) -> dict:
     return {"mcp_url": url, "version": __version__, "node_required": True, "skills_folder": str(folder),
-            "skills": [name for name, _ in skills], "snippets": snippets(url, token, folder)}
+            "skills": [name for name, _ in skills], "snippets": snippets(url, TOKEN, folder)}
 
 
 def _manifest(url: str, token: str) -> dict:
@@ -272,7 +297,8 @@ def mcpb_bundle(url: str, token: str) -> bytes:
 
 
 def chatgpt_bundle(url: str, folder: Path, token: str) -> bytes:
-    """No skill copies; a link entry makes unzip create ~/.agents/skills/superme -> this machine's skills folder."""
+    """No skill copies and no link (the unzip of recent macOS versions refuses one with an absolute target): the README gives the
+    command that links ~/.agents/skills/superme to this machine's skills folder."""
     def build(archive):
         archive.writestr(MARKETPLACE_FILE, _dump(_marketplace()))
         # The root plugin.json (no schema) overwrites an earlier export's Agent Plugins manifest when unzipped over it.
@@ -282,10 +308,7 @@ def chatgpt_bundle(url: str, folder: Path, token: str) -> bytes:
         archive.writestr(PLUGIN_DIR + "assets/icon.png", ICON.read_bytes())
         archive.writestr(PLUGIN_DIR + ".mcp.json", _dump(_mcp_json(url, token)))
         archive.writestr(PLUGIN_DIR + "server/bridge.mjs", BRIDGE_MJS)
-        link = zipfile.ZipInfo(SKILLS_LINK)
-        link.create_system, link.external_attr = 3, (stat.S_IFLNK | 0o777) << 16  # Unix symlink; unzip restores it
-        archive.writestr(link, str(skills_path(folder)))
-        archive.writestr("README.txt", CHATGPT_README.format(mcp_url=url, skills_path=skills_path(folder)))
+        archive.writestr(PLUGIN_DIR + "README.txt", CHATGPT_README.format(mcp_url=url, skills_command=skills_command(folder)))
     return _zip(build)
 
 

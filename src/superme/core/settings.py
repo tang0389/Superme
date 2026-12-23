@@ -73,17 +73,18 @@ _TOKEN = re.compile(r"[0-9a-f]{64}\Z")
 
 
 def load_token(paths: RuntimePaths) -> str:
-    """The local access token: created once per data directory (0600); rotate by deleting the file."""
+    """The token of the web UI and the window: created once per data directory (0600); rotate by deleting the file."""
+    path = paths.admin_token
     try:
-        if not paths.token.exists():
-            fd = paths.open_file(paths.token, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+        if not path.exists():
+            fd = paths.open_file(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
             token = secrets.token_hex(32)
             with os.fdopen(fd, "w", encoding="utf-8") as stream:
                 stream.write(token + "\n")
                 stream.flush()
                 os.fsync(stream.fileno())
             return token
-        fd = paths.open_file(paths.token, os.O_RDONLY)
+        fd = paths.open_file(path, os.O_RDONLY)
         with os.fdopen(fd, "r", encoding="utf-8") as stream:
             token = stream.read(4096).strip()
         if not _TOKEN.fullmatch(token):

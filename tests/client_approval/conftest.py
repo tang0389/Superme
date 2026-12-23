@@ -32,7 +32,7 @@ def memories(active):
 
 def activity(active, name):
     """GET /clients/{name}/activity -> [(tool, status)]; checks the item shape and that times run newest first."""
-    response = active.get(f'{path_of(name)}/activity')
+    response = active.get(f'{path_of(active, name)}/activity')
     assert response.status_code == 200 and set(response.json()) == {'items'}, response.text
     items = response.json()['items']
     for item in items:

@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { BookOpen, Check, LoaderCircle, Plus, RefreshCw, Save, Trash2, X } from 'lucide-react'
 import { EmptyState, IconButton, Modal } from '../components'
 import { displayError } from '../api/mcp'
-import { editorName, memoryAPI, memoryKeys, useTopic, useTopics, type Topic, type TopicEntry, type TopicInput, type TopicPatch } from '../api/memory'
+import { editorName, MemoryError, memoryAPI, memoryKeys, useTopic, useTopics, type Topic, type TopicEntry, type TopicInput, type TopicPatch } from '../api/memory'
 
 const NEW = 'new'
 const blank: TopicInput = { title: '', description: '', summary: '' }
@@ -15,12 +15,14 @@ export function TopicsPane({ tabs, selectedId, onSelect, onOpenEntry }: { tabs: 
   const list = useTopics()
   const current = useTopic(selectedId && selectedId !== NEW ? selectedId : '')
   const topic = current.data?.id === selectedId ? current.data : undefined
-  const [drafts, setDrafts] = useState<Record<string, TopicInput>>({})
+  const [drafts, setDrafts] = useState<Record<string, { form: TopicInput; base?: Topic }>>({})  // edits with the topic they started from, as on the Memory page
   const [deleting, setDeleting] = useState(false)
   const [notice, setNotice] = useState('')
   const [invalid, setInvalid] = useState('')
   const key = selectedId === NEW ? NEW : topic?.id
-  const form = key ? drafts[key] ?? (topic ? toInput(topic) : blank) : undefined
+  const draft = key ? drafts[key] : undefined
+  const base = topic && (draft?.base ?? topic)
+  const form = key ? draft?.form ?? (topic ? toInput(topic) : blank) : undefined
   const settle = async (next?: Topic) => {
     if (next) client.setQueryData(memoryKeys.topic(next.id), next)
     await client.invalidateQueries({ queryKey: memoryKeys.all })
@@ -33,22 +35,30 @@ export function TopicsPane({ tabs, selectedId, onSelect, onOpenEntry }: { tabs: 
     onSuccess: async () => { setDeleting(false); onSelect(undefined, true); setNotice('Topic deleted.'); await settle() } })
   const busy = create.isPending || update.isPending || removal.isPending
   const error = invalid || (create.isError ? displayError(create.error) : update.isError ? displayError(update.error) : '')
-  const dirty = !!form && JSON.stringify(form) !== JSON.stringify(topic ? toInput(topic) : blank)
+  const conflict = !!draft && update.error instanceof MemoryError && update.error.code === 'version_conflict'
+  const dirty = !!form && JSON.stringify(form) !== JSON.stringify(base ? toInput(base) : blank)
   function clear(target: string) { setDrafts(previous => { const rest = { ...previous }; delete rest[target]; return rest }) }
   function pick(next: string | undefined) { onSelect(next); setNotice(''); setInvalid(''); create.reset(); update.reset(); removal.reset() }
-  function edit(patch: Partial<TopicInput>) { if (key) setDrafts(previous => ({ ...previous, [key]: { ...(previous[key] ?? form ?? blank), ...patch } })); setInvalid('') }
+  function edit(patch: Partial<TopicInput>) { if (key) setDrafts(previous => ({ ...previous, [key]: { base: previous[key]?.base ?? topic, form: { ...(previous[key]?.form ?? form ?? blank), ...patch } } })); setInvalid('') }
   async function save() {
-    if (!form || busy) return
+    if (!form || busy || conflict) return
     const input = { title: form.title.trim(), description: form.description.trim(), summary: form.summary.trim() }
     if (!input.title || !input.description) return setInvalid('Title and description cannot be empty.')
-    if (!topic) return create.mutate(input)
-    const changed = Object.fromEntries(Object.entries(input).filter(([field, value]) => value !== topic[field as keyof TopicInput]))
+    if (!topic || !base) return create.mutate(input)
+    const changed = Object.fromEntries(Object.entries(input).filter(([field, value]) => value !== base[field as keyof TopicInput]))
     if (!Object.keys(changed).length) return
-    try { await update.mutateAsync({ expected_version: topic.version, ...changed }); clear(topic.id); setNotice('Topic saved.') } catch { /* the backend's text is shown below */ }
+    try { await update.mutateAsync({ expected_version: base.version, ...changed }); clear(topic.id); setNotice('Topic saved.') } catch { /* the backend's text is shown below */ }
   }
   async function takeOut(entry: TopicEntry) {
     if (!topic || busy) return
-    try { await update.mutateAsync({ expected_version: topic.version, remove: [entry.id] }); setNotice(`Removed "${entry.title}" from this topic.`) } catch { /* shown below */ }
+    try {
+      const next = await update.mutateAsync({ expected_version: topic.version, remove: [entry.id] })
+      setDrafts(previous => previous[topic.id]?.base?.version === topic.version ? { ...previous, [topic.id]: { ...previous[topic.id], base: next } } : previous)  // the user's own change is not a conflict
+      setNotice(`Removed "${entry.title}" from this topic.`)
+    } catch { /* shown below */ }
+  }
+  async function loadLatest() {
+    if (topic && (await current.refetch()).isSuccess) { clear(topic.id); update.reset() }
   }
   const items = list.data?.items ?? []
   return <div className="split-view memory-view">
@@ -72,8 +82,9 @@ export function TopicsPane({ tabs, selectedId, onSelect, onOpenEntry }: { tabs: 
         <label htmlFor="topic-description">Description</label><input id="topic-description" value={form.description} maxLength={200} autoComplete="off" onChange={event => edit({ description: event.target.value })} />
         <label htmlFor="topic-summary">Summary <span className="optional">cite memories by id</span></label><textarea id="topic-summary" rows={8} value={form.summary} maxLength={4000} onChange={event => edit({ summary: event.target.value })} />
         {error && <p className="field-error" role="alert">{error}</p>}
+        {conflict && <div className="reconcile-box"><button type="button" className="button compact" disabled={current.isFetching} onClick={() => { void loadLatest() }}>Load latest (replaces draft)</button></div>}
         <div className="editor-save-row"><span className={`save-state ${dirty ? 'unsaved' : ''}`}>{dirty ? <><span className="small-dot" />Unsaved changes</> : topic ? <><Check size={14} />Saved</> : 'Fill in and save'}</span>
-          <button type="submit" className="button primary" disabled={!dirty || busy}>{busy ? <LoaderCircle size={15} className="spin" /> : <Save size={15} />}Save</button></div>
+          <button type="submit" className="button primary" disabled={!dirty || busy || conflict}>{busy ? <LoaderCircle size={15} className="spin" /> : <Save size={15} />}Save</button></div>
       </form>
       {topic && <>
         <div className="detail-facts"><div><span>Updated</span><strong>{new Date(topic.updated_at).toLocaleString()} by {editorName(topic.updated_by)}</strong></div></div>

@@ -5,6 +5,7 @@
 pub mod backend;
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -14,6 +15,8 @@ use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, Webvie
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
 const APPROVAL_POLL: Duration = Duration::from_secs(2);
+/// A backend that just stopped may be restarting itself (after a restore, for example).
+const RESTART_GRACE: Duration = Duration::from_secs(5);
 
 /// Backend address and access token once the backend is reachable.
 type SharedUrl = Arc<Mutex<Option<(String, String)>>>;
@@ -22,6 +25,10 @@ pub fn run() {
     let shared: SharedUrl = Arc::new(Mutex::new(None));
     let menu_url = shared.clone();
     let exit_url = shared.clone();
+    // Set by Reload and by a click on the Dock icon: connect again when the backend is gone.
+    let again = Arc::new(AtomicBool::new(false));
+    let menu_again = again.clone();
+    let reopen_again = again.clone();
     tauri::Builder::default()
         .setup(move |app| {
             // WKWebView cancels downloads unless a handler exists. wry already proposes
@@ -65,9 +72,18 @@ pub fn run() {
                 .build()?;
             install_menu(app.handle())?;
             let worker = shared.clone();
+            let again = again.clone();
             std::thread::spawn(move || {
-                connect(&window, &worker);
-                watch_new_clients(&window, &worker);
+                let mut start = true; // start a backend when none answers: at launch, and whenever the user asks
+                loop {
+                    if connect(&window, &worker, start) {
+                        watch_new_clients(&window, &worker, &again);
+                        start = true;
+                    } else {
+                        std::thread::sleep(APPROVAL_POLL);
+                        start = again.swap(false, Ordering::SeqCst);
+                    }
+                }
             });
             Ok(())
         })
@@ -98,6 +114,7 @@ pub fn run() {
                 }
             }
             "reload" => {
+                menu_again.store(true, Ordering::SeqCst);
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.reload(); // the page keeps its token in localStorage, so a reload stays signed in
                 }
@@ -116,6 +133,7 @@ pub fn run() {
         .run(move |app, event| match event {
             // Dock icon clicked while the window is hidden: bring it back.
             RunEvent::Reopen { .. } => {
+                reopen_again.store(true, Ordering::SeqCst);
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.show();
                     let _ = window.set_focus();
@@ -124,7 +142,10 @@ pub fn run() {
             // Quitting stops the backend too, so Agents no longer reach Superme until it is opened again.
             RunEvent::Exit => {
                 if let Some((url, token)) = current(&exit_url) {
-                    backend::request_shutdown(&url, &token);
+                    let ours = locate().ok().and_then(|(_, data_dir)| backend::find(&data_dir)).is_some_and(|info| info.url == url);
+                    if ours && !backend::request_shutdown(&url, &token) {
+                        still_running();
+                    }
                 }
             }
             _ => {}
@@ -149,56 +170,79 @@ fn install_menu(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Reuse a healthy backend, otherwise start one and wait for it, then show it in the window.
-fn connect(window: &WebviewWindow, shared: &SharedUrl) {
-    let layout = match backend::Layout::current() {
-        Ok(layout) => layout,
-        Err(message) => return show(window, &message),
+fn locate() -> Result<(backend::Layout, PathBuf), String> {
+    let layout = backend::Layout::current()?;
+    let data_dir = layout.data_dir(std::env::var("SUPERME_DATA_DIR").ok().as_deref())?;
+    Ok((layout, data_dir))
+}
+
+/// Show a healthy backend in the window; when none answers and `start` is set, start one and wait for it. False when there is
+/// none yet: the caller tries again, so a backend that comes up late, or is started by hand, is still picked up.
+fn connect(window: &WebviewWindow, shared: &SharedUrl, start: bool) -> bool {
+    let failed = |message: &str| {
+        show(window, message);
+        false
     };
-    let env_value = std::env::var("SUPERME_DATA_DIR").ok();
-    let data_dir = match layout.data_dir(env_value.as_deref()) {
-        Ok(dir) => dir,
-        Err(message) => return show(window, &message),
+    let (layout, data_dir) = match locate() {
+        Ok(found) => found,
+        Err(message) => return failed(&message),
     };
-    let mut url = backend::read_server_file(&data_dir)
-        .filter(|info| backend::healthy(&info.url, &info.instance_id))
-        .map(|info| info.url);
+    let mut url = backend::find(&data_dir).map(|info| info.url);
+    if url.is_none() && !start {
+        return false;
+    }
+    if url.is_none() && current(shared).is_some() {
+        url = backend::wait_for_backend(&data_dir, Instant::now() + RESTART_GRACE).ok();
+    }
     if url.is_none() {
         show(window, "Starting the Superme backend…");
         let manual = format!("Log: {}\nRun manually:\n{}", data_dir.join(backend::LOG_FILE).display(),
                              backend::command_line(&layout, &data_dir));
         if let Err(message) = backend::spawn_backend(&layout, &data_dir) {
-            return show(window, &format!("Could not start the backend: {message}\n{manual}"));
+            return failed(&format!("Could not start the backend: {message}\n{manual}"));
         }
         match backend::wait_for_backend(&data_dir, Instant::now() + STARTUP_TIMEOUT) {
             Ok(ready) => url = Some(ready),
-            Err(_) => return show(window, &format!("The backend did not become ready within 30 seconds.\n{manual}")),
+            Err(_) => return failed(&format!("The backend did not become ready within 30 seconds. Still trying.\n{manual}")),
         }
     }
     let url = url.expect("resolved above");
     let token = match backend::read_token(&data_dir) {
         Ok(token) => token,
-        Err(message) => return show(window, &format!("Could not read the access token.\n{message}")),
+        Err(message) => return failed(&format!("Could not read the access token.\n{message}")),
     };
     *shared.lock().expect("url lock") = Some((url.clone(), token.clone()));
     match backend::with_token(&url, &token).parse::<Url>() {
         Ok(target) => {
             let _ = window.navigate(target);
+            true
         }
-        Err(_) => show(window, "The backend address in server.json is invalid."),
+        Err(_) => failed("The backend address in server.json is invalid."),
     }
 }
 
 /// A new client waits until the user allows it: bring the window to the front once per waiting client,
-/// hidden or not, and tell the page, which asks. The page hears it on every round, so a reload asks again.
-fn watch_new_clients(window: &WebviewWindow, shared: &SharedUrl) {
+/// hidden or not, and tell the page, which asks. The page hears it on every round, so a reload asks again. Returns when the
+/// backend moved, or when it is gone and the user asked for it.
+fn watch_new_clients(window: &WebviewWindow, shared: &SharedUrl, again: &AtomicBool) {
     use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
     let Some((url, token)) = current(shared) else { return };
+    let Ok((_, data_dir)) = locate() else { return };
     // Without this macOS slows the timers of an app whose window is hidden (App Nap); the Mac may still sleep.
     let _awake = NSProcessInfo::processInfo().beginActivityWithOptions_reason(
         NSActivityOptions::UserInitiatedAllowingIdleSystemSleep, &NSString::from_str("Watching for new clients"));
     let mut raised = Vec::new();
     loop {
+        // The token goes only to the instance server.json names: another program may have taken the port meanwhile.
+        match backend::find(&data_dir) {
+            Some(info) if info.url != url => return,
+            Some(_) => again.store(false, Ordering::SeqCst),
+            None if again.swap(false, Ordering::SeqCst) => return,
+            None => {
+                std::thread::sleep(APPROVAL_POLL);
+                continue;
+            }
+        }
         if let Some(pending) = backend::pending_clients(&url, &token) {
             if pending.iter().any(|client| !raised.contains(client)) {
                 let _ = window.show();
@@ -221,6 +265,17 @@ fn open_in_browser(url: &str) {
     if let Some(target) = NSURL::URLWithString(&NSString::from_str(url)) {
         NSWorkspace::sharedWorkspace().openURL(&target);
     }
+}
+
+/// Quit could not stop the backend: say that Agents can still use it.
+fn still_running() {
+    use objc2_app_kit::NSAlert;
+    use objc2_foundation::{MainThreadMarker, NSString};
+    let Some(marker) = MainThreadMarker::new() else { return };
+    let alert = NSAlert::new(marker);
+    alert.setMessageText(&NSString::from_str("Superme is still running in the background"));
+    alert.setInformativeText(&NSString::from_str("It did not answer the request to stop. Open Superme and quit again to stop it."));
+    alert.runModal();
 }
 
 /// Finder reveal via NSWorkspace (library call, no subprocess).

@@ -54,7 +54,7 @@ describe('local access token in the Web UI', () => {
     expect(saved).toEqual([])
     expect(screen.getAllByText(tokenRequired, { exact: true })).toHaveLength(2)
     expectNoServerText()
-    expect(fixture.exports()).toEqual([{ method: 'GET', path: `${onboardingRoot}/claude-desktop.mcpb`, body: null }])
+    expect(fixture.exports()).toEqual([{ method: 'POST', path: `${onboardingRoot}/exports/claude-desktop`, body: null }])
   })
 
   it('shows the banner with the same text when no token is stored, and stores nothing by itself', async () => {
