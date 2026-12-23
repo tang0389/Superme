@@ -129,6 +129,9 @@ class ClientRegistry:
         with self.store.transaction(write=True) as connection:
             row = connection.execute(select(clients).where(_is(who))).mappings().first()
             if row is None:
+                # Deleted while this request was on its way (forget): a token that is gone gets no new record.
+                if who.token_id is not None and connection.execute(select(client_tokens.c.id).where(client_tokens.c.id == who.token_id)).first() is None:
+                    return DISABLED
                 client_id = str(uuid4())
                 connection.execute(insert(clients).values(id=client_id, token_id=who.token_id, name=who.name, version=version,
                                                           first_seen=now, last_seen=now, calls=1 if call else 0,
@@ -207,9 +210,16 @@ class ClientRegistry:
         return items
 
     def forget(self, client_id: str) -> None:
-        """Delete the record only: its token stays valid, so the client waits for approval when it comes back."""
+        """Delete the client and its token. A token other clients also use (one export can serve several) stays until the
+        last of them is deleted; until then a deleted one waits for approval when it comes back."""
         with self.store.transaction(write=True) as connection:
             row = self._get(connection, client_id)
             connection.execute(delete(clients).where(clients.c.id == client_id))
+            token_id = row["token_id"]
+            last = token_id is not None and connection.execute(select(clients.c.id).where(clients.c.token_id == token_id)).first() is None
+            if last:
+                connection.execute(delete(client_tokens).where(client_tokens.c.id == token_id))
+        if last:
+            self.runtime.client_tokens.revoked(token_id)
         self._known.pop(Identity(row["token_id"], row["name"]), None)
         self._stopped(row)

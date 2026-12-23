@@ -232,3 +232,14 @@ def test_a_deleted_or_unwritable_log_never_fails_an_operation(client, data_dir, 
     client.app.state.stop_server = lambda: stopped.append(True)
     assert client.get("/api/v1/backup").status_code == 200
     assert client.post("/api/v1/shutdown").status_code == 202 and stopped
+
+
+def test_the_windows_polling_does_not_fill_the_log(client, data_dir):
+    polled = [client.get("/health"), client.get("/api/v1/clients")]
+    other = client.get("/api/v1/settings")
+    refused = client.get("/health", headers={"Host": "example.com"})
+    assert [response.status_code for response in (*polled, other, refused)] == [200, 200, 200, 400]
+    client.app.state.runtime.close()
+    logged = {record.get("request_id") for record in log_records(data_dir)[1]}
+    assert not logged & {request_id(response) for response in polled}
+    assert {request_id(other), request_id(refused)} <= logged

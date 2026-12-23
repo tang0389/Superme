@@ -40,7 +40,7 @@ describe('connections page with strict HTTP/DTO fixtures', () => {
     // Delete (named Forget until 2026-11-16) lives in the row's More menu
     await user.click(await clients().findByRole('button', { name: `More actions for ${spaced}` }))
     await user.click(clients().getByRole('menuitem', { name: 'Delete' }))
-    expect(screen.getByRole('dialog', { name: 'Delete this client?' })).toHaveTextContent(/when the client connects again Superme asks you first/)  // adjusted: a dialog as on the Memory page
+    expect(screen.getByRole('dialog', { name: 'Delete this client?' })).toHaveTextContent(/loses access/)  // adjusted: a dialog as on the Memory page
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(fixture.mutations()).toHaveLength(0)
     expect(clients().getByRole('switch', { name: `Enable ${spaced}` })).toBeVisible()
