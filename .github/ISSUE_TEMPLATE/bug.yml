@@ -1,0 +1,38 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Remove tokens, file paths and other private details before you submit.
+  - type: input
+    id: version
+    attributes:
+      label: Superme version
+      description: Select the app in Finder, then File → Get Info.
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: Agent
+      description: If an agent is involved, which one and its version.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant lines from ~/Library/Application Support/Superme/logs/, if any.
+      render: text
