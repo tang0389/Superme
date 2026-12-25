@@ -1,0 +1,37 @@
+name: Window
+
+on:
+  pull_request:
+    paths:
+      - desktop/**
+      - scripts/desktop.py
+      - scripts/environment.py
+      - .github/workflows/window.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: window-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    name: Desktop
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .local/rust/cargo/registry
+            .cache/cargo-target
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/macos/src-tauri/Cargo.lock') }}
+      - run: python3 scripts/desktop.py test --locked

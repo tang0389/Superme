@@ -101,7 +101,7 @@ def test_query_parameters_out_of_range_are_422_without_echo(client, folder, subt
             error(client.get(url, params=params), 422, forbidden=(ECHO, 'q' * 100))
 
 
-def test_excluded_subdirectories_are_invisible_to_browse_read_and_search(client, folder):
+def test_excluded_subdirectories_are_invisible_to_browse_read_and_search(client, folder, lib):
     """Excluded paths are hidden from Agents
     only: the Web UI still lists and reads them, marked hidden."""
     url = f"{ROOT}/folders/{folder['id']}"
@@ -120,7 +120,8 @@ def test_excluded_subdirectories_are_invisible_to_browse_read_and_search(client,
             assert getattr(exc, 'code', None) == 'not_found', path
         else:
             raise AssertionError(path)
-    ui = client.get(f'{url}/read', params={'path': 'Notes/DEEP/inner.txt'})
+    typed = 'Notes/DEEP/inner.txt' if (lib / 'Notes').exists() else 'notes/deep/inner.txt'  # Linux tells the cases apart
+    ui = client.get(f'{url}/read', params={'path': typed})
     assert ui.status_code == 200 and ui.json()['hidden'] is True
     hits = client.get(f'{ROOT}/search', params={'q': 'deep line'}).json()['hits']
     assert hits and all(hit['hidden'] for hit in hits) and library.search([current], 'deep line')['hits'] == []
