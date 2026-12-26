@@ -7,6 +7,13 @@ on:
       - scripts/desktop.py
       - scripts/environment.py
       - .github/workflows/window.yml
+  push:
+    branches: [main]
+    paths:
+      - desktop/**
+      - scripts/desktop.py
+      - scripts/environment.py
+      - .github/workflows/window.yml
   workflow_dispatch:
 
 permissions:
@@ -14,7 +21,7 @@ permissions:
 
 concurrency:
   group: window-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   desktop:
